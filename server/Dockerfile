@@ -1,5 +1,5 @@
 # Étape 1 : version web de l'app (PWA pour iPhone et navigateurs)
-FROM ghcr.io/cirruslabs/flutter:3.27.1 AS web
+FROM ghcr.io/cirruslabs/flutter:3.50.1 AS web
 WORKDIR /src/app
 COPY app/ ./
 RUN flutter pub get && flutter build web --release --no-web-resources-cdn

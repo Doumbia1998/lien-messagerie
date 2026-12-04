@@ -143,7 +143,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/health', async () => ({ ok: true }));
 
   if (opts.webDir && existsSync(join(opts.webDir, 'index.html'))) {
-    await app.register(fastifyStatic, { root: opts.webDir, prefix: '/', wildcard: false, index: ['index.html'] });
+    await app.register(fastifyStatic, { root: opts.webDir, prefix: '/', index: ['index.html'] });
   }
 
   // ---------- administration (propriétaire du serveur uniquement) ----------

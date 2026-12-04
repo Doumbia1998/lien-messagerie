@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Identité visuelle d'Axis Free : à modifier ici uniquement.
 const appName = 'Axis Free';

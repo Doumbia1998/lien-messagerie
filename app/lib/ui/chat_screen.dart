@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'conversation_info_screen.dart';
@@ -53,14 +53,15 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _attach() async {
-    final res = await FilePicker.pickFiles(withData: true);
-    final f = res?.files.single;
-    if (f == null || f.bytes == null) return;
-    if (f.size > 50 * 1024 * 1024) {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return;
+    final f = picked.first;
+    final size = await f.length();
+    if (size != null && size > 50 * 1024 * 1024) {
       if (mounted) showError(context, 'Fichier trop volumineux (50 Mo maximum)');
       return;
     }
-    await _run(() => _state.sendFile(widget.convId, f.name, f.bytes!));
+    await _run(() async => _state.sendFile(widget.convId, f.name, await f.readAsBytes()));
   }
 
   @override

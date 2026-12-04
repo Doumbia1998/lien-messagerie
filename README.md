@@ -103,7 +103,7 @@ Ajoute aussi les secrets `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_ALIAS` (= `
 cd server && npm install && npm test
 AXIS_ADMIN_TOKEN=un-secret-de-test-assez-long npm run dev
 
-# App (Flutter 3.27)
+# App (Flutter 3.50)
 cd app && flutter pub get && flutter test && flutter run
 ```
 
