@@ -17,7 +17,7 @@ class AxisApp extends StatelessWidget {
 
   ThemeData _theme(Brightness b) => ThemeData(
         useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: brandSeed, brightness: b),
+        colorScheme: ColorScheme.fromSeed(seedColor: brandSeed, brightness: b, dynamicSchemeVariant: DynamicSchemeVariant.fidelity),
         inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
       );
 

@@ -4,7 +4,7 @@
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
-    "theme_color": "#104162",
+    "theme_color": "#0A8FD0",
     "description": "Messagerie chiffrée de bout en bout, auto-hébergée.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,

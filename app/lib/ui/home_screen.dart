@@ -71,7 +71,7 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Row(children: [
-          Image.asset('assets/icon.png', height: 32),
+          Image.asset('assets/icon-rounded.png', height: 32),
           const SizedBox(width: 8),
           const Text(appName, style: TextStyle(fontWeight: FontWeight.w700)),
         ]),
