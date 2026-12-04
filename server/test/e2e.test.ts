@@ -1,0 +1,149 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import WebSocket from 'ws';
+import { buildApp } from '../src/app.ts';
+import { AxisClient, decryptFile, encryptFile, encryptMessage } from '../client/axis-client.ts';
+
+const ADMIN = 'secret-du-proprietaire-123456';
+let app: Awaited<ReturnType<typeof buildApp>>;
+let base = '';
+let dir = '';
+
+async function invite() {
+  const r = await fetch(base + '/api/admin/invites', { method: 'POST', headers: { authorization: `Bearer ${ADMIN}` } });
+  return (await r.json()).code as string;
+}
+async function user(name: string) {
+  const c = new AxisClient(base);
+  await c.register(await invite(), name);
+  await c.login();
+  return c;
+}
+
+before(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'axis-'));
+  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN });
+  await app.listen({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${(app.server.address() as any).port}`;
+});
+after(() => app.close());
+
+test('inscription uniquement sur invitation du propriétaire', async () => {
+  const c = new AxisClient(base);
+  await assert.rejects(c.register('faux-code', 'intrus'), /invitation/);
+  const r = await fetch(base + '/api/admin/invites', { method: 'POST', headers: { authorization: 'Bearer mauvais-secret-xxxxxx' } });
+  assert.equal(r.status, 403);
+  const code = await invite();
+  await new AxisClient(base).register(code, 'premier');
+  await assert.rejects(new AxisClient(base).register(code, 'second'), /déjà utilisé/);
+});
+
+test('connexion par signature : impossible sans la clé privée', async () => {
+  const alice = await user('alice1');
+  const mallory = new AxisClient(base, undefined, 'alice1'); // autre clé, même nom
+  await assert.rejects(mallory.login(), /signature/);
+  assert.ok(alice.token);
+});
+
+test('discussion 1:1 chiffrée de bout en bout, illisible pour le serveur', async () => {
+  const alice = await user('alice2');
+  const bob = await user('bob2');
+  const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob2' });
+  const secret = 'Rendez-vous à 18h, code 4242';
+  await alice.send(conv.id, { type: 'text', text: secret });
+
+  // Le serveur ne contient jamais le texte en clair.
+  const db = new DatabaseSync(join(dir, 'axis.db'));
+  const dump = JSON.stringify(db.prepare('SELECT payload FROM queue').all());
+  db.close();
+  assert.ok(!dump.includes('4242') && !dump.includes('Rendez-vous'));
+
+  const inbox = (await bob.inbox()).filter((e) => e.content);
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].content.text, secret);
+  assert.equal(inbox[0].from, 'alice2');
+  assert.equal((await bob.inbox()).length, 0, 'messages supprimés du serveur après accusé de réception');
+});
+
+test('le serveur refuse un message falsifié', async () => {
+  const alice = await user('alice3');
+  const bob = await user('bob3');
+  const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob3' });
+  const bobKeys = await alice.call('GET', '/api/users/bob3');
+  const env = encryptMessage(alice.id, alice.userId, conv.id, [bobKeys], { type: 'text', text: 'ok' });
+  env.ct = Buffer.from('contenu remplacé').toString('base64');
+  await assert.rejects(alice.call('POST', '/api/messages', { envelope: env }), /signature/);
+  // Bob ne peut pas envoyer au nom d'Alice
+  const forged = encryptMessage(bob.id, alice.userId, conv.id, [bobKeys], { type: 'text', text: 'faux' });
+  await assert.rejects(bob.call('POST', '/api/messages', { envelope: forged }), /invalide/);
+});
+
+test('groupes : créer, inviter, rejoindre, quitter', async () => {
+  const ana = await user('ana');
+  const ben = await user('ben');
+  const cleo = await user('cleo');
+  const dan = await user('dan');
+
+  const g = await ana.call('POST', '/api/conversations', { type: 'group', name: 'Famille', members: ['ben'] });
+  assert.equal(g.members.length, 2);
+  assert.ok(g.inviteCode, 'l’admin voit le lien d’invitation');
+
+  await ana.call('POST', `/api/conversations/${g.id}/members`, { username: 'cleo' });
+  await assert.rejects(ben.call('POST', `/api/conversations/${g.id}/members`, { username: 'dan' }), /administrateur/);
+  const joined = await dan.call('POST', '/api/conversations/join', { code: g.inviteCode });
+  assert.equal(joined.members.length, 4);
+  assert.equal(joined.inviteCode, undefined, 'un simple membre ne voit pas le lien');
+
+  await ben.inbox(); await cleo.inbox(); await dan.inbox();
+  await ana.send(g.id, { type: 'text', text: 'Bonjour le groupe' });
+  for (const c of [ben, cleo, dan]) {
+    const msgs = (await c.inbox()).filter((e) => e.content);
+    assert.equal(msgs[0].content.text, 'Bonjour le groupe');
+  }
+
+  await cleo.call('POST', `/api/conversations/${g.id}/leave`);
+  await assert.rejects(cleo.call('GET', `/api/conversations/${g.id}`), /introuvable/);
+  const r = await ana.send(g.id, { type: 'text', text: 'Cléo est partie' });
+  assert.equal(r.result.delivered, 2);
+  assert.equal((await cleo.inbox()).filter((e) => e.content).length, 0, 'un ancien membre ne reçoit plus rien');
+
+  // L'admin quitte : un autre membre devient admin.
+  await ana.call('POST', `/api/conversations/${g.id}/leave`);
+  const after = await ben.call('GET', `/api/conversations/${g.id}`);
+  assert.equal(after.members.find((m: any) => m.username === 'ben').role, 'admin');
+});
+
+test('pièce jointe chiffrée (photo, document, vocal)', async () => {
+  const alice = await user('alice4');
+  const bob = await user('bob4');
+  const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob4' });
+  const photo = Buffer.from('JPEG...données de la photo...'.repeat(1000));
+  const enc = encryptFile(photo);
+  const up = await alice.call('POST', '/api/blobs', undefined, enc.blob);
+  await alice.send(conv.id, { type: 'image', name: 'plage.jpg', mime: 'image/jpeg', size: photo.length, blob: up.id, key: enc.key, nonce: enc.nonce });
+
+  const stored = readFileSync(join(dir, 'blobs', readdirSync(join(dir, 'blobs')).find((f) => f === up.id)!));
+  assert.ok(!stored.includes(Buffer.from('JPEG')), 'le fichier stocké est chiffré');
+
+  const msg = (await bob.inbox()).find((e) => e.content)!;
+  const blob = await bob.call('GET', `/api/blobs/${msg.content.blob}`);
+  assert.deepEqual(decryptFile(blob, msg.content.key, msg.content.nonce), photo);
+});
+
+test('livraison instantanée par WebSocket', async () => {
+  const alice = await user('alice5');
+  const bob = await user('bob5');
+  const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob5' });
+  await bob.inbox();
+  const ws = new WebSocket(base.replace('http', 'ws') + `/api/ws?token=${bob.token}`);
+  await new Promise((r) => ws.once('open', r));
+  const got = new Promise<any>((r) => ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m.payload?.kind === 'message') r(m); }));
+  await alice.send(conv.id, { type: 'text', text: 'en direct' });
+  const m = await got;
+  assert.equal(m.payload.envelope.conv, conv.id);
+  ws.close();
+});

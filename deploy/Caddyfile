@@ -1,0 +1,13 @@
+# HTTPS automatique (Let's Encrypt) pour ton domaine.
+{$AXIS_DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 60MB
+	}
+	reverse_proxy axis:8080
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+}

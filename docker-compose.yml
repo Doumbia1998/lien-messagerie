@@ -1,0 +1,30 @@
+# Installation : voir README.md, section « Installer le serveur ».
+services:
+  axis:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    environment:
+      AXIS_ADMIN_TOKEN: ${AXIS_ADMIN_TOKEN:?Définis AXIS_ADMIN_TOKEN dans le fichier .env}
+      AXIS_MAX_UPLOAD_MB: ${AXIS_MAX_UPLOAD_MB:-50}
+    volumes:
+      - axis-data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AXIS_DOMAIN: ${AXIS_DOMAIN:?Définis AXIS_DOMAIN dans le fichier .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - axis
+
+volumes:
+  axis-data:
+  caddy-data:

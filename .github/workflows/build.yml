@@ -1,0 +1,141 @@
+name: Construire Axis Free
+
+# Construit gratuitement l'APK Android, les versions PC et la version web à chaque envoi sur main.
+# Pour publier une version téléchargeable : créer un tag, par exemple « git tag v0.1.0 && git push --tags ».
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: 3.27.1
+
+jobs:
+  server:
+    name: Serveur (tests)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  app-tests:
+    name: App (analyse + tests crypto)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd server && npm ci
+      - name: Analyse
+        run: cd app && flutter analyze
+      - name: Tests, dont l'interopérabilité Dart <-> Node
+        run: |
+          node --no-warnings server/scripts/interop.ts make /tmp/interop.json
+          (cd app && AXIS_INTEROP_FILE=/tmp/interop.json flutter test)
+          node --no-warnings server/scripts/interop.ts check /tmp/interop.json
+
+  android:
+    name: Android (APK)
+    needs: app-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - name: Clé de signature (si configurée dans les secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > app/android/app/release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" > app/android/key.properties
+      - run: cd app && flutter build apk --release
+      - run: mv app/build/app/outputs/flutter-apk/app-release.apk AxisFree-android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: AxisFree-android.apk }
+
+  windows:
+    name: Windows
+    needs: app-tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: cd app; flutter build windows --release
+      - run: Compress-Archive -Path app/build/windows/x64/runner/Release/* -DestinationPath AxisFree-windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: AxisFree-windows.zip }
+
+  macos:
+    name: macOS
+    needs: app-tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: cd app && flutter build macos --release
+      - run: cd app/build/macos/Build/Products/Release && ditto -c -k --keepParent axis.app ../../../../../../AxisFree-macos.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: AxisFree-macos.zip }
+
+  linux:
+    name: Linux
+    needs: app-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libsecret-1-dev libjsoncpp-dev
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: cd app && flutter build linux --release
+      - run: tar -czf AxisFree-linux.tar.gz -C app/build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: AxisFree-linux.tar.gz }
+
+  web:
+    name: Web (iPhone / navigateur)
+    needs: app-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: cd app && flutter build web --release --no-web-resources-cdn
+      - run: tar -czf AxisFree-web.tar.gz -C app/build/web .
+      - uses: actions/upload-artifact@v4
+        with: { name: web, path: AxisFree-web.tar.gz }
+
+  release:
+    name: Publier la version
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [server, android, windows, macos, linux, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { merge-multiple: true }
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            AxisFree-android.apk
+            AxisFree-windows.zip
+            AxisFree-macos.zip
+            AxisFree-linux.tar.gz
+            AxisFree-web.tar.gz

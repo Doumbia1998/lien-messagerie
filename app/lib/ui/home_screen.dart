@@ -1,0 +1,177 @@
+import 'package:flutter/material.dart';
+
+import '../config.dart';
+import '../state/app_state.dart';
+import 'chat_screen.dart';
+import 'scope.dart';
+
+class HomeScreen extends StatelessWidget {
+  const HomeScreen({super.key});
+
+  Future<void> _open(BuildContext context, Conversation c) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(convId: c.id)));
+
+  Future<void> _newDirect(BuildContext context) async {
+    final name = await askText(context, title: 'Nouvelle discussion', label: 'Nom d’utilisateur', action: 'Démarrer');
+    if (name == null || name.trim().isEmpty || !context.mounted) return;
+    try {
+      final c = await AppScope.read(context).startDirect(name);
+      if (context.mounted) await _open(context, c);
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _newGroup(BuildContext context) async {
+    final name = await askText(context, title: 'Nouveau groupe', label: 'Nom du groupe', action: 'Suivant');
+    if (name == null || name.trim().isEmpty || !context.mounted) return;
+    final members = await askText(context,
+        title: 'Membres', label: 'Noms d’utilisateur', hint: 'alice, bob (facultatif)', action: 'Créer');
+    if (members == null || !context.mounted) return;
+    try {
+      final list = members.split(RegExp(r'[,\s]+')).where((s) => s.isNotEmpty).toList();
+      final c = await AppScope.read(context).createGroup(name, list);
+      if (context.mounted) await _open(context, c);
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _join(BuildContext context) async {
+    final code = await askText(context, title: 'Rejoindre un groupe', label: 'Code d’invitation du groupe', action: 'Rejoindre');
+    if (code == null || code.trim().isEmpty || !context.mounted) return;
+    try {
+      final c = await AppScope.read(context).joinGroup(code);
+      if (context.mounted) await _open(context, c);
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Se déconnecter ?'),
+        content: const Text('Tes clés et ton historique seront effacés de cet appareil. '
+            'Sans sauvegarde, ce compte ne pourra plus être utilisé ici.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Effacer et quitter')),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) await AppScope.read(context).logoutAndWipe();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(children: [
+          Image.asset('assets/icon.png', height: 32),
+          const SizedBox(width: 8),
+          const Text(appName, style: TextStyle(fontWeight: FontWeight.w700)),
+        ]),
+        actions: [
+          _StatusDot(state.status),
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'join') _join(context);
+              if (v == 'logout') _logout(context);
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(enabled: false, child: Text('Connecté : ${state.myUsername}')),
+              const PopupMenuItem(value: 'join', child: Text('Rejoindre un groupe')),
+              const PopupMenuItem(value: 'logout', child: Text('Se déconnecter de cet appareil')),
+            ],
+          ),
+        ],
+      ),
+      body: state.conversations.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text('Aucune discussion pour l’instant.\nAppuie sur + pour écrire à quelqu’un ou créer un groupe.',
+                    textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+              ),
+            )
+          : RefreshIndicator(
+              onRefresh: state.refreshConversations,
+              child: ListView.separated(
+                itemCount: state.conversations.length,
+                separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                itemBuilder: (context, i) {
+                  final c = state.conversations[i];
+                  final msgs = state.messages[c.id] ?? const [];
+                  final last = msgs.isEmpty ? null : msgs.last;
+                  final unread = state.unread[c.id] ?? 0;
+                  return ListTile(
+                    leading: Avatar(c.title(state.myId!), group: c.isGroup),
+                    title: Text(c.title(state.myId!), style: const TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: Text(
+                      last == null
+                          ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
+                          : '${c.isGroup && last.senderId != state.myId ? '${last.senderName} : ' : ''}${last.preview}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        if (last != null) Text(formatTime(last.ts), style: Theme.of(context).textTheme.bodySmall),
+                        if (unread > 0)
+                          Container(
+                            margin: const EdgeInsets.only(top: 4),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(color: brandAccent, borderRadius: BorderRadius.circular(10)),
+                            child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
+                    onTap: () => _open(context, c),
+                  );
+                },
+              ),
+            ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () => showModalBottomSheet(
+          context: context,
+          builder: (ctx) => SafeArea(
+            child: Wrap(children: [
+              ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Nouvelle discussion'), onTap: () { Navigator.pop(ctx); _newDirect(context); }),
+              ListTile(leading: const Icon(Icons.group_add), title: const Text('Nouveau groupe'), onTap: () { Navigator.pop(ctx); _newGroup(context); }),
+              ListTile(leading: const Icon(Icons.login), title: const Text('Rejoindre un groupe'), onTap: () { Navigator.pop(ctx); _join(context); }),
+            ]),
+          ),
+        ),
+        child: const Icon(Icons.add_comment_rounded),
+      ),
+    );
+  }
+}
+
+class _StatusDot extends StatelessWidget {
+  final ConnectionStatus status;
+  const _StatusDot(this.status);
+  @override
+  Widget build(BuildContext context) {
+    final (color, label) = switch (status) {
+      ConnectionStatus.online => (Colors.green, 'Connecté'),
+      ConnectionStatus.connecting => (Colors.orange, 'Connexion…'),
+      ConnectionStatus.offline => (Colors.red, 'Hors ligne, nouvelle tentative…'),
+    };
+    return Tooltip(message: label, child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.circle, size: 12, color: color)));
+  }
+}
+
+String formatTime(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  final now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  if (d.year == now.year && d.month == now.month && d.day == now.day) return '${two(d.hour)}:${two(d.minute)}';
+  return '${two(d.day)}/${two(d.month)}';
+}

@@ -1,0 +1,417 @@
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import websocket from '@fastify/websocket';
+import fastifyStatic from '@fastify/static';
+import type { WebSocket } from 'ws';
+import { createHash, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from 'node:crypto';
+import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { openDb, type Db } from './db.ts';
+
+export interface AppOptions {
+  dbPath: string;
+  dataDir: string;
+  adminToken: string;
+  maxBlobBytes?: number;
+  logger?: boolean;
+  webDir?: string; // version web (PWA) de l'app, pour iPhone et navigateurs
+}
+
+// Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
+const ENC_KEY_CONTEXT = 'axis-enc-key-v1:';
+const LOGIN_CONTEXT = 'axis-login-v1:';
+
+const USERNAME_RE = /^[a-zA-Z0-9_.-]{3,32}$/;
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
+
+const now = () => Date.now();
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const token = (bytes = 32) => randomBytes(bytes).toString('base64url');
+
+function b64Raw(s: unknown, len: number): Buffer | null {
+  if (typeof s !== 'string' || !B64_RE.test(s)) return null;
+  const b = Buffer.from(s, 'base64');
+  return b.length === len ? b : null;
+}
+
+const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+export function verifyEd25519(publicKeyB64: string, message: Buffer, signatureB64: string): boolean {
+  const pub = b64Raw(publicKeyB64, 32);
+  const sig = b64Raw(signatureB64, 64);
+  if (!pub || !sig) return false;
+  try {
+    const key = createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, pub]), format: 'der', type: 'spki' });
+    return verify(null, message, key, sig);
+  } catch {
+    return false;
+  }
+}
+
+interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; }
+interface ConvRow { id: string; type: 'direct' | 'group'; name: string | null; invite_code: string | null; created_by: string; created_at: number; }
+
+declare module 'fastify' {
+  interface FastifyRequest { userId?: string }
+}
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+const fail = (status: number, message: string): never => { throw new HttpError(status, message); };
+
+export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
+  const db: Db = openDb(opts.dbPath);
+  const blobDir = join(opts.dataDir, 'blobs');
+  mkdirSync(blobDir, { recursive: true });
+  const maxBlob = opts.maxBlobBytes ?? 50 * 1024 * 1024;
+
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1024 * 1024 });
+  await app.register(websocket);
+
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: maxBlob }, (_req, body, done) => done(null, body));
+
+  app.setErrorHandler((err: any, _req, reply) => {
+    if (err instanceof HttpError) return reply.code(err.status).send({ error: err.message });
+    if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
+    app.log.error(err);
+    return reply.code(500).send({ error: 'erreur interne' });
+  });
+
+  // ---------- helpers SQL ----------
+  const q = {
+    userByName: db.prepare('SELECT * FROM users WHERE username = ?'),
+    userById: db.prepare('SELECT * FROM users WHERE id = ?'),
+    conv: db.prepare('SELECT * FROM conversations WHERE id = ?'),
+    member: db.prepare('SELECT role FROM members WHERE conv_id = ? AND user_id = ?'),
+    members: db.prepare('SELECT m.user_id AS id, u.username, m.role, m.joined_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.conv_id = ? ORDER BY m.joined_at'),
+    addMember: db.prepare('INSERT OR IGNORE INTO members (conv_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'),
+    removeMember: db.prepare('DELETE FROM members WHERE conv_id = ? AND user_id = ?'),
+    enqueue: db.prepare('INSERT INTO queue (recipient_id, payload, created_at) VALUES (?, ?, ?)'),
+  };
+
+  const publicUser = (u: UserRow) => ({ id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig });
+
+  function convView(c: ConvRow, viewerId: string) {
+    const members = q.members.all(c.id) as any[];
+    const me = members.find((m) => m.id === viewerId);
+    return {
+      id: c.id, type: c.type, name: c.name, createdBy: c.created_by, createdAt: c.created_at,
+      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role })),
+      inviteCode: me?.role === 'admin' ? c.invite_code : undefined,
+    };
+  }
+
+  function requireMember(convId: string, userId: string): { conv: ConvRow; role: string } {
+    const conv = q.conv.get(convId) as ConvRow | undefined;
+    const m = conv && (q.member.get(convId, userId) as { role: string } | undefined);
+    if (!conv || !m) fail(404, 'conversation introuvable');
+    return { conv: conv!, role: m!.role };
+  }
+
+  // ---------- temps réel ----------
+  const sockets = new Map<string, Set<WebSocket>>();
+
+  function deliver(recipientId: string, payload: object) {
+    const info = q.enqueue.run(recipientId, JSON.stringify(payload), now());
+    const frame = JSON.stringify({ type: 'event', qid: Number(info.lastInsertRowid), payload });
+    for (const ws of sockets.get(recipientId) ?? []) ws.send(frame);
+  }
+
+  function notifyConvChange(convId: string, extraRecipients: string[] = [], action = 'updated', actor?: string) {
+    const ids = new Set<string>([...(q.members.all(convId) as any[]).map((m) => m.id), ...extraRecipients]);
+    for (const id of ids) deliver(id, { kind: 'conv', action, convId, actor });
+  }
+
+  // ---------- authentification ----------
+  async function auth(req: FastifyRequest) {
+    const h = req.headers.authorization;
+    const t = h?.startsWith('Bearer ') ? h.slice(7) : (req.query as any)?.token;
+    if (!t) fail(401, 'non authentifié');
+    const row = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ?').get(sha256(t)) as { user_id: string } | undefined;
+    if (!row) fail(401, 'session invalide');
+    req.userId = row!.user_id;
+  }
+
+  function isAdmin(req: FastifyRequest) {
+    const h = req.headers.authorization ?? '';
+    const given = Buffer.from(h.startsWith('Bearer ') ? h.slice(7) : '');
+    const expected = Buffer.from(opts.adminToken);
+    return opts.adminToken.length >= 16 && given.length === expected.length && timingSafeEqual(given, expected);
+  }
+
+  app.get('/health', async () => ({ ok: true }));
+
+  if (opts.webDir && existsSync(join(opts.webDir, 'index.html'))) {
+    await app.register(fastifyStatic, { root: opts.webDir, prefix: '/', wildcard: false, index: ['index.html'] });
+  }
+
+  // ---------- administration (propriétaire du serveur uniquement) ----------
+  app.post('/api/admin/invites', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    const code = token(12);
+    db.prepare('INSERT INTO invites (code, created_at) VALUES (?, ?)').run(code, now());
+    return { code };
+  });
+
+  app.get('/api/admin/users', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    return db.prepare('SELECT id, username, created_at AS createdAt FROM users ORDER BY created_at').all();
+  });
+
+  app.delete('/api/admin/users/:id', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    const { id } = req.params as { id: string };
+    db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    return { ok: true };
+  });
+
+  // ---------- inscription et connexion ----------
+  app.post('/api/register', async (req) => {
+    const b = (req.body ?? {}) as Record<string, string>;
+    if (!USERNAME_RE.test(b.username ?? '')) fail(400, 'nom d’utilisateur invalide (3 à 32 caractères : lettres, chiffres, . _ -)');
+    if (!b64Raw(b.identityKey, 32) || !b64Raw(b.encKey, 32)) fail(400, 'clés publiques invalides');
+    const encKey = b64Raw(b.encKey, 32)!;
+    if (!verifyEd25519(b.identityKey, Buffer.concat([Buffer.from(ENC_KEY_CONTEXT), encKey]), b.encSig)) fail(400, 'signature de la clé de chiffrement invalide');
+
+    const invite = db.prepare('SELECT used_by FROM invites WHERE code = ?').get(b.invite ?? '') as { used_by: string | null } | undefined;
+    if (!invite || invite.used_by) fail(403, 'code d’invitation invalide ou déjà utilisé');
+    if (q.userByName.get(b.username)) fail(409, 'nom d’utilisateur déjà pris');
+
+    const id = randomUUID();
+    db.exec('BEGIN');
+    try {
+      db.prepare('INSERT INTO users (id, username, identity_key, enc_key, enc_sig, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, b.username, b.identityKey, b.encKey, b.encSig, now());
+      db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), b.invite);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return { id, username: b.username };
+  });
+
+  app.post('/api/auth/challenge', async (req) => {
+    const { username } = (req.body ?? {}) as { username?: string };
+    if (!username || !q.userByName.get(username)) fail(404, 'utilisateur inconnu');
+    db.prepare('DELETE FROM challenges WHERE expires_at < ?').run(now());
+    const nonce = token(24);
+    db.prepare('INSERT INTO challenges (nonce, username, expires_at) VALUES (?, ?, ?)').run(nonce, username!, now() + 120_000);
+    return { nonce };
+  });
+
+  app.post('/api/auth/login', async (req) => {
+    const { username, nonce, signature } = (req.body ?? {}) as Record<string, string>;
+    const ch = db.prepare('SELECT * FROM challenges WHERE nonce = ?').get(nonce ?? '') as any;
+    if (!ch || ch.expires_at < now() || ch.username.toLowerCase() !== String(username).toLowerCase()) fail(401, 'défi expiré ou invalide');
+    db.prepare('DELETE FROM challenges WHERE nonce = ?').run(nonce);
+    const user = q.userByName.get(username) as UserRow | undefined;
+    if (!user || !verifyEd25519(user.identity_key, Buffer.from(LOGIN_CONTEXT + nonce), signature)) fail(401, 'signature invalide');
+    const t = token();
+    db.prepare('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(sha256(t), user!.id, now());
+    return { token: t, user: publicUser(user!) };
+  });
+
+  // ---------- routes authentifiées ----------
+  app.register(async (api) => {
+    api.addHook('preHandler', auth);
+
+    api.get('/api/me', async (req) => publicUser(q.userById.get(req.userId!) as unknown as UserRow));
+
+    api.post('/api/auth/logout', async (req) => {
+      const t = req.headers.authorization!.slice(7);
+      db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(t));
+      return { ok: true };
+    });
+
+    api.get('/api/users/:username', async (req) => {
+      const u = q.userByName.get((req.params as any).username) as UserRow | undefined;
+      if (!u) fail(404, 'utilisateur inconnu');
+      return publicUser(u!);
+    });
+
+    api.get('/api/users/id/:id', async (req) => {
+      const u = q.userById.get((req.params as any).id) as UserRow | undefined;
+      if (!u) fail(404, 'utilisateur inconnu');
+      return publicUser(u!);
+    });
+
+    // ----- conversations et groupes -----
+    api.get('/api/conversations', async (req) => {
+      const rows = db.prepare('SELECT c.* FROM conversations c JOIN members m ON m.conv_id = c.id WHERE m.user_id = ? ORDER BY c.created_at').all(req.userId!) as unknown as ConvRow[];
+      return rows.map((c) => convView(c, req.userId!));
+    });
+
+    api.get('/api/conversations/:id', async (req) => convView(requireMember((req.params as any).id, req.userId!).conv, req.userId!));
+
+    api.post('/api/conversations', async (req) => {
+      const me = req.userId!;
+      const b = (req.body ?? {}) as { type?: string; peer?: string; name?: string; members?: string[] };
+      if (b.type === 'direct') {
+        const peer = q.userByName.get(b.peer ?? '') as UserRow | undefined;
+        if (!peer || peer.id === me) fail(400, 'destinataire invalide');
+        const key = [me, peer!.id].sort().join(':');
+        const existing = db.prepare('SELECT * FROM conversations WHERE direct_key = ?').get(key) as ConvRow | undefined;
+        if (existing) return convView(existing, me);
+        const id = randomUUID();
+        db.prepare('INSERT INTO conversations (id, type, direct_key, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(id, 'direct', key, me, now());
+        q.addMember.run(id, me, 'member', now());
+        q.addMember.run(id, peer!.id, 'member', now());
+        notifyConvChange(id, [], 'created', me);
+        return convView(q.conv.get(id) as unknown as ConvRow, me);
+      }
+      if (b.type === 'group') {
+        const name = String(b.name ?? '').trim();
+        if (!name || name.length > 64) fail(400, 'nom de groupe requis (64 caractères max)');
+        const others = (b.members ?? []).map((n) => q.userByName.get(n) as UserRow | undefined);
+        if (others.some((u) => !u)) fail(400, 'un des membres est inconnu');
+        const id = randomUUID();
+        db.prepare('INSERT INTO conversations (id, type, name, invite_code, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'group', name, token(9), me, now());
+        q.addMember.run(id, me, 'admin', now());
+        for (const u of others) if (u!.id !== me) q.addMember.run(id, u!.id, 'member', now());
+        notifyConvChange(id, [], 'created', me);
+        return convView(q.conv.get(id) as unknown as ConvRow, me);
+      }
+      return fail(400, 'type de conversation invalide');
+    });
+
+    api.post('/api/conversations/:id/members', async (req) => {
+      const { conv, role } = requireMember((req.params as any).id, req.userId!);
+      if (conv.type !== 'group' || role !== 'admin') fail(403, 'seul un administrateur du groupe peut ajouter des membres');
+      const u = q.userByName.get((req.body as any)?.username ?? '') as UserRow | undefined;
+      if (!u) fail(404, 'utilisateur inconnu');
+      q.addMember.run(conv.id, u!.id, 'member', now());
+      notifyConvChange(conv.id, [], 'member_added', req.userId);
+      return convView(conv, req.userId!);
+    });
+
+    api.delete('/api/conversations/:id/members/:userId', async (req) => {
+      const { id, userId } = req.params as { id: string; userId: string };
+      const { conv, role } = requireMember(id, req.userId!);
+      if (conv.type !== 'group' || role !== 'admin') fail(403, 'seul un administrateur du groupe peut retirer des membres');
+      q.removeMember.run(id, userId);
+      notifyConvChange(id, [userId], 'member_removed', req.userId);
+      return convView(conv, req.userId!);
+    });
+
+    api.post('/api/conversations/:id/invite/reset', async (req) => {
+      const { conv, role } = requireMember((req.params as any).id, req.userId!);
+      if (conv.type !== 'group' || role !== 'admin') fail(403, 'réservé aux administrateurs du groupe');
+      db.prepare('UPDATE conversations SET invite_code = ? WHERE id = ?').run(token(9), conv.id);
+      return convView(q.conv.get(conv.id) as unknown as ConvRow, req.userId!);
+    });
+
+    api.post('/api/conversations/join', async (req) => {
+      const code = String((req.body as any)?.code ?? '');
+      const conv = db.prepare("SELECT * FROM conversations WHERE invite_code = ? AND type = 'group'").get(code) as ConvRow | undefined;
+      if (!code || !conv) fail(404, 'lien d’invitation invalide');
+      q.addMember.run(conv!.id, req.userId!, 'member', now());
+      notifyConvChange(conv!.id, [], 'member_joined', req.userId);
+      return convView(conv!, req.userId!);
+    });
+
+    api.post('/api/conversations/:id/leave', async (req) => {
+      const { conv, role } = requireMember((req.params as any).id, req.userId!);
+      if (conv.type !== 'group') fail(400, 'on ne peut pas quitter une discussion privée');
+      q.removeMember.run(conv.id, req.userId!);
+      const rest = q.members.all(conv.id) as any[];
+      if (rest.length === 0) {
+        db.prepare('DELETE FROM conversations WHERE id = ?').run(conv.id);
+      } else if (role === 'admin' && !rest.some((m) => m.role === 'admin')) {
+        db.prepare("UPDATE members SET role = 'admin' WHERE conv_id = ? AND user_id = ?").run(conv.id, rest[0].id);
+      }
+      if (rest.length) notifyConvChange(conv.id, [req.userId!], 'member_left', req.userId);
+      return { ok: true };
+    });
+
+    // ----- messages chiffrés -----
+    api.post('/api/messages', async (req) => {
+      const env = (req.body as any)?.envelope;
+      if (!env || typeof env !== 'object') fail(400, 'enveloppe manquante');
+      if (env.v !== 1 || !ID_RE.test(env.id ?? '') || env.sender !== req.userId) fail(400, 'enveloppe invalide');
+      for (const f of ['eph', 'nonce', 'ct', 'sig']) if (typeof env[f] !== 'string' || !B64_RE.test(env[f])) fail(400, `champ ${f} invalide`);
+      if (!env.keys || typeof env.keys !== 'object') fail(400, 'clés manquantes');
+      const { conv } = requireMember(env.conv, req.userId!);
+
+      // Le serveur vérifie la signature (anti-usurpation), sans pouvoir lire le contenu.
+      const sender = q.userById.get(req.userId!) as unknown as UserRow;
+      const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
+      if (!verifyEd25519(sender.identity_key, signed, env.sig)) fail(400, 'signature du message invalide');
+
+      const serverTs = now();
+      const members = (q.members.all(conv.id) as any[]).map((m) => m.id as string);
+      const delivered: string[] = [];
+      for (const rid of members) {
+        if (rid === req.userId) continue;
+        const k = env.keys[rid];
+        if (!k) continue; // l'expéditeur n'a pas chiffré pour ce membre (liste de membres obsolète)
+        delivered.push(rid);
+        deliver(rid, {
+          kind: 'message', serverTs,
+          envelope: { v: 1, id: env.id, conv: env.conv, sender: env.sender, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig, keys: { [rid]: k } },
+        });
+      }
+      const missing = members.filter((m) => m !== req.userId && !env.keys[m]);
+      return { id: env.id, serverTs, delivered: delivered.length, missing };
+    });
+
+    api.get('/api/events', async (req) => {
+      const rows = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id LIMIT 500').all(req.userId!) as any[];
+      return rows.map((r) => ({ qid: r.id, payload: JSON.parse(r.payload) }));
+    });
+
+    api.post('/api/events/ack', async (req) => {
+      const ids = ((req.body as any)?.ids ?? []).filter((n: unknown) => Number.isInteger(n));
+      const del = db.prepare('DELETE FROM queue WHERE id = ? AND recipient_id = ?');
+      for (const id of ids) del.run(id, req.userId!);
+      return { ok: true };
+    });
+
+    // ----- pièces jointes chiffrées (photos, vidéos, documents, vocaux) -----
+    api.post('/api/blobs', async (req) => {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || body.length === 0) fail(400, 'contenu binaire attendu (application/octet-stream)');
+      const id = randomUUID();
+      writeFileSync(join(blobDir, id), body);
+      db.prepare('INSERT INTO blobs (id, owner_id, size, created_at) VALUES (?, ?, ?, ?)').run(id, req.userId!, body.length, now());
+      return { id, size: body.length };
+    });
+
+    api.get('/api/blobs/:id', async (req, reply: FastifyReply) => {
+      const { id } = req.params as { id: string };
+      const path = join(blobDir, id);
+      if (!ID_RE.test(id) || !existsSync(path)) fail(404, 'fichier introuvable');
+      reply.header('content-type', 'application/octet-stream').header('content-length', statSync(path).size);
+      return reply.send(createReadStream(path));
+    });
+
+    // ----- WebSocket : livraison instantanée + signalisation des appels -----
+    api.get('/api/ws', { websocket: true }, (socket: WebSocket, req) => {
+      const uid = req.userId!;
+      if (!sockets.has(uid)) sockets.set(uid, new Set());
+      sockets.get(uid)!.add(socket);
+
+      const pending = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id').all(uid) as any[];
+      for (const r of pending) socket.send(JSON.stringify({ type: 'event', qid: r.id, payload: JSON.parse(r.payload) }));
+
+      socket.on('message', (raw) => {
+        let msg: any;
+        try { msg = JSON.parse(String(raw)); } catch { return; }
+        if (msg.type === 'ack' && Array.isArray(msg.ids)) {
+          const del = db.prepare('DELETE FROM queue WHERE id = ? AND recipient_id = ?');
+          for (const id of msg.ids) if (Number.isInteger(id)) del.run(id, uid);
+        } else if (msg.type === 'signal' && typeof msg.to === 'string') {
+          // Relais de signalisation WebRTC (phase 3). Le contenu SDP est chiffré par les clients.
+          const shared = db.prepare('SELECT 1 FROM members a JOIN members b ON a.conv_id = b.conv_id WHERE a.user_id = ? AND b.user_id = ? LIMIT 1').get(uid, msg.to);
+          if (!shared) return;
+          const frame = JSON.stringify({ type: 'signal', from: uid, data: msg.data });
+          for (const ws of sockets.get(msg.to) ?? []) ws.send(frame);
+        } else if (msg.type === 'ping') {
+          socket.send(JSON.stringify({ type: 'pong' }));
+        }
+      });
+      socket.on('close', () => sockets.get(uid)?.delete(socket));
+    });
+  });
+
+  app.addHook('onClose', async () => db.close());
+  return app;
+}
