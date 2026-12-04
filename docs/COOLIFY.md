@@ -1,0 +1,28 @@
+# Installer Axis Free avec Coolify
+
+À utiliser si ton VPS fait déjà tourner Coolify (son proxy Traefik occupe les ports 80 et 443).
+Ne lance pas `docker compose up` dans ce cas : Coolify gère le HTTPS et le domaine.
+
+1. **DNS** : un enregistrement `A` `chat` vers l'IP du VPS (ex. `chat.axis-ml.com`).
+2. **Clé d'accès au dépôt privé** : Coolify → *Keys & Tokens* → *Private Keys* → *+ Add* → *Generate new ED25519 SSH Key*, enregistre.
+   Copie la **clé publique**, puis sur GitHub : dépôt → *Settings* → *Deploy keys* → *Add deploy key* (lecture seule).
+3. **Nouvelle ressource** : Coolify → ton projet → *+ New* → *Private Repository (with Deploy Key)* → choisis la clé.
+   - Repository : `git@github.com:Doumbia1998/lien-messagerie.git`, branche `main`
+   - Build Pack : **Dockerfile**
+   - Base Directory : `/`
+   - Dockerfile Location : `/server/Dockerfile`
+   - Ports Exposes : `8080`
+4. **Configuration** de la ressource :
+   - Domains : `https://chat.axis-ml.com`
+   - Environment Variables : `AXIS_ADMIN_TOKEN` = un secret long (`openssl rand -hex 24`), `AXIS_MAX_UPLOAD_MB` = `50`
+   - Persistent Storage : *+ Add* → *Volume* → nom `axis-data`, destination `/data`
+5. **Deploy**. La première construction prend 5 à 15 minutes (elle compile la version web).
+6. Vérifie : `https://chat.axis-ml.com/health` doit afficher `{"ok":true}`.
+
+Créer une invitation (sur le VPS ou n'importe où) :
+
+```bash
+curl -X POST -H "Authorization: Bearer TON_AXIS_ADMIN_TOKEN" https://chat.axis-ml.com/api/admin/invites
+```
+
+Mises à jour : bouton *Redeploy* dans Coolify (ou active *Auto Deploy* avec un webhook GitHub).

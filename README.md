@@ -39,6 +39,8 @@ docs/     Protocole de chiffrement, logo
 
 Il te faut un serveur Linux (VPS à 5–20 €/mois) avec Docker, et un nom de domaine qui pointe vers lui.
 
+> Ton VPS utilise déjà **Coolify** ? Suis plutôt [docs/COOLIFY.md](docs/COOLIFY.md).
+
 ```bash
 git clone https://github.com/Doumbia1998/lien-messagerie.git axis && cd axis
 cp .env.example .env
