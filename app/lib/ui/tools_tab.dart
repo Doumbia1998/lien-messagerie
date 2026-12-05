@@ -226,7 +226,7 @@ class _ToolsTabState extends State<ToolsTab> {
           onTap: widget.onLogout,
         ),
         const SizedBox(height: 16),
-        Center(child: Text('$appName · 1.4', style: Theme.of(context).textTheme.bodySmall)),
+        Center(child: Text('$appName · 1.5', style: Theme.of(context).textTheme.bodySmall)),
       ],
     );
   }

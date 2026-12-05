@@ -14,6 +14,7 @@ import '../services/push.dart';
 import '../services/ringer.dart';
 import '../services/storage.dart';
 import 'call_controller.dart';
+import '../services/voice.dart';
 
 class Member {
   final String id;
@@ -64,7 +65,7 @@ class ChatMessage {
         'text' => content['text'] as String? ?? '',
         'image' => '📷 Photo',
         'video' => '🎬 Vidéo',
-        'audio' => '🎤 Message vocal',
+        'audio' => content['voice'] == true ? '🎤 Message vocal' : '🎵 ${content['name'] ?? 'Audio'}',
         'system' => content['text'] as String? ?? '',
         _ => '📎 ${content['name'] ?? 'Document'}',
       };
@@ -529,11 +530,17 @@ class AppState extends ChangeNotifier {
 
   Future<void> sendText(String convId, String text) => _send(convId, {'type': 'text', 'text': text});
 
-  Future<void> sendFile(String convId, String name, Uint8List bytes) async {
+  /// Message vocal : envoyé chiffré comme une pièce jointe audio, avec sa durée.
+  Future<void> sendVoice(String convId, VoiceClip clip) =>
+      sendFile(convId, clip.name, clip.bytes, extra: {'voice': true, 'duration': clip.durationMs, 'mime': clip.mime});
+
+  Future<void> sendFile(String convId, String name, Uint8List bytes, {Map<String, dynamic>? extra}) async {
     final enc = await encryptFile(bytes);
     final blobId = await api!.uploadBlob(enc.blob);
     final ext = name.split('.').last.toLowerCase();
-    final type = const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
+    final type = extra?['voice'] == true
+        ? 'audio'
+        : const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
         ? 'image'
         : const {'mp4', 'mov', 'webm', 'mkv'}.contains(ext)
             ? 'video'
@@ -541,7 +548,7 @@ class AppState extends ChangeNotifier {
                 ? 'audio'
                 : 'file';
     _fileCache[blobId] = bytes;
-    await _send(convId, {'type': type, 'name': name, 'size': bytes.length, 'blob': blobId, 'key': enc.key, 'nonce': enc.nonce});
+    await _send(convId, {'type': type, 'name': name, 'size': bytes.length, 'blob': blobId, 'key': enc.key, 'nonce': enc.nonce, ...?extra});
   }
 
   Future<Uint8List> fetchAttachment(Map<String, dynamic> content) async {
