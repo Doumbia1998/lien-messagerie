@@ -30,6 +30,18 @@ const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 const now = () => Date.now();
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const token = (bytes = 32) => randomBytes(bytes).toString('base64url');
+// Codes d'invitation lisibles : XXXX-XXXX-XXXX, sans caractères ambigus (0/O, 1/I/L).
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const inviteCode = () => {
+  const b = randomBytes(12);
+  const c = Array.from(b, (x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
+  return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8, 12)}`;
+};
+const normalizeCode = (c: string) => {
+  const s = c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return s.length === 12 ? `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}` : c.trim();
+};
+const HASH_RE = /^[0-9a-f]{64}$/;
 
 function b64Raw(s: unknown, len: number): Buffer | null {
   if (typeof s !== 'string' || !B64_RE.test(s)) return null;
@@ -50,7 +62,7 @@ export function verifyEd25519(publicKeyB64: string, message: Buffer, signatureB6
   }
 }
 
-interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; avatar_ver: number | null; }
+interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; avatar_ver: number | null; phone_hash: string | null; backup: string | null; }
 interface ConvRow { id: string; type: 'direct' | 'group'; name: string | null; invite_code: string | null; created_by: string; created_at: number; }
 
 declare module 'fastify' {
@@ -154,11 +166,40 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }
 
   // ---------- administration (propriétaire du serveur uniquement) ----------
+  app.get('/api/admin/check', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'secret du propriétaire incorrect' });
+    return { ok: true };
+  });
+
   app.post('/api/admin/invites', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    const code = token(12);
-    db.prepare('INSERT INTO invites (code, created_at) VALUES (?, ?)').run(code, now());
-    return { code };
+    const b = (req.body ?? {}) as { username?: string; note?: string };
+    const username = String(b.username ?? '').trim() || null;
+    if (username && !USERNAME_RE.test(username)) fail(400, 'nom d’utilisateur invalide (3 à 32 caractères : lettres, chiffres, . _ -)');
+    if (username && q.userByName.get(username)) fail(409, 'nom d’utilisateur déjà pris');
+    if (username && db.prepare('SELECT 1 FROM invites WHERE used_by IS NULL AND username = ? COLLATE NOCASE').get(username)) fail(409, 'une invitation attend déjà ce nom');
+    const note = String(b.note ?? '').trim().slice(0, 80) || null;
+    const code = inviteCode();
+    db.prepare('INSERT INTO invites (code, created_at, username, note) VALUES (?, ?, ?, ?)').run(code, now(), username, note);
+    return { code, username, note };
+  });
+
+  app.get('/api/admin/invites', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    return db.prepare('SELECT code, username, note, created_at AS createdAt FROM invites WHERE used_by IS NULL ORDER BY created_at DESC').all();
+  });
+
+  app.delete('/api/admin/invites/:code', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    db.prepare('DELETE FROM invites WHERE code = ? AND used_by IS NULL').run((req.params as any).code);
+    return { ok: true };
+  });
+
+  // Infos publiques d'une invitation (pour pré-remplir l'inscription depuis un lien).
+  app.get('/api/invites/:code', async (req) => {
+    const inv = db.prepare('SELECT username, used_by FROM invites WHERE code = ?').get(normalizeCode((req.params as any).code)) as any;
+    if (!inv || inv.used_by) fail(404, 'code d’invitation invalide ou déjà utilisé');
+    return { valid: true, username: inv.username ?? null };
   });
 
   app.get('/api/admin/users', async (req, reply) => {
@@ -170,6 +211,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
     const { id } = req.params as { id: string };
     db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    if (ID_RE.test(id)) { rmSync(join(avatarDir, id), { force: true }); rmSync(join(avatarDir, id + '.type'), { force: true }); }
     return { ok: true };
   });
 
@@ -181,19 +223,56 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const encKey = b64Raw(b.encKey, 32)!;
     if (!verifyEd25519(b.identityKey, Buffer.concat([Buffer.from(ENC_KEY_CONTEXT), encKey]), b.encSig)) fail(400, 'signature de la clé de chiffrement invalide');
 
-    const invite = db.prepare('SELECT used_by FROM invites WHERE code = ?').get(b.invite ?? '') as { used_by: string | null } | undefined;
+    let code = String(b.invite ?? '').trim();
+    let invite = db.prepare('SELECT used_by, username FROM invites WHERE code = ?').get(code) as { used_by: string | null; username: string | null } | undefined;
+    if (!invite) { code = normalizeCode(code); invite = db.prepare('SELECT used_by, username FROM invites WHERE code = ?').get(code) as any; }
     if (!invite || invite.used_by) fail(403, 'code d’invitation invalide ou déjà utilisé');
+    if (invite!.username && invite!.username.toLowerCase() !== b.username.toLowerCase()) fail(403, `cette invitation est réservée au nom « ${invite!.username} »`);
     if (q.userByName.get(b.username)) fail(409, 'nom d’utilisateur déjà pris');
+    const phoneHash = b.phoneHash ? String(b.phoneHash) : null;
+    if (phoneHash && !HASH_RE.test(phoneHash)) fail(400, 'numéro de téléphone invalide');
+    if (phoneHash && db.prepare('SELECT 1 FROM users WHERE phone_hash = ?').get(phoneHash)) fail(409, 'ce numéro est déjà utilisé par un autre compte');
 
     const id = randomUUID();
     db.exec('BEGIN');
     try {
-      db.prepare('INSERT INTO users (id, username, identity_key, enc_key, enc_sig, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, b.username, b.identityKey, b.encKey, b.encSig, now());
-      db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), b.invite);
+      db.prepare('INSERT INTO users (id, username, identity_key, enc_key, enc_sig, created_at, phone_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, b.username, b.identityKey, b.encKey, b.encSig, now(), phoneHash);
+      db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), code);
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     return { id, username: b.username };
+  });
+
+  // ---------- reconnexion avec la sauvegarde chiffrée des clés ----------
+  // La sauvegarde est chiffrée sur l'appareil avec une clé tirée du mot de passe (PBKDF2).
+  // Une seconde clé tirée du même mot de passe (« auth ») prouve qu'on le connaît : le serveur
+  // n'en garde que l'empreinte et bloque après 10 essais ratés, pour empêcher de deviner en ligne.
+  const backupFailures = new Map<string, { count: number; until: number }>();
+  app.post('/api/backup/params', async (req) => {
+    const u = q.userByName.get(String((req.body as any)?.username ?? '')) as UserRow | undefined;
+    if (!u || !u.backup) fail(404, 'aucune sauvegarde pour ce nom : le compte ne peut être récupéré que sur l’appareil où il a été créé');
+    const bk = JSON.parse(u!.backup!);
+    return { salt: bk.salt, iter: bk.iter, kdf: bk.kdf };
+  });
+
+  app.post('/api/backup/fetch', async (req) => {
+    const b = (req.body ?? {}) as { username?: string; auth?: string };
+    const u = q.userByName.get(String(b.username ?? '')) as UserRow | undefined;
+    if (!u || !u.backup) fail(404, 'aucune sauvegarde pour ce nom');
+    const key = u!.id;
+    const f = backupFailures.get(key);
+    if (f && f.count >= 10 && f.until > now()) fail(429, 'trop d’essais : réessaie dans 15 minutes');
+    const bk = JSON.parse(u!.backup!);
+    const given = Buffer.from(sha256(String(b.auth ?? '')));
+    const expected = Buffer.from(bk.authHash);
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+      const c = f && f.until > now() ? f.count + 1 : 1;
+      backupFailures.set(key, { count: c, until: now() + 15 * 60_000 });
+      fail(401, 'mot de passe incorrect');
+    }
+    backupFailures.delete(key);
+    return { userId: u!.id, username: u!.username, kdf: bk.kdf, salt: bk.salt, iter: bk.iter, nonce: bk.nonce, ct: bk.ct };
   });
 
   app.post('/api/auth/challenge', async (req) => {
@@ -221,7 +300,47 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.register(async (api) => {
     api.addHook('preHandler', auth);
 
-    api.get('/api/me', async (req) => publicUser(q.userById.get(req.userId!) as unknown as UserRow));
+    api.get('/api/me', async (req) => {
+      const u = q.userById.get(req.userId!) as unknown as UserRow;
+      return { ...publicUser(u), hasBackup: !!u.backup, hasPhone: !!u.phone_hash };
+    });
+
+    api.put('/api/me/backup', async (req) => {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const ok = b.kdf === 'pbkdf2-sha256' && Number.isInteger(b.iter) && (b.iter as number) >= 100_000 && (b.iter as number) <= 5_000_000
+        && typeof b.salt === 'string' && typeof b.nonce === 'string' && typeof b.ct === 'string' && typeof b.auth === 'string'
+        && (b.ct as string).length < 4096 && (b.auth as string).length >= 32;
+      if (!ok) fail(400, 'sauvegarde invalide');
+      const backup = { kdf: b.kdf, iter: b.iter, salt: b.salt, nonce: b.nonce, ct: b.ct, authHash: sha256(b.auth as string) };
+      db.prepare('UPDATE users SET backup = ? WHERE id = ?').run(JSON.stringify(backup), req.userId!);
+      return { ok: true };
+    });
+
+    api.delete('/api/me/backup', async (req) => {
+      db.prepare('UPDATE users SET backup = NULL WHERE id = ?').run(req.userId!);
+      return { ok: true };
+    });
+
+    // ----- numéro de téléphone (empreinte seulement) et recherche de contacts -----
+    api.put('/api/me/phone', async (req) => {
+      const h = (req.body as any)?.phoneHash ?? null;
+      if (h !== null && !HASH_RE.test(String(h))) fail(400, 'numéro de téléphone invalide');
+      if (h && db.prepare('SELECT 1 FROM users WHERE phone_hash = ? AND id <> ?').get(h, req.userId!)) fail(409, 'ce numéro est déjà utilisé par un autre compte');
+      db.prepare('UPDATE users SET phone_hash = ? WHERE id = ?').run(h, req.userId!);
+      return { ok: true };
+    });
+
+    api.post('/api/users/lookup', async (req) => {
+      const hashes = ((req.body as any)?.hashes ?? []) as unknown[];
+      if (!Array.isArray(hashes) || hashes.length > 5000) fail(400, 'liste invalide (5000 numéros maximum)');
+      const stmt = db.prepare('SELECT id, username, avatar_ver FROM users WHERE phone_hash = ?');
+      const out: object[] = [];
+      for (const h of new Set(hashes.filter((x) => typeof x === 'string' && HASH_RE.test(x)) as string[])) {
+        const u = stmt.get(h) as any;
+        if (u && u.id !== req.userId) out.push({ hash: h, id: u.id, username: u.username, avatarVer: u.avatar_ver ?? null });
+      }
+      return out;
+    });
 
     // Serveurs ICE pour les appels : identifiants TURN temporaires (24 h), format REST de coturn.
     api.get('/api/turn', async (req) => {

@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:uuid/uuid.dart';
 
 final _ed = Ed25519();
@@ -168,3 +169,39 @@ Future<({Uint8List blob, String key, String nonce})> encryptFile(List<int> data)
 }
 
 Future<Uint8List> decryptFile(List<int> blob, String key, String nonce) => _open(unb64(key), unb64(nonce), blob);
+
+// ---------- sauvegarde des clés protégée par mot de passe ----------
+// Mot de passe → PBKDF2-HMAC-SHA256 (512 bits) → 32 octets pour chiffrer la sauvegarde
+// + 32 octets « auth » envoyés au serveur pour prouver qu'on connaît le mot de passe.
+// Le serveur ne garde que l'empreinte de « auth » : il ne peut pas déchiffrer la sauvegarde.
+const backupIterations = 210000;
+
+Future<List<int>> _pbkdf2(List<Object> args) async {
+  final kdf = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: args[2] as int, bits: 512);
+  return (await kdf.deriveKeyFromPassword(password: args[0] as String, nonce: args[1] as List<int>)).extractBytes();
+}
+
+Future<(Uint8List enc, String auth)> _backupKeys(String password, List<int> salt, int iterations) async {
+  // Calcul lourd (~1-3 s) : dans un isolat séparé pour ne pas figer l'écran (sur le web, WebCrypto).
+  final k = await compute(_pbkdf2, <Object>[password, salt, iterations]);
+  return (Uint8List.fromList(k.sublist(0, 32)), base64Url.encode(k.sublist(32)).replaceAll('=', ''));
+}
+
+/// Prépare la sauvegarde chiffrée à envoyer au serveur (PUT /api/me/backup).
+Future<Map<String, dynamic>> createKeyBackup(Identity id, String userId, String username, String password) async {
+  final salt = randomBytes(16);
+  final (key, auth) = await _backupKeys(password, salt, backupIterations);
+  final plain = _utf8(jsonEncode({...id.toJson(), 'userId': userId, 'username': username}));
+  final (nonce, ct) = await _seal(key, plain, _utf8('axis-backup-v1|$userId'));
+  return {'kdf': 'pbkdf2-sha256', 'iter': backupIterations, 'salt': b64(salt), 'nonce': b64(nonce), 'ct': b64(ct), 'auth': auth};
+}
+
+/// Calcule la preuve « auth » à partir des paramètres publics de la sauvegarde.
+Future<(Uint8List enc, String auth)> backupKeysFor(String password, Map<String, dynamic> params) =>
+    _backupKeys(password, unb64(params['salt']), params['iter'] as int);
+
+/// Déchiffre la sauvegarde récupérée et renvoie l'identité.
+Future<Identity> openKeyBackup(Uint8List key, Map<String, dynamic> backup) async {
+  final plain = await _open(key, unb64(backup['nonce']), unb64(backup['ct']), _utf8('axis-backup-v1|${backup['userId']}'));
+  return Identity.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
+}

@@ -78,5 +78,13 @@ export function openDb(path: string): Db {
   // Migrations douces des bases existantes.
   const cols = (db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('avatar_ver')) db.exec('ALTER TABLE users ADD COLUMN avatar_ver INTEGER');
+  // Empreinte SHA-256 du numéro de téléphone (le numéro lui-même n'est pas stocké).
+  if (!cols.includes('phone_hash')) db.exec('ALTER TABLE users ADD COLUMN phone_hash TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone_hash) WHERE phone_hash IS NOT NULL');
+  // Sauvegarde des clés chiffrée par mot de passe sur l'appareil (le serveur ne peut pas la lire).
+  if (!cols.includes('backup')) db.exec('ALTER TABLE users ADD COLUMN backup TEXT');
+  const icols = (db.prepare('PRAGMA table_info(invites)').all() as { name: string }[]).map((c) => c.name);
+  if (!icols.includes('username')) db.exec('ALTER TABLE invites ADD COLUMN username TEXT');
+  if (!icols.includes('note')) db.exec('ALTER TABLE invites ADD COLUMN note TEXT');
   return db;
 }

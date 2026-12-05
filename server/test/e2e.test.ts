@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 import WebSocket from 'ws';
 import { buildApp } from '../src/app.ts';
 import { AxisClient, decryptFile, encryptFile, encryptMessage } from '../client/axis-client.ts';
@@ -206,4 +207,53 @@ test('photo de profil : envoi, lecture par un contact, suppression', async () =>
   assert.ok(events.some((e: any) => e.payload.kind === 'profile' && e.payload.userId === alice.userId));
   await fetch(base + '/api/me/avatar', { method: 'DELETE', headers: { authorization: `Bearer ${alice.token}` } });
   assert.equal((await fetch(base + `/api/users/id/${alice.userId}/avatar`, { headers: { authorization: `Bearer ${bob.token}` } })).status, 404);
+});
+
+test('invitations du propriétaire : code lisible, nom réservé, révocation', async () => {
+  const admin = (method: string, path: string, body?: object) =>
+    fetch(base + path, { method, headers: { authorization: `Bearer ${ADMIN}`, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  assert.equal((await fetch(base + '/api/admin/check', { headers: { authorization: 'Bearer mauvais-secret-xxxxxx' } })).status, 403);
+  assert.equal((await admin('GET', '/api/admin/check')).status, 200);
+  const inv = await (await admin('POST', '/api/admin/invites', { username: 'moussa', note: 'Moussa (frère)' })).json();
+  assert.match(inv.code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.deepEqual(await (await fetch(base + `/api/invites/${inv.code}`)).json(), { valid: true, username: 'moussa' });
+  // Nom réservé : un autre nom est refusé ; le code tapé en minuscules sans tirets est accepté.
+  await assert.rejects(new AxisClient(base).register(inv.code, 'autre'), /réservée/);
+  const m = new AxisClient(base);
+  await m.register(inv.code.toLowerCase().replace(/-/g, ' '), 'moussa');
+  assert.equal((await fetch(base + `/api/invites/${inv.code}`)).status, 404);
+  const inv2 = await (await admin('POST', '/api/admin/invites', {})).json();
+  assert.ok((await (await admin('GET', '/api/admin/invites')).json()).some((i: any) => i.code === inv2.code));
+  await admin('DELETE', `/api/admin/invites/${inv2.code}`);
+  assert.ok(!(await (await admin('GET', '/api/admin/invites')).json()).some((i: any) => i.code === inv2.code));
+});
+
+test('sauvegarde chiffrée des clés : reconnexion avec mot de passe, essais limités', async () => {
+  const a = await user('awa');
+  const auth = 'A'.repeat(43);
+  const backup = { kdf: 'pbkdf2-sha256', iter: 200000, salt: 'c2FsdA==', nonce: 'bm9uY2U=', ct: 'Y2hpZmZyw6k=', auth };
+  assert.equal((await a.call('PUT', '/api/me/backup', backup)).ok, true);
+  assert.equal((await a.call('GET', '/api/me')).hasBackup, true);
+  const post = (path: string, body: object) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.deepEqual(await (await post('/api/backup/params', { username: 'awa' })).json(), { salt: 'c2FsdA==', iter: 200000, kdf: 'pbkdf2-sha256' });
+  assert.equal((await post('/api/backup/fetch', { username: 'awa', auth: 'faux' })).status, 401);
+  const ok = await (await post('/api/backup/fetch', { username: 'awa', auth })).json();
+  assert.equal(ok.ct, backup.ct);
+  assert.equal(ok.userId, a.userId);
+  assert.equal(ok.authHash, undefined);
+  for (let i = 0; i < 10; i++) await post('/api/backup/fetch', { username: 'awa', auth: 'faux' });
+  assert.equal((await post('/api/backup/fetch', { username: 'awa', auth })).status, 429);
+});
+
+test('numéro de téléphone : empreinte seulement, recherche par contacts', async () => {
+  const h = (n: string) => createHash('sha256').update('axis-phone-v1:' + n).digest('hex');
+  const a = await user('fanta');
+  const b = await user('ibrahim');
+  await b.call('PUT', '/api/me/phone', { phoneHash: h('+22374745758') });
+  await assert.rejects(a.call('PUT', '/api/me/phone', { phoneHash: h('+22374745758') }), /déjà utilisé/);
+  const found = await a.call('POST', '/api/users/lookup', { hashes: [h('+22374745758'), h('+22300000000')] });
+  assert.deepEqual(found.map((u: any) => u.username), ['ibrahim']);
+  const db = new DatabaseSync(join(dir, 'axis.db'));
+  assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('74745758'));
+  db.close();
 });

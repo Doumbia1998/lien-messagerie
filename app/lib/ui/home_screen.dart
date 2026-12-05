@@ -4,6 +4,7 @@ import '../config.dart';
 import '../state/app_state.dart';
 import 'calls_tab.dart';
 import 'chat_screen.dart';
+import 'new_chat_screen.dart';
 import 'tools_tab.dart';
 import 'scope.dart';
 
@@ -13,16 +14,8 @@ class HomeScreen extends StatelessWidget {
   Future<void> _open(BuildContext context, Conversation c) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(convId: c.id)));
 
-  Future<void> _newDirect(BuildContext context) async {
-    final name = await askText(context, title: 'Nouvelle discussion', label: 'Nom d’utilisateur', action: 'Démarrer');
-    if (name == null || name.trim().isEmpty || !context.mounted) return;
-    try {
-      final c = await AppScope.read(context).startDirect(name);
-      if (context.mounted) await _open(context, c);
-    } catch (e) {
-      if (context.mounted) showError(context, e);
-    }
-  }
+  Future<void> _newDirect(BuildContext context) => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => NewChatScreen(onOpen: (c) => _open(context, c))));
 
   Future<void> _newGroup(BuildContext context) async {
     final name = await askText(context, title: 'Nouveau groupe', label: 'Nom du groupe', action: 'Suivant');
@@ -51,19 +44,26 @@ class HomeScreen extends StatelessWidget {
   }
 
   Future<void> _logout(BuildContext context) async {
+    final state = AppScope.read(context);
+    final hasBackup = state.hasBackup;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Se déconnecter ?'),
-        content: const Text('Tes clés et ton historique seront effacés de cet appareil. '
-            'Sans sauvegarde, ce compte ne pourra plus être utilisé ici.'),
+        content: Text(hasBackup
+            ? 'Ton historique sera effacé de cet appareil. Tu pourras te reconnecter avec ton nom et ton mot de passe.'
+            : 'Attention : tu n’as pas défini de mot de passe. Ce compte sera perdu définitivement. '
+                'Annule et définis d’abord un mot de passe dans Outils.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Effacer et quitter')),
         ],
       ),
     );
-    if (ok == true && context.mounted) await AppScope.read(context).logoutAndWipe();
+    if (ok == true) {
+      state.tab.value = 0;
+      await state.logoutAndWipe();
+    }
   }
 
   @override

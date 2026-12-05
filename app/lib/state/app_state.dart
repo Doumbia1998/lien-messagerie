@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto/e2ee.dart';
 import '../services/api.dart';
 import '../services/notifier.dart';
+import '../services/phone.dart';
+import '../services/ringer.dart';
 import '../services/storage.dart';
 import 'call_controller.dart';
 
@@ -90,6 +92,7 @@ class AppState extends ChangeNotifier {
     ..addListener(_onCallChange);
 
   final notifier = Notifier();
+  final ringer = Ringer();
   bool inForeground = true;
   bool backgroundService = true; // Android : rester connecté en arrière-plan
   AppLifecycleListener? _lifecycle;
@@ -113,6 +116,9 @@ class AppState extends ChangeNotifier {
   int _backoff = 1;
 
   bool get hasAccount => identity != null && myId != null;
+  bool hasBackup = true; // mis à jour après connexion (/api/me)
+  bool hasPhone = false;
+  String? ownerSecret; // espace propriétaire déverrouillé sur cet appareil
 
   // ---------- démarrage et compte ----------
   Future<void> init() async {
@@ -122,6 +128,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     backgroundService = prefs.getBool('axis_bg_service') ?? true;
     callLog = [for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))];
+    ownerSecret = await store.loadOwnerSecret();
     final acc = await store.loadAccount();
     if (acc != null) {
       api = Api(acc['server']);
@@ -135,29 +142,127 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> register({required String server, required String invite, required String username}) async {
+  Future<void> register({required String server, required String invite, required String username, required String password, String? phone}) async {
     final a = Api(server);
     final id = await Identity.generate();
-    final r = await a.post('/api/register', {'invite': invite.trim(), 'username': username.trim(), ...await id.publicBundle()});
+    final e164 = phone == null || phone.trim().isEmpty ? null : normalizePhone(phone);
+    if (phone != null && phone.trim().isNotEmpty && e164 == null) throw ApiException(400, 'Numéro de téléphone invalide');
+    final r = await a.post('/api/register', {
+      'invite': invite.trim(),
+      'username': username.trim(),
+      if (e164 != null) 'phoneHash': await phoneHash(e164),
+      ...await id.publicBundle(),
+    });
     api = a;
     identity = id;
     myId = r['id'];
     myUsername = r['username'];
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
     await _connect();
+    try {
+      await setBackupPassword(password);
+    } catch (e) {
+      debugPrint('Sauvegarde non envoyée : $e');
+    }
     unawaited(_afterLogin());
     notifyListeners();
   }
+
+  /// Reconnexion à un compte existant sur un nouvel appareil (ou après déconnexion),
+  /// grâce à la sauvegarde des clés chiffrée par mot de passe.
+  Future<void> restore({required String server, required String username, required String password}) async {
+    final a = Api(server);
+    final params = Map<String, dynamic>.from(await a.post('/api/backup/params', {'username': username.trim()}));
+    final (key, auth) = await backupKeysFor(password, params);
+    final backup = Map<String, dynamic>.from(await a.post('/api/backup/fetch', {'username': username.trim(), 'auth': auth}));
+    final Identity id;
+    try {
+      id = await openKeyBackup(key, backup);
+    } catch (_) {
+      throw ApiException(401, 'Mot de passe incorrect');
+    }
+    api = a;
+    identity = id;
+    myId = backup['userId'];
+    myUsername = backup['username'];
+    await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
+    await _connect();
+    unawaited(_afterLogin());
+    notifyListeners();
+  }
+
+  Future<void> setBackupPassword(String password) async {
+    final b = await createKeyBackup(identity!, myId!, myUsername!, password);
+    await api!.putJson('/api/me/backup', b);
+    hasBackup = true;
+    notifyListeners();
+  }
+
+  Future<void> setPhone(String raw) async {
+    final e164 = normalizePhone(raw);
+    if (e164 == null) throw ApiException(400, 'Numéro de téléphone invalide');
+    await api!.putJson('/api/me/phone', {'phoneHash': await phoneHash(e164)});
+    hasPhone = true;
+    notifyListeners();
+  }
+
+  /// Utilisateurs d'Axis Free correspondant à ces numéros (comparaison par empreinte).
+  Future<Map<String, Map<String, dynamic>>> lookupPhones(Iterable<String> e164s) async {
+    final byHash = <String, String>{};
+    for (final n in e164s.toSet()) {
+      byHash[await phoneHash(n)] = n;
+    }
+    if (byHash.isEmpty) return {};
+    final found = await api!.post('/api/users/lookup', {'hashes': byHash.keys.toList()}) as List;
+    final out = <String, Map<String, dynamic>>{};
+    for (final u in found.cast<Map<String, dynamic>>()) {
+      out[byHash[u['hash']]!] = u;
+      avatarVers[u['id']] = u['avatarVer'] as int?;
+    }
+    return out;
+  }
+
+  /// Démarre une discussion à partir d'un nom d'utilisateur ou d'un numéro de téléphone.
+  Future<Conversation> startDirectByNameOrPhone(String input) async {
+    if (looksLikePhone(input)) {
+      final e164 = normalizePhone(input);
+      if (e164 == null) throw ApiException(400, 'Numéro de téléphone invalide');
+      final found = await lookupPhones([e164]);
+      if (found.isEmpty) throw ApiException(404, 'Aucun compte Axis Free avec le numéro $e164');
+      return startDirect(found.values.first['username'] as String);
+    }
+    return startDirect(input);
+  }
+
+  // ---------- espace propriétaire du serveur ----------
+  Future<void> unlockOwner(String secret) async {
+    await api!.owner('GET', '/api/admin/check', secret.trim());
+    ownerSecret = secret.trim();
+    await store.saveOwnerSecret(ownerSecret);
+    notifyListeners();
+  }
+
+  Future<void> lockOwner() async {
+    ownerSecret = null;
+    await store.saveOwnerSecret(null);
+    notifyListeners();
+  }
+
+  Future<dynamic> ownerCall(String method, String path, [Object? body]) => api!.owner(method, path, ownerSecret!, body);
 
   Future<void> logoutAndWipe() async {
     await calls.hangup();
     try {
       await api?.post('/api/auth/logout');
     } catch (_) {}
+    final id = identity;
+    identity = null; // empêche toute reconnexion automatique pendant l'effacement
     await _disconnect();
+    if (id == null) return;
     await notifier.setBackgroundService(false);
     await store.wipe();
     callLog = [];
+    ownerSecret = null;
     avatarVers.clear();
     _avatarCache.clear();
     api = null;
@@ -180,12 +285,16 @@ class AppState extends ChangeNotifier {
   // ---------- temps réel ----------
   Future<void> _connect() async {
     _reconnect?.cancel();
+    if (!hasAccount || api == null) return;
     status = ConnectionStatus.connecting;
     notifyListeners();
     try {
       await _login();
       try {
-        avatarVers[myId!] = (await api!.get('/api/me'))['avatarVer'] as int?;
+        final me = await api!.get('/api/me');
+        avatarVers[myId!] = me['avatarVer'] as int?;
+        hasBackup = me['hasBackup'] == true;
+        hasPhone = me['hasPhone'] == true;
       } catch (_) {}
       await refreshConversations();
       for (final c in conversations) {
@@ -462,6 +571,13 @@ class AppState extends ChangeNotifier {
   void _onCallChange() {
     final p = calls.phase;
     if (p == _lastPhase) return;
+    if (p == CallPhase.incoming) {
+      ringer.ring();
+    } else if (p == CallPhase.outgoing) {
+      ringer.ringback();
+    } else {
+      ringer.stop();
+    }
     if (p == CallPhase.incoming && !inForeground) {
       notifier.showIncomingCall(callerName: calls.peerName, video: calls.video);
     } else if (_lastPhase == CallPhase.incoming) {

@@ -110,6 +110,26 @@ class Notifier {
     }
   }
 
+  /// Notification d'essai (onglet Outils). Renvoie un message d'erreur lisible, ou null si tout va bien.
+  Future<String?> test() async {
+    if (!_ready) return 'Les notifications ne sont pas disponibles sur cet appareil.';
+    try {
+      if (_android) {
+        final a = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        if (await a?.areNotificationsEnabled() == false) return 'Notifications désactivées pour Axis Free dans les réglages du téléphone.';
+      }
+      await _plugin.show(
+        id: 99,
+        title: appName,
+        body: 'Les notifications fonctionnent ✔',
+        notificationDetails: const NotificationDetails(android: _messages, iOS: DarwinNotificationDetails(), macOS: DarwinNotificationDetails()),
+      );
+      return null;
+    } catch (e) {
+      return 'Notification impossible : $e';
+    }
+  }
+
   Future<void> clearConversation(String convId) async {
     if (!_ready) return;
     try {

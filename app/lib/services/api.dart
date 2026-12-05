@@ -36,7 +36,21 @@ class Api {
   Future<dynamic> post(String path, [Object? body]) async =>
       _handle(await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body ?? {})));
 
-  Future<dynamic> delete(String path) async => _handle(await http.delete(Uri.parse('$baseUrl$path'), headers: _headers));
+  Future<dynamic> putJson(String path, Object body) async =>
+      _handle(await http.put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)));
+
+  Future<dynamic> delete(String path) async =>
+      _handle(await http.delete(Uri.parse('$baseUrl$path'), headers: {if (token != null) 'authorization': 'Bearer $token'}));
+
+  /// Requête du propriétaire du serveur, authentifiée par son secret (AXIS_ADMIN_TOKEN).
+  Future<dynamic> owner(String method, String path, String secret, [Object? body]) async {
+    final req = http.Request(method, Uri.parse('$baseUrl$path'))..headers['authorization'] = 'Bearer $secret';
+    if (body != null) {
+      req.headers['content-type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    return _handle(await http.Response.fromStream(await req.send()));
+  }
 
   Future<Uint8List> getBytes(String path) async {
     final r = await http.get(Uri.parse('$baseUrl$path'), headers: {'authorization': 'Bearer $token'});

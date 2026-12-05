@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../services/image_utils.dart';
+import 'owner_screen.dart';
 import 'scope.dart';
 
 /// Onglet Outils : profil, notifications, connexion, appareil.
@@ -48,6 +49,69 @@ class _ToolsTabState extends State<ToolsTab> {
     }
   }
 
+  Future<void> _setPassword() async {
+    final p1 = TextEditingController(), p2 = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mot de passe de reconnexion'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Il permet de retrouver ton compte sur un autre appareil ou après une déconnexion. '
+              'Personne ne peut le récupérer pour toi : note-le bien.'),
+          const SizedBox(height: 12),
+          TextField(controller: p1, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Mot de passe (8 caractères minimum)')),
+          const SizedBox(height: 12),
+          TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'Confirme le mot de passe')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (p1.text.length < 8 || p1.text != p2.text) {
+      showError(context, p1.text.length < 8 ? '8 caractères minimum' : 'Les deux mots de passe sont différents');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await AppScope.read(context).setBackupPassword(p1.text);
+      if (mounted) showError(context, 'Mot de passe enregistré : tu peux te reconnecter partout');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setPhone() async {
+    final v = await askText(context, title: 'Mon numéro de téléphone', label: 'Numéro', hint: '+223 74 74 57 58', action: 'Enregistrer');
+    if (v == null || v.trim().isEmpty || !mounted) return;
+    try {
+      await AppScope.read(context).setPhone(v);
+      if (mounted) showError(context, 'Numéro enregistré : tes contacts peuvent te trouver');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _owner() async {
+    final state = AppScope.read(context);
+    if (state.ownerSecret == null) {
+      final secret = await askText(context,
+          title: 'Espace propriétaire', label: 'Secret du propriétaire', hint: 'valeur de AXIS_ADMIN_TOKEN', action: 'Déverrouiller');
+      if (secret == null || secret.trim().isEmpty || !mounted) return;
+      try {
+        await state.unlockOwner(secret);
+      } catch (e) {
+        if (mounted) showError(context, e);
+        return;
+      }
+    }
+    if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerScreen()));
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
@@ -73,6 +137,39 @@ class _ToolsTabState extends State<ToolsTab> {
         Center(child: Text(state.myUsername ?? '', style: Theme.of(context).textTheme.titleLarge)),
         if (hasPhoto) Center(child: TextButton(onPressed: _removePhoto, child: const Text('Retirer la photo'))),
         const SizedBox(height: 8),
+        if (!state.hasBackup)
+          Card(
+            margin: const EdgeInsets.all(16),
+            color: cs.errorContainer,
+            child: ListTile(
+              leading: Icon(Icons.warning_amber_rounded, color: cs.onErrorContainer),
+              title: Text('Protège ton compte', style: TextStyle(color: cs.onErrorContainer, fontWeight: FontWeight.w600)),
+              subtitle: Text('Sans mot de passe, ce compte est perdu si tu te déconnectes ou changes d’appareil.',
+                  style: TextStyle(color: cs.onErrorContainer)),
+              onTap: _setPassword,
+            ),
+          ),
+        const Divider(),
+        _Section('Compte'),
+        ListTile(
+          leading: const Icon(Icons.password),
+          title: Text(state.hasBackup ? 'Changer le mot de passe' : 'Définir un mot de passe'),
+          subtitle: const Text('Pour te reconnecter sur un autre appareil'),
+          onTap: _busy ? null : _setPassword,
+        ),
+        ListTile(
+          leading: const Icon(Icons.phone_outlined),
+          title: Text(state.hasPhone ? 'Changer mon numéro' : 'Ajouter mon numéro de téléphone'),
+          subtitle: const Text('Pour que tes contacts te trouvent. Le serveur n’en garde qu’une empreinte.'),
+          onTap: _setPhone,
+        ),
+        ListTile(
+          leading: const Icon(Icons.admin_panel_settings_outlined),
+          title: const Text('Espace propriétaire'),
+          subtitle: Text(state.ownerSecret != null ? 'Invitations et comptes du serveur' : 'Réservé au propriétaire du serveur'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _owner,
+        ),
         const Divider(),
         _Section('Notifications'),
         if (state.notifier.webNeedsPermission)
@@ -89,6 +186,19 @@ class _ToolsTabState extends State<ToolsTab> {
             subtitle: const Text('Si tu ne reçois rien, touche ici puis vérifie les réglages de l’appareil'),
             onTap: _askNotifications,
           ),
+        ListTile(
+          leading: const Icon(Icons.music_note_outlined),
+          title: const Text('Tester la sonnerie et les notifications'),
+          onTap: () async {
+            final st = AppScope.read(context);
+            await st.notifier.requestPermission();
+            final err = await st.notifier.test();
+            await st.ringer.ring();
+            await Future.delayed(const Duration(seconds: 3));
+            await st.ringer.stop();
+            if (context.mounted) showError(context, err ?? 'Notification envoyée et sonnerie jouée.');
+          },
+        ),
         if (android)
           SwitchListTile(
             secondary: const Icon(Icons.sync),
@@ -116,7 +226,7 @@ class _ToolsTabState extends State<ToolsTab> {
           onTap: widget.onLogout,
         ),
         const SizedBox(height: 16),
-        Center(child: Text('$appName · 1.1', style: Theme.of(context).textTheme.bodySmall)),
+        Center(child: Text('$appName · 1.2', style: Theme.of(context).textTheme.bodySmall)),
       ],
     );
   }

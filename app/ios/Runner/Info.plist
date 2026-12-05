@@ -49,5 +49,7 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSContactsUsageDescription</key>
+	<string>Axis Free compare les numéros de ton répertoire (sous forme d’empreinte) pour trouver tes contacts qui l’utilisent.</string>
 </dict>
 </plist>

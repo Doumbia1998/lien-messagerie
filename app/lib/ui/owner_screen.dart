@@ -1,0 +1,223 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'home_screen.dart' show formatTime;
+import 'scope.dart';
+
+/// Espace propriétaire : invitations et comptes du serveur, sans passer par le terminal.
+class OwnerScreen extends StatefulWidget {
+  const OwnerScreen({super.key});
+  @override
+  State<OwnerScreen> createState() => _OwnerScreenState();
+}
+
+class _OwnerScreenState extends State<OwnerScreen> {
+  List<Map<String, dynamic>> _invites = [];
+  List<Map<String, dynamic>> _users = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final state = AppScope.read(context);
+    try {
+      final inv = await state.ownerCall('GET', '/api/admin/invites') as List;
+      final users = await state.ownerCall('GET', '/api/admin/users') as List;
+      if (!mounted) return;
+      setState(() {
+        _invites = inv.cast<Map<String, dynamic>>();
+        _users = users.cast<Map<String, dynamic>>();
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        showError(context, e);
+      }
+    }
+  }
+
+  String _message(String code, String? username) {
+    final server = AppScope.read(context).api!.baseUrl;
+    return 'Rejoins-moi sur Axis Free, la messagerie chiffrée.\n'
+        '1. Installe l’appli ou ouvre $server/?invite=$code\n'
+        '2. Code d’invitation : $code${username != null ? '\n3. Nom d’utilisateur : $username' : ''}';
+  }
+
+  Future<void> _create() async {
+    final user = TextEditingController();
+    final note = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nouvelle invitation'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: note,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Pour qui ? (facultatif)', hintText: 'Moussa, mon frère'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: user,
+            decoration: const InputDecoration(
+                labelText: 'Nom d’utilisateur imposé (facultatif)', hintText: 'moussa', helperText: 'Vide : la personne choisit son nom'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Créer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final r = await AppScope.read(context).ownerCall('POST', '/api/admin/invites', {'username': user.text.trim(), 'note': note.text.trim()});
+      await _load();
+      if (mounted) await _show(r['code'] as String, r['username'] as String?);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _show(String code, String? username) => showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Invitation prête'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SelectableText(code, style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1.5)),
+            if (username != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Nom d’utilisateur : $username')),
+            const SizedBox(height: 12),
+            const Text('Valable une seule fois. Envoie le message à la personne (WhatsApp, SMS…).'),
+          ]),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: code));
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié')));
+              },
+              child: const Text('Copier le code'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.copy),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _message(code, username)));
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message d’invitation copié : colle-le où tu veux')));
+              },
+              label: const Text('Copier le message'),
+            ),
+          ],
+        ),
+      );
+
+  Future<void> _revoke(String code) async {
+    try {
+      await AppScope.read(context).ownerCall('DELETE', '/api/admin/invites/${Uri.encodeComponent(code)}');
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _deleteUser(Map<String, dynamic> u) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Supprimer ${u['username']} ?'),
+        content: const Text('Son compte, ses groupes et ses messages en attente sont effacés du serveur. Impossible à annuler.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Supprimer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).ownerCall('DELETE', '/api/admin/users/${u['id']}');
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Espace propriétaire'),
+        actions: [
+          IconButton(tooltip: 'Actualiser', icon: const Icon(Icons.refresh), onPressed: _load),
+          IconButton(
+            tooltip: 'Verrouiller sur cet appareil',
+            icon: const Icon(Icons.lock_outline),
+            onPressed: () async {
+              await state.lockOwner();
+              if (context.mounted) Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _create,
+        icon: const Icon(Icons.person_add_alt_1),
+        label: const Text('Créer une invitation'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(
+                padding: const EdgeInsets.only(bottom: 96),
+                children: [
+                  _Header('Invitations en attente (${_invites.length})'),
+                  if (_invites.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Text('Aucune. Touche « Créer une invitation » pour ajouter quelqu’un.', style: TextStyle(color: cs.onSurfaceVariant)),
+                    ),
+                  for (final i in _invites)
+                    ListTile(
+                      leading: const Icon(Icons.mail_outline),
+                      title: Text(i['code'] as String, style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 1)),
+                      subtitle: Text([
+                        if (i['note'] != null) i['note'],
+                        if (i['username'] != null) 'nom : ${i['username']}',
+                        'créée ${formatTime(i['createdAt'] as int)}',
+                      ].join(' · ')),
+                      onTap: () => _show(i['code'] as String, i['username'] as String?),
+                      trailing: IconButton(tooltip: 'Annuler l’invitation', icon: const Icon(Icons.close), onPressed: () => _revoke(i['code'] as String)),
+                    ),
+                  const Divider(),
+                  _Header('Comptes (${_users.length})'),
+                  for (final u in _users)
+                    ListTile(
+                      leading: Avatar(u['username'] as String, userId: u['id'] as String),
+                      title: Text(u['username'] as String),
+                      subtitle: Text('inscrit ${formatTime(u['createdAt'] as int)}'),
+                      trailing: u['id'] == state.myId
+                          ? const Text('toi')
+                          : IconButton(tooltip: 'Supprimer le compte', icon: Icon(Icons.delete_outline, color: cs.error), onPressed: () => _deleteUser(u)),
+                    ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  final String text;
+  const _Header(this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+        child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
+      );
+}

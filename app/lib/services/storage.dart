@@ -16,8 +16,14 @@ class LocalStore {
 
   Future<void> saveAccount(Map<String, dynamic> account) => _secure.write(key: _accountKey, value: jsonEncode(account));
 
+  // Secret du propriétaire du serveur (espace propriétaire), gardé dans le coffre de l'appareil.
+  Future<String?> loadOwnerSecret() => _secure.read(key: 'axis_owner_secret');
+  Future<void> saveOwnerSecret(String? v) =>
+      v == null ? _secure.delete(key: 'axis_owner_secret') : _secure.write(key: 'axis_owner_secret', value: v);
+
   Future<void> wipe() async {
     await _secure.delete(key: _accountKey);
+    await _secure.delete(key: 'axis_owner_secret');
     final prefs = await SharedPreferences.getInstance();
     for (final k in prefs.getKeys().where((k) => k.startsWith('axis_'))) {
       await prefs.remove(k);
