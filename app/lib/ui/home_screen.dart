@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../state/app_state.dart';
+import 'calls_tab.dart';
 import 'chat_screen.dart';
+import 'tools_tab.dart';
 import 'scope.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -67,88 +69,129 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: Row(children: [
-          Image.asset('assets/icon-rounded.png', height: 32),
-          const SizedBox(width: 8),
-          const Text(appName, style: TextStyle(fontWeight: FontWeight.w700)),
-        ]),
-        actions: [
-          _StatusDot(state.status),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'join') _join(context);
-              if (v == 'logout') _logout(context);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(enabled: false, child: Text('Connecté : ${state.myUsername}')),
-              const PopupMenuItem(value: 'join', child: Text('Rejoindre un groupe')),
-              const PopupMenuItem(value: 'logout', child: Text('Se déconnecter de cet appareil')),
-            ],
-          ),
-        ],
-      ),
-      body: state.conversations.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Text('Aucune discussion pour l’instant.\nAppuie sur + pour écrire à quelqu’un ou créer un groupe.',
-                    textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
-              ),
-            )
-          : RefreshIndicator(
-              onRefresh: state.refreshConversations,
-              child: ListView.separated(
-                itemCount: state.conversations.length,
-                separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
-                itemBuilder: (context, i) {
-                  final c = state.conversations[i];
-                  final msgs = state.messages[c.id] ?? const [];
-                  final last = msgs.isEmpty ? null : msgs.last;
-                  final unread = state.unread[c.id] ?? 0;
-                  return ListTile(
-                    leading: Avatar(c.title(state.myId!), group: c.isGroup),
-                    title: Text(c.title(state.myId!), style: const TextStyle(fontWeight: FontWeight.w600)),
-                    subtitle: Text(
-                      last == null
-                          ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
-                          : '${c.isGroup && last.senderId != state.myId ? '${last.senderName} : ' : ''}${last.preview}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (last != null) Text(formatTime(last.ts), style: Theme.of(context).textTheme.bodySmall),
-                        if (unread > 0)
-                          Container(
-                            margin: const EdgeInsets.only(top: 4),
-                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(color: brandAccent, borderRadius: BorderRadius.circular(10)),
-                            child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
-                          ),
-                      ],
-                    ),
-                    onTap: () => _open(context, c),
-                  );
+    final totalUnread = state.unread.values.fold(0, (a, b) => a + b);
+    return ValueListenableBuilder<int>(
+      valueListenable: state.tab,
+      builder: (context, tab, _) => Scaffold(
+        appBar: AppBar(
+          title: Row(children: [
+            Image.asset('assets/icon-rounded.png', height: 32),
+            const SizedBox(width: 8),
+            Text(const [appName, 'Appels', 'Outils'][tab], style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+          actions: [
+            _StatusDot(state.status),
+            if (tab == 0)
+              PopupMenuButton<String>(
+                onSelected: (v) {
+                  if (v == 'direct') _newDirect(context);
+                  if (v == 'group') _newGroup(context);
+                  if (v == 'join') _join(context);
                 },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'direct', child: Text('Nouvelle discussion')),
+                  PopupMenuItem(value: 'group', child: Text('Nouveau groupe')),
+                  PopupMenuItem(value: 'join', child: Text('Rejoindre un groupe')),
+                ],
               ),
-            ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => showModalBottomSheet(
-          context: context,
-          builder: (ctx) => SafeArea(
-            child: Wrap(children: [
-              ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Nouvelle discussion'), onTap: () { Navigator.pop(ctx); _newDirect(context); }),
-              ListTile(leading: const Icon(Icons.group_add), title: const Text('Nouveau groupe'), onTap: () { Navigator.pop(ctx); _newGroup(context); }),
-              ListTile(leading: const Icon(Icons.login), title: const Text('Rejoindre un groupe'), onTap: () { Navigator.pop(ctx); _join(context); }),
-            ]),
-          ),
+            if (tab == 1 && state.callLog.isNotEmpty)
+              IconButton(tooltip: 'Effacer le journal', icon: const Icon(Icons.delete_sweep_outlined), onPressed: state.clearCallLog),
+          ],
         ),
-        child: const Icon(Icons.add_comment_rounded),
+        body: IndexedStack(index: tab, children: [
+          _ChatsTab(onOpen: (c) => _open(context, c)),
+          CallsTab(onOpen: (c) => _open(context, c)),
+          ToolsTab(onLogout: () => _logout(context)),
+        ]),
+        floatingActionButton: tab != 0
+            ? null
+            : FloatingActionButton(
+                onPressed: () => showModalBottomSheet(
+                  context: context,
+                  builder: (ctx) => SafeArea(
+                    child: Wrap(children: [
+                      ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Nouvelle discussion'), onTap: () { Navigator.pop(ctx); _newDirect(context); }),
+                      ListTile(leading: const Icon(Icons.group_add), title: const Text('Nouveau groupe'), onTap: () { Navigator.pop(ctx); _newGroup(context); }),
+                      ListTile(leading: const Icon(Icons.login), title: const Text('Rejoindre un groupe'), onTap: () { Navigator.pop(ctx); _join(context); }),
+                    ]),
+                  ),
+                ),
+                child: const Icon(Icons.add_comment_rounded),
+              ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (i) => state.tab.value = i,
+          destinations: [
+            NavigationDestination(
+              icon: Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_outline_rounded)),
+              selectedIcon: Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_rounded)),
+              label: 'Discussions',
+            ),
+            const NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call), label: 'Appels'),
+            const NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune), label: 'Outils'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatsTab extends StatelessWidget {
+  final void Function(Conversation c) onOpen;
+  const _ChatsTab({required this.onOpen});
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final cs = Theme.of(context).colorScheme;
+    if (state.conversations.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text('Aucune discussion pour l’instant.\nAppuie sur + pour écrire à quelqu’un ou créer un groupe.',
+              textAlign: TextAlign.center, style: TextStyle(color: cs.onSurfaceVariant)),
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: state.refreshConversations,
+      child: ListView.separated(
+        itemCount: state.conversations.length,
+        separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+        itemBuilder: (context, i) {
+          final c = state.conversations[i];
+          final msgs = state.messages[c.id] ?? const [];
+          final last = msgs.isEmpty ? null : msgs.last;
+          final unread = state.unread[c.id] ?? 0;
+          return ListTile(
+            leading: Avatar(c.title(state.myId!), userId: c.other(state.myId!)?.id, group: c.isGroup, radius: 26),
+            title: Text(c.title(state.myId!), style: const TextStyle(fontWeight: FontWeight.w600)),
+            subtitle: Text(
+              last == null
+                  ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
+                  : '${c.isGroup && last.senderId != state.myId ? '${last.senderName} : ' : ''}${last.preview}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (last != null)
+                  Text(formatTime(last.ts),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: unread > 0 ? brandAccent : null)),
+                if (unread > 0)
+                  Container(
+                    margin: const EdgeInsets.only(top: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(color: brandAccent, borderRadius: BorderRadius.circular(10)),
+                    child: Text('$unread', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+              ],
+            ),
+            onTap: () => onOpen(c),
+          );
+        },
       ),
     );
   }

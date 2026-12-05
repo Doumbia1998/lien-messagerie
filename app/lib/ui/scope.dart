@@ -35,19 +35,25 @@ Future<String?> askText(BuildContext context, {required String title, required S
 
 class Avatar extends StatelessWidget {
   final String name;
+  final String? userId; // pour afficher sa photo de profil
   final bool group;
   final double radius;
-  const Avatar(this.name, {super.key, this.group = false, this.radius = 22});
+  const Avatar(this.name, {super.key, this.userId, this.group = false, this.radius = 22});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final photo = userId == null ? null : AppScope.of(context).avatar(userId!);
+    if (photo != null) {
+      return CircleAvatar(radius: radius, backgroundColor: cs.surfaceContainerHighest, backgroundImage: MemoryImage(photo));
+    }
     return CircleAvatar(
       radius: radius,
       backgroundColor: group ? cs.tertiaryContainer : cs.primaryContainer,
       child: group
-          ? Icon(Icons.groups_rounded, color: cs.onTertiaryContainer)
-          : Text(name.isEmpty ? '?' : name[0].toUpperCase(), style: TextStyle(color: cs.onPrimaryContainer, fontWeight: FontWeight.w600)),
+          ? Icon(Icons.groups_rounded, color: cs.onTertiaryContainer, size: radius)
+          : Text(name.isEmpty ? '?' : name[0].toUpperCase(),
+              style: TextStyle(color: cs.onPrimaryContainer, fontWeight: FontWeight.w600, fontSize: radius * 0.8)),
     );
   }
 }

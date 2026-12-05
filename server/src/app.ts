@@ -3,7 +3,7 @@ import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import type { WebSocket } from 'ws';
 import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from 'node:crypto';
-import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
 
@@ -50,7 +50,7 @@ export function verifyEd25519(publicKeyB64: string, message: Buffer, signatureB6
   }
 }
 
-interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; }
+interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; avatar_ver: number | null; }
 interface ConvRow { id: string; type: 'direct' | 'group'; name: string | null; invite_code: string | null; created_by: string; created_at: number; }
 
 declare module 'fastify' {
@@ -67,11 +67,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const db: Db = openDb(opts.dbPath);
   const blobDir = join(opts.dataDir, 'blobs');
   mkdirSync(blobDir, { recursive: true });
+  const avatarDir = join(opts.dataDir, 'avatars');
+  mkdirSync(avatarDir, { recursive: true });
+  const MAX_AVATAR = 512 * 1024;
   const maxBlob = opts.maxBlobBytes ?? 50 * 1024 * 1024;
 
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1024 * 1024 });
   await app.register(websocket);
 
+  app.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: MAX_AVATAR }, (_req, body, done) => done(null, body));
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: maxBlob }, (_req, body, done) => done(null, body));
 
   app.setErrorHandler((err: any, _req, reply) => {
@@ -87,20 +91,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     userById: db.prepare('SELECT * FROM users WHERE id = ?'),
     conv: db.prepare('SELECT * FROM conversations WHERE id = ?'),
     member: db.prepare('SELECT role FROM members WHERE conv_id = ? AND user_id = ?'),
-    members: db.prepare('SELECT m.user_id AS id, u.username, m.role, m.joined_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.conv_id = ? ORDER BY m.joined_at'),
+    members: db.prepare('SELECT m.user_id AS id, u.username, u.avatar_ver, m.role, m.joined_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.conv_id = ? ORDER BY m.joined_at'),
     addMember: db.prepare('INSERT OR IGNORE INTO members (conv_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'),
     removeMember: db.prepare('DELETE FROM members WHERE conv_id = ? AND user_id = ?'),
     enqueue: db.prepare('INSERT INTO queue (recipient_id, payload, created_at) VALUES (?, ?, ?)'),
   };
 
-  const publicUser = (u: UserRow) => ({ id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig });
+  const publicUser = (u: UserRow) => ({ id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig, avatarVer: u.avatar_ver ?? null });
 
   function convView(c: ConvRow, viewerId: string) {
     const members = q.members.all(c.id) as any[];
     const me = members.find((m) => m.id === viewerId);
     return {
       id: c.id, type: c.type, name: c.name, createdBy: c.created_by, createdAt: c.created_at,
-      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role })),
+      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, avatarVer: m.avatar_ver ?? null })),
       inviteCode: me?.role === 'admin' ? c.invite_code : undefined,
     };
   }
@@ -383,6 +387,46 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const del = db.prepare('DELETE FROM queue WHERE id = ? AND recipient_id = ?');
       for (const id of ids) del.run(id, req.userId!);
       return { ok: true };
+    });
+
+    // ----- photo de profil (visible par les utilisateurs connectés de ce serveur) -----
+    const contactsOf = (uid: string) =>
+      (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ?').all(uid) as { id: string }[]).map((r) => r.id);
+    const setAvatar = (uid: string, ver: number | null) => {
+      db.prepare('UPDATE users SET avatar_ver = ? WHERE id = ?').run(ver, uid);
+      for (const id of new Set([uid, ...contactsOf(uid)])) deliver(id, { kind: 'profile', userId: uid, avatarVer: ver });
+    };
+
+    api.put('/api/me/avatar', async (req) => {
+      const body = req.body as Buffer;
+      const type = String(req.headers['content-type'] ?? '');
+      const magicOk = Buffer.isBuffer(body) && (
+        (type === 'image/png' && body.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))) ||
+        (type === 'image/jpeg' && body[0] === 0xff && body[1] === 0xd8) ||
+        (type === 'image/webp' && body.subarray(8, 12).toString('latin1') === 'WEBP'));
+      if (!magicOk) fail(400, 'image PNG, JPEG ou WebP attendue');
+      writeFileSync(join(avatarDir, req.userId!), body);
+      writeFileSync(join(avatarDir, req.userId! + '.type'), type);
+      const ver = now();
+      setAvatar(req.userId!, ver);
+      return { avatarVer: ver };
+    });
+
+    api.delete('/api/me/avatar', async (req) => {
+      rmSync(join(avatarDir, req.userId!), { force: true });
+      rmSync(join(avatarDir, req.userId! + '.type'), { force: true });
+      setAvatar(req.userId!, null);
+      return { ok: true };
+    });
+
+    api.get('/api/users/id/:id/avatar', async (req, reply: FastifyReply) => {
+      const { id } = req.params as { id: string };
+      const path = join(avatarDir, id);
+      if (!ID_RE.test(id) || !existsSync(path)) fail(404, 'pas de photo');
+      const typePath = path + '.type';
+      reply.header('content-type', existsSync(typePath) ? readFileSync(typePath, 'utf8') : 'image/png')
+        .header('cache-control', 'private, max-age=86400');
+      return reply.send(readFileSync(path));
     });
 
     // ----- pièces jointes chiffrées (photos, vidéos, documents, vocaux) -----

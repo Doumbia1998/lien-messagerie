@@ -3,13 +3,23 @@ import 'package:material_ui/material_ui.dart';
 import 'config.dart';
 import 'state/app_state.dart';
 import 'ui/call_screen.dart';
+import 'ui/chat_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/scope.dart';
 import 'ui/setup_screen.dart';
 
+final navigatorKey = GlobalKey<NavigatorState>();
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final state = AppState()..init();
+  final state = AppState()
+    ..onOpenConversation = (convId) {
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => ChatScreen(convId: convId)));
+    }
+    ..init();
   runApp(AppScope(notifier: state, child: const AxisApp()));
 }
 
@@ -27,6 +37,7 @@ class AxisApp extends StatelessWidget {
     final state = AppScope.of(context);
     return MaterialApp(
       title: appName,
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),

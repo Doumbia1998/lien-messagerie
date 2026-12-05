@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crypto/e2ee.dart';
 import '../services/api.dart';
+import '../services/notifier.dart';
 import '../services/storage.dart';
 import 'call_controller.dart';
 
@@ -12,7 +15,8 @@ class Member {
   final String id;
   final String username;
   final String role;
-  Member(this.id, this.username, this.role);
+  final int? avatarVer;
+  Member(this.id, this.username, this.role, [this.avatarVer]);
 }
 
 class Conversation {
@@ -28,12 +32,14 @@ class Conversation {
         type: j['type'],
         name: j['name'],
         inviteCode: j['inviteCode'],
-        members: [for (final m in j['members']) Member(m['id'], m['username'], m['role'])],
+        members: [for (final m in j['members']) Member(m['id'], m['username'], m['role'], m['avatarVer'] as int?)],
       );
 
   bool get isGroup => type == 'group';
   String title(String myId) => isGroup ? (name ?? 'Groupe') : members.firstWhere((m) => m.id != myId, orElse: () => members.first).username;
   bool isAdmin(String userId) => members.any((m) => m.id == userId && m.role == 'admin');
+  /// Pour une discussion 1:1 : l'autre personne.
+  Member? other(String myId) => isGroup ? null : members.where((m) => m.id != myId).firstOrNull;
 }
 
 class ChatMessage {
@@ -79,7 +85,27 @@ class AppState extends ChangeNotifier {
   final Map<String, Uint8List> _fileCache = {};
   String? openConversation;
 
-  late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers);
+  late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers)
+    ..onFinished = _onCallFinished
+    ..addListener(_onCallChange);
+
+  final notifier = Notifier();
+  bool inForeground = true;
+  bool backgroundService = true; // Android : rester connecté en arrière-plan
+  AppLifecycleListener? _lifecycle;
+  CallPhase _lastPhase = CallPhase.idle;
+
+  /// Ouvre une discussion depuis une notification (branché par l'interface).
+  void Function(String convId)? onOpenConversation;
+  /// Onglet affiché en bas de l'écran d'accueil : 0 discussions, 1 appels, 2 outils.
+  final tab = ValueNotifier<int>(0);
+
+  List<CallLogEntry> callLog = [];
+
+  // Photos de profil : version connue par utilisateur, et images déjà téléchargées.
+  final Map<String, int?> avatarVers = {};
+  final Map<String, (int, Uint8List)> _avatarCache = {};
+  final Set<String> _avatarLoading = {};
 
   StreamSubscription? _wsSub;
   dynamic _ws;
@@ -90,6 +116,12 @@ class AppState extends ChangeNotifier {
 
   // ---------- démarrage et compte ----------
   Future<void> init() async {
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+    notifier.onTap = _onNotificationTap;
+    await notifier.init();
+    final prefs = await SharedPreferences.getInstance();
+    backgroundService = prefs.getBool('axis_bg_service') ?? true;
+    callLog = [for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))];
     final acc = await store.loadAccount();
     if (acc != null) {
       api = Api(acc['server']);
@@ -97,6 +129,7 @@ class AppState extends ChangeNotifier {
       myId = acc['userId'];
       myUsername = acc['username'];
       unawaited(_connect());
+      unawaited(_afterLogin());
     }
     ready = true;
     notifyListeners();
@@ -112,6 +145,7 @@ class AppState extends ChangeNotifier {
     myUsername = r['username'];
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
     await _connect();
+    unawaited(_afterLogin());
     notifyListeners();
   }
 
@@ -121,7 +155,11 @@ class AppState extends ChangeNotifier {
       await api?.post('/api/auth/logout');
     } catch (_) {}
     await _disconnect();
+    await notifier.setBackgroundService(false);
     await store.wipe();
+    callLog = [];
+    avatarVers.clear();
+    _avatarCache.clear();
     api = null;
     identity = null;
     myId = null;
@@ -146,6 +184,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     try {
       await _login();
+      try {
+        avatarVers[myId!] = (await api!.get('/api/me'))['avatarVer'] as int?;
+      } catch (_) {}
       await refreshConversations();
       for (final c in conversations) {
         await _loadHistory(c.id);
@@ -190,6 +231,9 @@ class AppState extends ChangeNotifier {
         await _receive(Map<String, dynamic>.from(payload['envelope']), payload['serverTs'] as int);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+      } else if (payload['kind'] == 'profile') {
+        avatarVers[payload['userId'] as String] = payload['avatarVer'] as int?;
+        notifyListeners();
       }
     } catch (e) {
       debugPrint('Événement ignoré : $e');
@@ -247,8 +291,15 @@ class AppState extends ChangeNotifier {
     final convId = env['conv'] as String;
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
     await _append(ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.username, ts: serverTs, content: content));
-    if (openConversation != convId) unread[convId] = (unread[convId] ?? 0) + 1;
+    final visible = inForeground && openConversation == convId;
+    if (!visible) unread[convId] = (unread[convId] ?? 0) + 1;
     notifyListeners();
+    if (!visible && sender.id != myId && content['type'] != 'system') {
+      final c = conv(convId);
+      final title = c == null ? sender.username : (c.isGroup ? (c.name ?? 'Groupe') : sender.username);
+      final preview = messages[convId]!.last.preview;
+      await notifier.showMessage(convId: convId, title: title, body: c?.isGroup == true ? '${sender.username} : $preview' : preview);
+    }
   }
 
   Future<void> _loadHistory(String convId) async {
@@ -269,6 +320,11 @@ class AppState extends ChangeNotifier {
     final list = await api!.get('/api/conversations') as List;
     conversations = list.map((j) => Conversation.fromJson(j)).toList();
     for (final c in conversations) {
+      for (final m in c.members) {
+        avatarVers[m.id] = m.avatarVer;
+      }
+    }
+    for (final c in conversations) {
       await _loadHistory(c.id);
     }
     conversations.sort((a, b) => lastTs(b).compareTo(lastTs(a)));
@@ -282,6 +338,7 @@ class AppState extends ChangeNotifier {
   void markRead(String convId) {
     openConversation = convId;
     unread.remove(convId);
+    notifier.clearConversation(convId);
     notifyListeners();
   }
 
@@ -367,5 +424,113 @@ class AppState extends ChangeNotifier {
     final p = await peer(userId);
     final mine = (await identity!.publicBundle())['identityKey']!;
     return safetyNumber(mine, p.identityKey);
+  }
+
+  // ---------- cycle de vie et notifications ----------
+  void _onLifecycle(AppLifecycleState st) {
+    inForeground = st == AppLifecycleState.resumed;
+    if (inForeground && openConversation != null) {
+      unread.remove(openConversation);
+      notifier.clearConversation(openConversation!);
+      notifyListeners();
+    }
+    if (inForeground && hasAccount && status == ConnectionStatus.offline) _reconnectNow();
+  }
+
+  void _onNotificationTap(String payload) {
+    if (payload.startsWith('conv:')) {
+      tab.value = 0;
+      onOpenConversation?.call(payload.substring(5));
+    } else if (payload == 'calls') {
+      tab.value = 1;
+    }
+  }
+
+  Future<void> _afterLogin() async {
+    // Mobile : on demande l'autorisation au démarrage. Web : il faut un bouton (onglet Outils).
+    if (!kIsWeb) await notifier.requestPermission();
+    if (backgroundService) await notifier.setBackgroundService(true);
+  }
+
+  Future<void> setBackgroundService(bool on) async {
+    backgroundService = on;
+    (await SharedPreferences.getInstance()).setBool('axis_bg_service', on);
+    await notifier.setBackgroundService(on && hasAccount);
+    notifyListeners();
+  }
+
+  void _onCallChange() {
+    final p = calls.phase;
+    if (p == _lastPhase) return;
+    if (p == CallPhase.incoming && !inForeground) {
+      notifier.showIncomingCall(callerName: calls.peerName, video: calls.video);
+    } else if (_lastPhase == CallPhase.incoming) {
+      notifier.cancelCall();
+    }
+    _lastPhase = p;
+  }
+
+  void _onCallFinished(CallLogEntry e) {
+    callLog.insert(0, e);
+    if (callLog.length > 200) callLog = callLog.sublist(0, 200);
+    SharedPreferences.getInstance().then((p) => p.setString('axis_calls', jsonEncode([for (final c in callLog) c.toJson()])));
+    if (e.missed && !inForeground) notifier.showMissedCall(e.peerName);
+    notifyListeners();
+  }
+
+  Future<void> clearCallLog() async {
+    callLog = [];
+    (await SharedPreferences.getInstance()).remove('axis_calls');
+    notifyListeners();
+  }
+
+  /// Discussion 1:1 existante (ou nouvelle) avec un utilisateur, pour rappeler depuis le journal.
+  Future<Conversation> directWith(String userId, String username) async {
+    final existing = conversations.where((c) => !c.isGroup && c.members.any((m) => m.id == userId)).firstOrNull;
+    return existing ?? await startDirect(username);
+  }
+
+  // ---------- photos de profil ----------
+  /// Image de profil connue pour cet utilisateur ; la télécharge en arrière-plan si besoin.
+  Uint8List? avatar(String userId) {
+    final ver = avatarVers[userId];
+    if (ver == null) return null;
+    final cached = _avatarCache[userId];
+    if (cached != null && cached.$1 == ver) return cached.$2;
+    if (!_avatarLoading.contains(userId) && api != null) {
+      _avatarLoading.add(userId);
+      api!.getBytes('/api/users/id/$userId/avatar').then((bytes) {
+        _avatarCache[userId] = (ver, bytes);
+        notifyListeners();
+      }).catchError((_) {}).whenComplete(() => _avatarLoading.remove(userId));
+    }
+    return cached?.$2;
+  }
+
+  Future<void> setMyAvatar(Uint8List png) async {
+    final r = await api!.putBytes('/api/me/avatar', png, 'image/png');
+    final ver = r['avatarVer'] as int;
+    avatarVers[myId!] = ver;
+    _avatarCache[myId!] = (ver, png);
+    notifyListeners();
+  }
+
+  Future<void> removeMyAvatar() async {
+    await api!.delete('/api/me/avatar');
+    avatarVers[myId!] = null;
+    _avatarCache.remove(myId!);
+    notifyListeners();
+  }
+
+  void _reconnectNow() {
+    _backoff = 1;
+    _reconnect?.cancel();
+    unawaited(_connect());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
   }
 }

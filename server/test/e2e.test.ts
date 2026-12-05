@@ -183,3 +183,27 @@ test('appels : identifiants TURN temporaires et relais de signalisation', async 
   assert.equal(leaked, false);
   wa.close(); wb.close(); we.close();
 });
+
+test('photo de profil : envoi, lecture par un contact, suppression', async () => {
+  const alice = await user('alice9');
+  const bob = await user('bob9');
+  const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob9' });
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)]);
+  const put = (body: Buffer, type: string) =>
+    fetch(base + '/api/me/avatar', { method: 'PUT', headers: { authorization: `Bearer ${alice.token}`, 'content-type': type }, body });
+  assert.equal((await put(Buffer.from('pas une image'), 'image/png')).status, 400);
+  const r = await put(png, 'image/png');
+  assert.equal(r.status, 200);
+  const { avatarVer } = await r.json();
+  assert.ok(avatarVer > 0);
+  const view = await bob.call('GET', `/api/conversations/${conv.id}`);
+  assert.equal(view.members.find((m: any) => m.username === 'alice9').avatarVer, avatarVer);
+  const img = await fetch(base + `/api/users/id/${alice.userId}/avatar`, { headers: { authorization: `Bearer ${bob.token}` } });
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await img.arrayBuffer()), png);
+  assert.equal((await fetch(base + `/api/users/id/${alice.userId}/avatar`)).status, 401);
+  const events = await bob.call('GET', '/api/events');
+  assert.ok(events.some((e: any) => e.payload.kind === 'profile' && e.payload.userId === alice.userId));
+  await fetch(base + '/api/me/avatar', { method: 'DELETE', headers: { authorization: `Bearer ${alice.token}` } });
+  assert.equal((await fetch(base + `/api/users/id/${alice.userId}/avatar`, { headers: { authorization: `Bearer ${bob.token}` } })).status, 404);
+});

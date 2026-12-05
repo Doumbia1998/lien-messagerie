@@ -43,7 +43,7 @@ class ConversationInfoScreen extends StatelessWidget {
       appBar: AppBar(title: Text(c.isGroup ? 'Infos du groupe' : 'Infos du contact')),
       body: ListView(children: [
         const SizedBox(height: 16),
-        Center(child: Avatar(c.title(state.myId!), group: c.isGroup, radius: 40)),
+        Center(child: Avatar(c.title(state.myId!), userId: c.other(state.myId!)?.id, group: c.isGroup, radius: 40)),
         const SizedBox(height: 8),
         Center(child: Text(c.title(state.myId!), style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 16),
@@ -80,7 +80,7 @@ class ConversationInfoScreen extends StatelessWidget {
         ),
         for (final m in c.members)
           ListTile(
-            leading: Avatar(m.username),
+            leading: Avatar(m.username, userId: m.id),
             title: Text(m.id == state.myId ? '${m.username} (moi)' : m.username),
             subtitle: m.role == 'admin' ? const Text('Administrateur') : null,
             trailing: m.id == state.myId

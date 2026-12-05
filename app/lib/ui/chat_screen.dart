@@ -87,7 +87,7 @@ class _ChatScreenState extends State<ChatScreen> {
         title: InkWell(
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id))),
           child: Row(children: [
-            Avatar(conv.title(state.myId!), group: conv.isGroup, radius: 18),
+            Avatar(conv.title(state.myId!), userId: conv.other(state.myId!)?.id, group: conv.isGroup, radius: 18),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

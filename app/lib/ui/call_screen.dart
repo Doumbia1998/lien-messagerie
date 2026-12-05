@@ -115,7 +115,7 @@ class _CallScreenState extends State<_CallScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: showRemoteVideo ? CrossAxisAlignment.start : CrossAxisAlignment.center,
                 children: [
-                  if (!showRemoteVideo) ...[Avatar(c.peerName, radius: 52), const SizedBox(height: 16)],
+                  if (!showRemoteVideo) ...[Avatar(c.peerName, userId: c.peerId, radius: 52), const SizedBox(height: 16)],
                   Text(c.peerName, style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   Row(mainAxisSize: MainAxisSize.min, children: [

@@ -38,6 +38,15 @@ class Api {
 
   Future<dynamic> delete(String path) async => _handle(await http.delete(Uri.parse('$baseUrl$path'), headers: _headers));
 
+  Future<Uint8List> getBytes(String path) async {
+    final r = await http.get(Uri.parse('$baseUrl$path'), headers: {'authorization': 'Bearer $token'});
+    if (r.statusCode >= 400) throw ApiException(r.statusCode, 'Indisponible');
+    return r.bodyBytes;
+  }
+
+  Future<dynamic> putBytes(String path, Uint8List data, String contentType) async =>
+      _handle(await http.put(Uri.parse('$baseUrl$path'), headers: {'content-type': contentType, 'authorization': 'Bearer $token'}, body: data));
+
   Future<String> uploadBlob(Uint8List data) async {
     final r = await http.post(Uri.parse('$baseUrl/api/blobs'),
         headers: {'content-type': 'application/octet-stream', 'authorization': 'Bearer $token'}, body: data);

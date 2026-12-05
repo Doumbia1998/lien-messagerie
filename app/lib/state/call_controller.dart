@@ -6,6 +6,24 @@ import 'package:uuid/uuid.dart';
 
 enum CallPhase { idle, outgoing, incoming, connecting, connected }
 
+/// Entrée du journal d'appels (stocké uniquement sur l'appareil).
+class CallLogEntry {
+  final String peerId;
+  final String peerName;
+  final bool video;
+  final bool incoming;
+  final bool missed;
+  final int ts; // début, millisecondes
+  final int durationSec;
+  final String outcome;
+  CallLogEntry({required this.peerId, required this.peerName, required this.video, required this.incoming, required this.missed, required this.ts, required this.durationSec, required this.outcome});
+
+  Map<String, dynamic> toJson() => {'peerId': peerId, 'peerName': peerName, 'video': video, 'incoming': incoming, 'missed': missed, 'ts': ts, 'durationSec': durationSec, 'outcome': outcome};
+  factory CallLogEntry.fromJson(Map<String, dynamic> j) => CallLogEntry(
+      peerId: j['peerId'], peerName: j['peerName'] ?? '', video: j['video'] == true, incoming: j['incoming'] == true,
+      missed: j['missed'] == true, ts: j['ts'] ?? 0, durationSec: j['durationSec'] ?? 0, outcome: j['outcome'] ?? '');
+}
+
 /// Envoie un message de signalisation chiffré de bout en bout à un utilisateur.
 typedef SignalSender = Future<void> Function(String peerId, Map<String, dynamic> payload);
 typedef IceServersLoader = Future<List<Map<String, dynamic>>> Function();
@@ -18,6 +36,11 @@ class CallController extends ChangeNotifier {
   final SignalSender send;
   final IceServersLoader iceServers;
   CallController({required this.send, required this.iceServers});
+
+  /// Appelé à la fin de chaque appel (pour le journal et les notifications).
+  void Function(CallLogEntry entry)? onFinished;
+  bool _incoming = false;
+  DateTime? _startedAt;
 
   CallPhase phase = CallPhase.idle;
   String? callId;
@@ -58,6 +81,8 @@ class CallController extends ChangeNotifier {
     this.peerName = peerName;
     this.video = video;
     endReason = null;
+    _incoming = false;
+    _startedAt = DateTime.now();
     phase = CallPhase.outgoing;
     notifyListeners();
     try {
@@ -123,6 +148,8 @@ class CallController extends ChangeNotifier {
       video = m['video'] == true;
       endReason = null;
       _pendingOffer = m;
+      _incoming = true;
+      _startedAt = DateTime.now();
       phase = CallPhase.incoming;
       _ringTimeout = Timer(const Duration(seconds: 45), () => _cleanup('Appel manqué'));
       notifyListeners();
@@ -223,6 +250,19 @@ class CallController extends ChangeNotifier {
 
   Future<void> _cleanup(String reason) async {
     _ringTimeout?.cancel();
+    if (phase != CallPhase.idle && peerId != null) {
+      final answered = connectedAt != null;
+      onFinished?.call(CallLogEntry(
+        peerId: peerId!,
+        peerName: peerName,
+        video: video,
+        incoming: _incoming,
+        missed: _incoming && !answered && reason != 'Appel refusé',
+        ts: (_startedAt ?? DateTime.now()).millisecondsSinceEpoch,
+        durationSec: answered ? DateTime.now().difference(connectedAt!).inSeconds : 0,
+        outcome: reason,
+      ));
+    }
     for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
       await t.stop();
     }
