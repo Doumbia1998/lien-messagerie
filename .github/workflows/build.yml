@@ -123,6 +123,26 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: web, path: AxisFree-web.tar.gz }
 
+  deploy-branch:
+    name: Préparer la branche deploy (serveur)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [server, app-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: cd app && flutter build web --release --no-web-resources-cdn
+      - name: Publier main + version web construite sur la branche deploy
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf server/web-dist && cp -r app/build/web server/web-dist
+          git checkout -B deploy
+          git add -f server/web-dist
+          git commit -q -m "Version prête à déployer (${GITHUB_SHA::7})"
+          git push -f origin deploy
+
   release:
     name: Publier la version
     if: startsWith(github.ref, 'refs/tags/v')

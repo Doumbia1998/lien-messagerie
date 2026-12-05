@@ -7,10 +7,14 @@ Ne lance pas `docker compose up` dans ce cas : Coolify gère le HTTPS et le doma
 2. **Clé d'accès au dépôt privé** : Coolify → *Keys & Tokens* → *Private Keys* → *+ Add* → *Generate new ED25519 SSH Key*, enregistre.
    Copie la **clé publique**, puis sur GitHub : dépôt → *Settings* → *Deploy keys* → *Add deploy key* (lecture seule).
 3. **Nouvelle ressource** : Coolify → ton projet → *+ New* → *Private Repository (with Deploy Key)* → choisis la clé.
-   - Repository : `git@github.com:Doumbia1998/lien-messagerie.git`, branche `main`
+   - Repository : `git@github.com:Doumbia1998/lien-messagerie.git`, branche **`deploy`**
    - Build Pack : **Dockerfile**
    - Base Directory : `/`
-   - Dockerfile Location : `/server/Dockerfile`
+   - Dockerfile Location : **`/server/Dockerfile.prebuilt`**
+
+   La branche `deploy` est mise à jour automatiquement par GitHub à chaque modification de `main`,
+   avec l'app web déjà compilée. Le VPS n'a donc rien de lourd à construire (moins de 1 minute, peu de mémoire).
+   Si ton VPS a plus de 4 Go de mémoire libre, tu peux utiliser la branche `main` avec `/server/Dockerfile`.
    - Ports Exposes : `8080`
 4. **Configuration** de la ressource :
    - Domains : `https://chat.axis-ml.com`
