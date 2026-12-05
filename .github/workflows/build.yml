@@ -73,6 +73,8 @@ jobs:
   windows:
     name: Windows
     needs: app-tests
+    # Gourmand en minutes GitHub : seulement pour les versions marquées (tags v*) ou à la demande.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -86,6 +88,8 @@ jobs:
   macos:
     name: macOS
     needs: app-tests
+    # Gourmand en minutes GitHub : seulement pour les versions marquées (tags v*) ou à la demande.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +103,8 @@ jobs:
   linux:
     name: Linux
     needs: app-tests
+    # Gourmand en minutes GitHub : seulement pour les versions marquées (tags v*) ou à la demande.
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -146,7 +152,7 @@ jobs:
   release:
     name: Publier la version
     # Chaque envoi sur main publie (ou met à jour) la version indiquée dans app/pubspec.yaml.
-    if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    if: always() && needs.android.result == 'success' && needs.web.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: [server, android, windows, macos, linux, web]
     runs-on: ubuntu-latest
     permissions:
