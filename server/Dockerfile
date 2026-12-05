@@ -1,5 +1,14 @@
 # Étape 1 : version web de l'app (PWA pour iPhone et navigateurs)
-FROM ghcr.io/cirruslabs/flutter:3.50.1 AS web
+# Flutter est téléchargé depuis le dépôt officiel (version figée) : aucune image tierce nécessaire.
+FROM debian:bookworm-slim AS web
+ARG FLUTTER_VERSION=3.50.1
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils unzip \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz" \
+    | tar -xJ -C /opt \
+ && git config --global --add safe.directory /opt/flutter
+ENV PATH="/opt/flutter/bin:${PATH}"
+RUN flutter config --no-analytics --no-cli-animations >/dev/null && flutter precache --web
 WORKDIR /src/app
 COPY app/ ./
 RUN flutter pub get && flutter build web --release --no-web-resources-cdn

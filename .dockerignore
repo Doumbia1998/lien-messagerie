@@ -1,0 +1,5 @@
+**/node_modules
+**/.dart_tool
+app/build
+server/data
+.git
