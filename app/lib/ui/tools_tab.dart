@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../services/image_utils.dart';
+import '../services/updater.dart';
 import 'owner_screen.dart';
+import 'update_ui.dart';
 import 'scope.dart';
 
 /// Onglet Outils : profil, notifications, connexion, appareil.
@@ -219,6 +221,16 @@ class _ToolsTabState extends State<ToolsTab> {
           title: const Text('Serveur'),
           subtitle: Text(state.api?.baseUrl ?? ''),
         ),
+        if (!kIsWeb)
+          ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('Rechercher une mise à jour'),
+            subtitle: FutureBuilder<String>(
+              future: Updater.installedVersion(),
+              builder: (_, v) => Text('Version installée : ${v.data ?? '…'}'),
+            ),
+            onTap: () => checkForUpdateManually(context),
+          ),
         const Divider(),
         ListTile(
           leading: Icon(Icons.logout, color: cs.error),
@@ -226,7 +238,12 @@ class _ToolsTabState extends State<ToolsTab> {
           onTap: widget.onLogout,
         ),
         const SizedBox(height: 16),
-        Center(child: Text('$appName · 1.5', style: Theme.of(context).textTheme.bodySmall)),
+        Center(
+          child: FutureBuilder<String>(
+            future: kIsWeb ? Future.value('1.6') : Updater.installedVersion(),
+            builder: (_, v) => Text('$appName · ${v.data ?? ''}', style: Theme.of(context).textTheme.bodySmall),
+          ),
+        ),
       ],
     );
   }

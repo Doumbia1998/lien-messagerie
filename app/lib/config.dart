@@ -7,3 +7,6 @@ const brandAccent = Color(0xFFFF7A45); // corail
 
 /// Dernière APK Android publiée (dépôt public).
 const androidApkUrl = 'https://github.com/Doumbia1998/lien-messagerie/releases/latest/download/AxisFree-android.apk';
+
+/// Dépôt GitHub public où sont publiées les versions (mises à jour dans l'appli).
+const releasesRepo = 'Doumbia1998/lien-messagerie';
