@@ -377,7 +377,7 @@ class AppState extends ChangeNotifier {
   Future<void> _sendSignal(String peerId, Map<String, dynamic> payload) async {
     final env = await encryptMessage(identity!, myId!, 'call', [await peer(peerId)], payload);
     // « ring » (en clair, sans contenu) : le serveur peut réveiller le téléphone de l'autre si son appli est fermée.
-    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env, if (payload['kind'] == 'invite') 'ring': true}));
+    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env, 'ring': payload['kind'] == 'invite'}));
   }
 
   Future<void> _onSignal(String from, Map<String, dynamic> env) async {

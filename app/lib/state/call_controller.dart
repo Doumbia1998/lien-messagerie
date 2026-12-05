@@ -193,7 +193,7 @@ class CallController extends ChangeNotifier {
   }
 
   void onPeerOffline(String id) {
-    if (phase == CallPhase.outgoing && id == peerId) _cleanup('$peerName n’est pas connecté');
+    if (phase == CallPhase.outgoing && id == peerId) _cleanup('$peerName n’est pas joignable : son appli est fermée et son téléphone n’a pas pu être réveillé');
   }
 
   // ---------- commandes pendant l'appel ----------

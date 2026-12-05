@@ -14,6 +14,7 @@ class OwnerScreen extends StatefulWidget {
 class _OwnerScreenState extends State<OwnerScreen> {
   List<Map<String, dynamic>> _invites = [];
   List<Map<String, dynamic>> _users = [];
+  Map<String, dynamic>? _status;
   bool _loading = true;
 
   @override
@@ -27,10 +28,15 @@ class _OwnerScreenState extends State<OwnerScreen> {
     try {
       final inv = await state.ownerCall('GET', '/api/admin/invites') as List;
       final users = await state.ownerCall('GET', '/api/admin/users') as List;
+      Map<String, dynamic>? status;
+      try {
+        status = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/status'));
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _invites = inv.cast<Map<String, dynamic>>();
         _users = users.cast<Map<String, dynamic>>();
+        _status = status;
         _loading = false;
       });
     } catch (e) {
@@ -176,6 +182,22 @@ class _OwnerScreenState extends State<OwnerScreen> {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 96),
                 children: [
+                  if (_status != null) ...[
+                    _Header('État du serveur'),
+                    _StatusTile(
+                      ok: _status!['push'] == true,
+                      title: 'Réveil des téléphones (Firebase)',
+                      okText: 'Activé : les appels et messages arrivent même appli fermée',
+                      koText: 'Désactivé : ajoute AXIS_FCM_SERVICE_ACCOUNT dans Coolify (clé du compte de service) puis Redeploy',
+                    ),
+                    _StatusTile(
+                      ok: _status!['turn'] == true,
+                      title: 'Relais d’appel (TURN)',
+                      okText: 'Configuré',
+                      koText: 'Absent : les appels peuvent échouer sur les réseaux mobiles',
+                    ),
+                    const Divider(),
+                  ],
                   _Header('Invitations en attente (${_invites.length})'),
                   if (_invites.isEmpty)
                     Padding(
@@ -200,7 +222,12 @@ class _OwnerScreenState extends State<OwnerScreen> {
                     ListTile(
                       leading: Avatar(u['username'] as String, userId: u['id'] as String),
                       title: Text(u['username'] as String),
-                      subtitle: Text('inscrit ${formatTime(u['createdAt'] as int)}'),
+                      subtitle: Text([
+                        u['online'] == true ? '🟢 connecté' : '⚪ hors ligne',
+                        if (u['pushDevices'] != null)
+                          (u['pushDevices'] as int) > 0 ? '🔔 réveil activé' : '🔕 pas de réveil (appli 1.3+ à ouvrir une fois)',
+                        'inscrit ${formatTime(u['createdAt'] as int)}',
+                      ].join(' · ')),
                       trailing: u['id'] == state.myId
                           ? const Text('toi')
                           : IconButton(tooltip: 'Supprimer le compte', icon: Icon(Icons.delete_outline, color: cs.error), onPressed: () => _deleteUser(u)),
@@ -219,5 +246,17 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
         child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
+      );
+}
+
+class _StatusTile extends StatelessWidget {
+  final bool ok;
+  final String title, okText, koText;
+  const _StatusTile({required this.ok, required this.title, required this.okText, required this.koText});
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: Icon(ok ? Icons.check_circle : Icons.error_outline, color: ok ? Colors.green : Theme.of(context).colorScheme.error),
+        title: Text(title),
+        subtitle: Text(ok ? okText : koText),
       );
 }

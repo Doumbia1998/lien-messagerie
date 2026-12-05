@@ -230,7 +230,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.get('/api/admin/users', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    return db.prepare('SELECT id, username, created_at AS createdAt FROM users ORDER BY created_at').all();
+    const rows = db.prepare('SELECT u.id, u.username, u.created_at AS createdAt, (SELECT COUNT(*) FROM push_tokens p WHERE p.user_id = u.id) AS pushDevices FROM users u ORDER BY u.created_at').all() as any[];
+    return rows.map((r) => ({ ...r, online: (sockets.get(r.id)?.size ?? 0) > 0 }));
+  });
+
+  // État du serveur pour le propriétaire : Firebase, relais d'appel.
+  app.get('/api/admin/status', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    return { push: !!opts.push, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
   });
 
   app.delete('/api/admin/users/:id', async (req, reply) => {
@@ -658,7 +665,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           // Destinataire hors ligne : on garde les signaux de l'appel et on réveille son téléphone.
           const held = heldSignals.get(msg.to);
           if (held && held.expires > now() && held.frames.length < 200) { held.frames.push(frame); return; }
-          if (msg.ring !== true) { socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to })); return; }
+          // Les anciennes versions de l'appli n'indiquent pas « ring » : leur premier signal est l'invitation.
+          if (msg.ring === false) { socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to })); return; }
           heldSignals.set(msg.to, { frames: [frame], expires: now() + 45_000 });
           void wake(msg.to, 'call', 45).then((sent) => {
             if (sent) { socket.send(JSON.stringify({ type: 'signal-pushed', to: msg.to })); return; }

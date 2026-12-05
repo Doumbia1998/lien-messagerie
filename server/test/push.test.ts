@@ -88,7 +88,7 @@ test('appel vers une appli fermée : sonnerie réveillée, signaux gardés puis 
   const caller = await open(a);
   sent.length = 0;
   caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: true, data: { n: 1 } }));
-  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, data: { n: 2 } }));
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: false, data: { n: 2 } }));
   await wait(100);
   assert.deepEqual(sent.map((s) => s.data), [{ type: 'call' }]);
   assert.ok(caller.frames.some((f) => f.type === 'signal-pushed'));
