@@ -1,0 +1,243 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:uuid/uuid.dart';
+
+enum CallPhase { idle, outgoing, incoming, connecting, connected }
+
+/// Envoie un message de signalisation chiffré de bout en bout à un utilisateur.
+typedef SignalSender = Future<void> Function(String peerId, Map<String, dynamic> payload);
+typedef IceServersLoader = Future<List<Map<String, dynamic>>> Function();
+
+/// Appels audio et vidéo 1 à 1 en WebRTC.
+/// Le média circule chiffré (DTLS-SRTP) directement entre les deux appareils, ou via le relais TURN
+/// du propriétaire si un pare-feu bloque la connexion directe. La signalisation (offre, réponse,
+/// candidats réseau) est elle-même chiffrée de bout en bout avant de passer par le serveur.
+class CallController extends ChangeNotifier {
+  final SignalSender send;
+  final IceServersLoader iceServers;
+  CallController({required this.send, required this.iceServers});
+
+  CallPhase phase = CallPhase.idle;
+  String? callId;
+  String? peerId;
+  String peerName = '';
+  bool video = false;
+  bool micOn = true;
+  bool cameraOn = true;
+  DateTime? connectedAt;
+  String? endReason; // dernier motif de fin, affiché brièvement
+
+  final localRenderer = RTCVideoRenderer();
+  final remoteRenderer = RTCVideoRenderer();
+  bool _renderersReady = false;
+  RTCPeerConnection? _pc;
+  MediaStream? _local;
+  Map<String, dynamic>? _pendingOffer;
+  final List<RTCIceCandidate> _pendingCandidates = [];
+  bool _remoteSet = false;
+  Timer? _ringTimeout;
+
+  bool get active => phase != CallPhase.idle;
+  bool get hasRemoteVideo => remoteRenderer.srcObject?.getVideoTracks().isNotEmpty == true;
+
+  Future<void> _ensureRenderers() async {
+    if (_renderersReady) return;
+    await localRenderer.initialize();
+    await remoteRenderer.initialize();
+    _renderersReady = true;
+  }
+
+  // ---------- appel sortant ----------
+  Future<void> startCall({required String peerId, required String peerName, required bool video}) async {
+    if (active) throw StateError('Un appel est déjà en cours');
+    await _ensureRenderers();
+    callId = const Uuid().v4();
+    this.peerId = peerId;
+    this.peerName = peerName;
+    this.video = video;
+    endReason = null;
+    phase = CallPhase.outgoing;
+    notifyListeners();
+    try {
+      await _openMedia();
+      await _createPeer();
+      final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
+      await _pc!.setLocalDescription(offer);
+      await send(peerId, {'kind': 'invite', 'callId': callId, 'video': video, 'sdp': offer.sdp, 'type': offer.type});
+      _ringTimeout = Timer(const Duration(seconds: 45), () => hangup(reason: 'Pas de réponse'));
+    } catch (e) {
+      await _cleanup('Appel impossible : $e');
+    }
+  }
+
+  // ---------- appel entrant ----------
+  Future<void> accept() async {
+    final offer = _pendingOffer;
+    if (phase != CallPhase.incoming || offer == null) return;
+    phase = CallPhase.connecting;
+    notifyListeners();
+    try {
+      await _openMedia();
+      await _createPeer();
+      await _pc!.setRemoteDescription(RTCSessionDescription(offer['sdp'], offer['type']));
+      await _remoteReady();
+      final answer = await _pc!.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
+      await _pc!.setLocalDescription(answer);
+      await send(peerId!, {'kind': 'answer', 'callId': callId, 'sdp': answer.sdp, 'type': answer.type});
+    } catch (e) {
+      await hangup(reason: 'Erreur : $e');
+    }
+  }
+
+  Future<void> decline() async {
+    if (phase != CallPhase.incoming) return;
+    await send(peerId!, {'kind': 'reject', 'callId': callId, 'reason': 'declined'});
+    await _cleanup('Appel refusé');
+  }
+
+  Future<void> hangup({String reason = 'Appel terminé'}) async {
+    if (!active) return;
+    final id = peerId, cid = callId;
+    if (id != null) {
+      try {
+        await send(id, {'kind': 'hangup', 'callId': cid});
+      } catch (_) {}
+    }
+    await _cleanup(reason);
+  }
+
+  // ---------- signalisation reçue (déjà déchiffrée et authentifiée) ----------
+  Future<void> onSignal(String fromId, String fromName, Map<String, dynamic> m) async {
+    final kind = m['kind'];
+    if (kind == 'invite') {
+      if (active) {
+        await send(fromId, {'kind': 'reject', 'callId': m['callId'], 'reason': 'busy'});
+        return;
+      }
+      await _ensureRenderers();
+      callId = m['callId'];
+      peerId = fromId;
+      peerName = fromName;
+      video = m['video'] == true;
+      endReason = null;
+      _pendingOffer = m;
+      phase = CallPhase.incoming;
+      _ringTimeout = Timer(const Duration(seconds: 45), () => _cleanup('Appel manqué'));
+      notifyListeners();
+      return;
+    }
+    if (m['callId'] != callId || fromId != peerId) return; // ancien appel ou autre personne
+    switch (kind) {
+      case 'answer':
+        _ringTimeout?.cancel();
+        phase = CallPhase.connecting;
+        notifyListeners();
+        await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
+        await _remoteReady();
+      case 'ice':
+        final c = RTCIceCandidate(m['candidate'], m['sdpMid'], m['sdpMLineIndex']);
+        if (_pc != null && _remoteSet) {
+          await _pc!.addCandidate(c);
+        } else {
+          _pendingCandidates.add(c);
+        }
+      case 'reject':
+        await _cleanup(m['reason'] == 'busy' ? '$peerName est déjà en appel' : 'Appel refusé');
+      case 'hangup':
+        await _cleanup(phase == CallPhase.incoming ? 'Appel manqué' : 'Appel terminé');
+    }
+  }
+
+  void onPeerOffline(String id) {
+    if (phase == CallPhase.outgoing && id == peerId) _cleanup('$peerName n’est pas connecté');
+  }
+
+  // ---------- commandes pendant l'appel ----------
+  void toggleMic() {
+    micOn = !micOn;
+    for (final t in _local?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      t.enabled = micOn;
+    }
+    notifyListeners();
+  }
+
+  void toggleCamera() {
+    cameraOn = !cameraOn;
+    for (final t in _local?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+      t.enabled = cameraOn;
+    }
+    notifyListeners();
+  }
+
+  Future<void> switchCamera() async {
+    final tracks = _local?.getVideoTracks() ?? [];
+    if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
+  }
+
+  // ---------- interne ----------
+  Future<void> _openMedia() async {
+    _local = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': video ? {'facingMode': 'user', 'width': 1280, 'height': 720} : false,
+    });
+    localRenderer.srcObject = _local;
+    micOn = true;
+    cameraOn = true;
+  }
+
+  Future<void> _createPeer() async {
+    _pc = await createPeerConnection({'iceServers': await iceServers(), 'sdpSemantics': 'unified-plan'});
+    for (final t in _local!.getTracks()) {
+      await _pc!.addTrack(t, _local!);
+    }
+    _pc!.onIceCandidate = (c) {
+      if (c.candidate == null || peerId == null) return;
+      send(peerId!, {'kind': 'ice', 'callId': callId, 'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex});
+    };
+    _pc!.onTrack = (e) {
+      if (e.streams.isNotEmpty) {
+        remoteRenderer.srcObject = e.streams.first;
+        notifyListeners();
+      }
+    };
+    _pc!.onConnectionState = (s) {
+      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected && phase != CallPhase.connected) {
+        phase = CallPhase.connected;
+        connectedAt = DateTime.now();
+        notifyListeners();
+      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        hangup(reason: 'Connexion perdue');
+      }
+    };
+  }
+
+  Future<void> _remoteReady() async {
+    _remoteSet = true;
+    for (final c in _pendingCandidates) {
+      await _pc?.addCandidate(c);
+    }
+    _pendingCandidates.clear();
+  }
+
+  Future<void> _cleanup(String reason) async {
+    _ringTimeout?.cancel();
+    for (final t in _local?.getTracks() ?? <MediaStreamTrack>[]) {
+      await t.stop();
+    }
+    await _local?.dispose();
+    await _pc?.close();
+    _pc = null;
+    _local = null;
+    localRenderer.srcObject = null;
+    remoteRenderer.srcObject = null;
+    _pendingOffer = null;
+    _pendingCandidates.clear();
+    _remoteSet = false;
+    connectedAt = null;
+    phase = CallPhase.idle;
+    endReason = reason;
+    notifyListeners();
+  }
+}

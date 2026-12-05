@@ -1,0 +1,55 @@
+# Appels audio et vidéo
+
+Les appels 1 à 1 utilisent WebRTC. Le son et l'image sont chiffrés (DTLS-SRTP) et passent directement
+d'un appareil à l'autre quand c'est possible. La signalisation (offre, réponse, candidats réseau) est
+chiffrée de bout en bout avec les clés des utilisateurs avant de passer par le serveur.
+
+Sur les réseaux mobiles (4G/5G) et certains Wi-Fi, la connexion directe est bloquée : il faut alors un
+**relais TURN**. On utilise coturn, installé sur ton propre VPS. Le relais ne peut pas déchiffrer les appels.
+
+## 1. Lancer coturn sur le VPS (une seule commande)
+
+Génère un secret pour le relais (différent de `AXIS_ADMIN_TOKEN`) :
+
+```bash
+TURN_SECRET=$(openssl rand -hex 32); echo "$TURN_SECRET"   # note-le
+```
+
+Puis, dans le même terminal (remplace l'IP et le domaine si besoin) :
+
+```bash
+docker run -d --name axis-turn --restart unless-stopped --network host coturn/coturn:4.6 \
+  -n --listening-port=3478 --fingerprint --use-auth-secret --static-auth-secret="$TURN_SECRET" \
+  --realm=chat.axis-ml.com --external-ip=2.25.13.123 --min-port=49160 --max-port=49200 \
+  --no-cli --no-tls --no-dtls --no-multicast-peers \
+  --denied-peer-ip=0.0.0.0-0.255.255.255 --denied-peer-ip=10.0.0.0-10.255.255.255 \
+  --denied-peer-ip=127.0.0.0-127.255.255.255 --denied-peer-ip=172.16.0.0-172.31.255.255 \
+  --denied-peer-ip=192.168.0.0-192.168.255.255 --denied-peer-ip=169.254.0.0-169.254.255.255
+```
+
+Les adresses privées sont interdites pour que personne ne puisse utiliser le relais pour atteindre tes autres services.
+
+## 2. Ouvrir les ports
+
+- **Pare-feu Hostinger** (hPanel → VPS → Pare-feu), s'il est activé : autoriser
+  `3478` en **UDP** et **TCP**, et `49160-49200` en **UDP**.
+- Si `ufw` est actif sur le VPS :
+  ```bash
+  ufw allow 3478/udp && ufw allow 3478/tcp && ufw allow 49160:49200/udp
+  ```
+
+## 3. Indiquer le relais au serveur Axis Free (Coolify → Environment Variables)
+
+| Variable | Valeur |
+| --- | --- |
+| `AXIS_TURN_SECRET` | le même secret que `TURN_SECRET` |
+| `AXIS_TURN_URLS` | `turn:chat.axis-ml.com:3478?transport=udp,turn:chat.axis-ml.com:3478?transport=tcp` |
+| `AXIS_STUN_URLS` | `stun:chat.axis-ml.com:3478` |
+
+Puis **Redeploy**. Le serveur distribue des identifiants TURN valables 24 h à chaque utilisateur connecté
+(`GET /api/turn`) : le secret ne quitte jamais le serveur.
+
+## Limites actuelles
+
+- Appels à deux uniquement (les appels de groupe viendront avec un serveur LiveKit).
+- Un appel ne sonne que si l'app est ouverte chez la personne appelée (les notifications push viendront ensuite).

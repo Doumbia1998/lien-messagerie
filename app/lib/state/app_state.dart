@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../crypto/e2ee.dart';
 import '../services/api.dart';
 import '../services/storage.dart';
+import 'call_controller.dart';
 
 class Member {
   final String id;
@@ -78,6 +79,8 @@ class AppState extends ChangeNotifier {
   final Map<String, Uint8List> _fileCache = {};
   String? openConversation;
 
+  late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers);
+
   StreamSubscription? _wsSub;
   dynamic _ws;
   Timer? _reconnect;
@@ -113,6 +116,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logoutAndWipe() async {
+    await calls.hangup();
     try {
       await api?.post('/api/auth/logout');
     } catch (_) {}
@@ -177,6 +181,8 @@ class AppState extends ChangeNotifier {
 
   Future<void> _onFrame(dynamic raw) async {
     final frame = jsonDecode(raw as String) as Map<String, dynamic>;
+    if (frame['type'] == 'signal') return _onSignal(frame['from'] as String, Map<String, dynamic>.from(frame['data']));
+    if (frame['type'] == 'signal-offline') return calls.onPeerOffline(frame['to'] as String);
     if (frame['type'] != 'event') return;
     final payload = frame['payload'] as Map<String, dynamic>;
     try {
@@ -189,6 +195,37 @@ class AppState extends ChangeNotifier {
       debugPrint('Événement ignoré : $e');
     }
     _ws?.sink.add(jsonEncode({'type': 'ack', 'ids': [frame['qid']]}));
+  }
+
+  // ---------- appels : signalisation chiffrée de bout en bout ----------
+  Future<void> _sendSignal(String peerId, Map<String, dynamic> payload) async {
+    final env = await encryptMessage(identity!, myId!, 'call', [await peer(peerId)], payload);
+    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env}));
+  }
+
+  Future<void> _onSignal(String from, Map<String, dynamic> env) async {
+    try {
+      if (env['conv'] != 'call' || env['sender'] != from) return;
+      final sender = await peer(from);
+      final content = await decryptMessage(identity!, myId!, env, sender);
+      await calls.onSignal(from, sender.username, content);
+    } catch (e) {
+      debugPrint('Signal d’appel ignoré : $e');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _iceServers() async {
+    try {
+      final r = await api!.get('/api/turn');
+      return (r['iceServers'] as List).cast<Map<String, dynamic>>();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> startCall(Conversation c, {required bool video}) {
+    final other = c.members.firstWhere((m) => m.id != myId);
+    return calls.startCall(peerId: other.id, peerName: other.username, video: video);
   }
 
   Future<PeerKeys> peer(String userId) async {

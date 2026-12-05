@@ -17,6 +17,9 @@ const app = await buildApp({
   maxBlobBytes: Number(process.env.AXIS_MAX_UPLOAD_MB ?? 50) * 1024 * 1024,
   logger: true,
   webDir: process.env.AXIS_WEB_DIR,
+  turnSecret: process.env.AXIS_TURN_SECRET,
+  turnUrls: process.env.AXIS_TURN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
+  stunUrls: process.env.AXIS_STUN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
 });
 
 const port = Number(process.env.PORT ?? 8080);

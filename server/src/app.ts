@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import websocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
 import type { WebSocket } from 'ws';
-import { createHash, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from 'node:crypto';
+import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, timingSafeEqual, verify } from 'node:crypto';
 import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
@@ -14,6 +14,9 @@ export interface AppOptions {
   maxBlobBytes?: number;
   logger?: boolean;
   webDir?: string; // version web (PWA) de l'app, pour iPhone et navigateurs
+  turnSecret?: string; // secret partagé avec coturn (static-auth-secret)
+  turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
+  stunUrls?: string[];
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -216,6 +219,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
     api.get('/api/me', async (req) => publicUser(q.userById.get(req.userId!) as unknown as UserRow));
 
+    // Serveurs ICE pour les appels : identifiants TURN temporaires (24 h), format REST de coturn.
+    api.get('/api/turn', async (req) => {
+      const iceServers: object[] = [];
+      if (opts.stunUrls?.length) iceServers.push({ urls: opts.stunUrls });
+      if (opts.turnSecret && opts.turnUrls?.length) {
+        const username = `${Math.floor(Date.now() / 1000) + 24 * 3600}:${req.userId}`;
+        const credential = createHmac('sha1', opts.turnSecret).update(username).digest('base64');
+        iceServers.push({ urls: opts.turnUrls, username, credential });
+      }
+      return { iceServers };
+    });
+
     api.post('/api/auth/logout', async (req) => {
       const t = req.headers.authorization!.slice(7);
       db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(t));
@@ -402,8 +417,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           // Relais de signalisation WebRTC (phase 3). Le contenu SDP est chiffré par les clients.
           const shared = db.prepare('SELECT 1 FROM members a JOIN members b ON a.conv_id = b.conv_id WHERE a.user_id = ? AND b.user_id = ? LIMIT 1').get(uid, msg.to);
           if (!shared) return;
+          const targets = sockets.get(msg.to) ?? new Set();
           const frame = JSON.stringify({ type: 'signal', from: uid, data: msg.data });
-          for (const ws of sockets.get(msg.to) ?? []) ws.send(frame);
+          for (const ws of targets) ws.send(frame);
+          if (targets.size === 0) socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to }));
         } else if (msg.type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }));
         }

@@ -26,7 +26,7 @@ async function user(name: string) {
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'axis-'));
-  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN });
+  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN, turnSecret: 'turn-secret', turnUrls: ['turn:example.org:3478'], stunUrls: ['stun:example.org:3478'] });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as any).port}`;
 });
@@ -146,4 +146,39 @@ test('livraison instantanée par WebSocket', async () => {
   const m = await got;
   assert.equal(m.payload.envelope.conv, conv.id);
   ws.close();
+});
+
+test('appels : identifiants TURN temporaires et relais de signalisation', async () => {
+  const alice = await user('alice6');
+  const bob = await user('bob6');
+  const eve = await user('eve6');
+  const ice = await alice.call('GET', '/api/turn');
+  const turn = ice.iceServers.find((s: any) => s.username);
+  assert.match(turn.username, new RegExp(`^\\d+:${alice.userId}$`));
+  const { createHmac } = await import('node:crypto');
+  assert.equal(turn.credential, createHmac('sha1', 'turn-secret').update(turn.username).digest('base64'));
+
+  await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob6' });
+  const open = async (c: AxisClient) => { const ws = new WebSocket(base.replace('http', 'ws') + `/api/ws?token=${c.token}`); await new Promise((r) => ws.once('open', r)); return ws; };
+  const wa = await open(alice);
+  // Bob hors ligne : l'appelant est prévenu
+  const offline = new Promise<any>((r) => wa.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'signal-offline') r(m); }));
+  wa.send(JSON.stringify({ type: 'signal', to: bob.userId, data: { x: 1 } }));
+  assert.equal((await offline).to, bob.userId);
+
+  const wb = await open(bob);
+  const got = new Promise<any>((r) => wb.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'signal') r(m); }));
+  wa.send(JSON.stringify({ type: 'signal', to: bob.userId, data: { kind: 'offer' } }));
+  const m = await got;
+  assert.equal(m.from, alice.userId);
+  assert.equal(m.data.kind, 'offer');
+
+  // Eve ne partage aucune conversation avec Bob : rien n'est relayé
+  const we = await open(eve);
+  let leaked = false;
+  wb.on('message', (d) => { if (JSON.parse(String(d)).from === eve.userId) leaked = true; });
+  we.send(JSON.stringify({ type: 'signal', to: bob.userId, data: { kind: 'offer' } }));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(leaked, false);
+  wa.close(); wb.close(); we.close();
 });

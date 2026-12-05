@@ -20,7 +20,8 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [x] Numéro de sécurité pour vérifier un contact
 - [x] Livraison instantanée (WebSocket) et file d'attente hors ligne, supprimée après réception
 - [ ] Notes vocales enregistrées dans l'app (phase 2)
-- [ ] Appels audio et vidéo (phase 3, WebRTC + coturn / LiveKit ; le relais de signalisation existe déjà)
+- [x] Appels audio et vidéo à deux, chiffrés (WebRTC + relais TURN coturn) : voir [docs/APPELS.md](docs/APPELS.md)
+- [ ] Appels de groupe (LiveKit)
 - [ ] Confidentialité persistante (MLS ou Signal), plusieurs appareils, sauvegarde chiffrée (phase 4)
 - [ ] Notifications push (phase 5)
 

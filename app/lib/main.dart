@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'state/app_state.dart';
+import 'ui/call_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/scope.dart';
 import 'ui/setup_screen.dart';
@@ -29,6 +30,10 @@ class AxisApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
+      builder: (context, child) => Stack(children: [
+        if (child != null) child,
+        if (state.hasAccount) CallOverlay(calls: state.calls),
+      ]),
       home: !state.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
           : state.hasAccount
