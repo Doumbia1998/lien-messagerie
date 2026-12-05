@@ -190,7 +190,7 @@ test('photo de profil : envoi, lecture par un contact, suppression', async () =>
   const conv = await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob9' });
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 7)]);
   const put = (body: Buffer, type: string) =>
-    fetch(base + '/api/me/avatar', { method: 'PUT', headers: { authorization: `Bearer ${alice.token}`, 'content-type': type }, body });
+    fetch(base + '/api/me/avatar', { method: 'PUT', headers: { authorization: `Bearer ${alice.token}`, 'content-type': type }, body: new Uint8Array(body) });
   assert.equal((await put(Buffer.from('pas une image'), 'image/png')).status, 400);
   const r = await put(png, 'image/png');
   assert.equal(r.status, 200);
