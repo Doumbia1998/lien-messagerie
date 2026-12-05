@@ -146,6 +146,8 @@ class _CallScreenState extends State<_CallScreen> {
 
   Widget _activeButtons(CallController c) => Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
         _RoundButton(icon: c.micOn ? Icons.mic : Icons.mic_off, label: c.micOn ? 'Micro' : 'Muet', onTap: c.toggleMic, active: !c.micOn),
+        if (c.canToggleSpeaker)
+          _RoundButton(icon: c.speakerOn ? Icons.volume_up : Icons.volume_down, label: 'Haut-parleur', onTap: c.toggleSpeaker, active: c.speakerOn),
         if (c.video) _RoundButton(icon: c.cameraOn ? Icons.videocam : Icons.videocam_off, label: 'Caméra', onTap: c.toggleCamera, active: !c.cameraOn),
         if (c.video) _RoundButton(icon: Icons.cameraswitch, label: 'Retourner', onTap: c.switchCamera),
         _RoundButton(icon: Icons.call_end, color: Colors.red, label: 'Raccrocher', onTap: () => c.hangup()),

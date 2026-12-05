@@ -49,6 +49,9 @@ class CallController extends ChangeNotifier {
   bool video = false;
   bool micOn = true;
   bool cameraOn = true;
+  bool speakerOn = false;
+  /// Haut-parleur réglable seulement sur téléphone (sur PC et web, le son sort déjà des enceintes).
+  bool get canToggleSpeaker => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
   DateTime? connectedAt;
   String? endReason; // dernier motif de fin, affiché brièvement
 
@@ -198,6 +201,19 @@ class CallController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> toggleSpeaker() => _setSpeaker(!speakerOn);
+
+  Future<void> _setSpeaker(bool on) async {
+    speakerOn = on;
+    notifyListeners();
+    if (!canToggleSpeaker) return;
+    try {
+      await Helper.setSpeakerphoneOn(on);
+    } catch (e) {
+      debugPrint('Haut-parleur : $e');
+    }
+  }
+
   Future<void> switchCamera() async {
     final tracks = _local?.getVideoTracks() ?? [];
     if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
@@ -212,6 +228,7 @@ class CallController extends ChangeNotifier {
     localRenderer.srcObject = _local;
     micOn = true;
     cameraOn = true;
+    await _setSpeaker(video); // vidéo : haut-parleur ; audio : écouteur, comme un appel classique
   }
 
   Future<void> _createPeer() async {
