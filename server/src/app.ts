@@ -152,12 +152,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return sent;
   }
 
-  function deliver(recipientId: string, payload: object) {
+  function deliver(recipientId: string, payload: object, wakeUp = true) {
     const info = q.enqueue.run(recipientId, JSON.stringify(payload), now());
     const frame = JSON.stringify({ type: 'event', qid: Number(info.lastInsertRowid), payload });
     const live = sockets.get(recipientId);
     for (const ws of live ?? []) ws.send(frame);
-    if (!live?.size && (payload as any).kind === 'message') void wake(recipientId, 'message');
+    if (wakeUp && !live?.size && (payload as any).kind === 'message') void wake(recipientId, 'message');
   }
 
   // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés 45 s, le temps qu'elle se réveille.
@@ -547,6 +547,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
       if (!verifyEd25519(sender.identity_key, signed, env.sig)) fail(400, 'signature du message invalide');
 
+      // « silent » : modification ou suppression d'un message, livrée sans réveiller le téléphone.
+      const silent = (req.body as any)?.silent === true;
       const serverTs = now();
       const members = (q.members.all(conv.id) as any[]).map((m) => m.id as string);
       const delivered: string[] = [];
@@ -558,7 +560,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         deliver(rid, {
           kind: 'message', serverTs,
           envelope: { v: 1, id: env.id, conv: env.conv, sender: env.sender, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig, keys: { [rid]: k } },
-        });
+        }, !silent);
       }
       const missing = members.filter((m) => m !== req.userId && !env.keys[m]);
       return { id: env.id, serverTs, delivered: delivered.length, missing };

@@ -43,6 +43,7 @@ class Conversation {
   bool get isGroup => type == 'group';
   String title(String myId) => isGroup ? (name ?? 'Groupe') : members.firstWhere((m) => m.id != myId, orElse: () => members.first).username;
   bool isAdmin(String userId) => members.any((m) => m.id == userId && m.role == 'admin');
+
   /// Pour une discussion 1:1 : l'autre personne.
   Member? other(String myId) => isGroup ? null : members.where((m) => m.id != myId).firstOrNull;
 }
@@ -54,19 +55,28 @@ class ChatMessage {
   final String senderName;
   final int ts;
   final Map<String, dynamic> content;
-  ChatMessage({required this.id, required this.convId, required this.senderId, required this.senderName, required this.ts, required this.content});
+  ChatMessage(
+      {required this.id, required this.convId, required this.senderId, required this.senderName, required this.ts, required this.content});
 
   Map<String, dynamic> toJson() => {'id': id, 'conv': convId, 'sender': senderId, 'senderName': senderName, 'ts': ts, 'content': content};
-  factory ChatMessage.fromJson(Map<String, dynamic> j) =>
-      ChatMessage(id: j['id'], convId: j['conv'], senderId: j['sender'], senderName: j['senderName'] ?? '', ts: j['ts'], content: Map<String, dynamic>.from(j['content']));
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+      id: j['id'],
+      convId: j['conv'],
+      senderId: j['sender'],
+      senderName: j['senderName'] ?? '',
+      ts: j['ts'],
+      content: Map<String, dynamic>.from(j['content']));
 
   String get type => content['type'] as String? ?? 'text';
+  bool get isDeleted => type == 'deleted';
+  bool get isAttachment => content['blob'] != null;
   String get preview => switch (type) {
         'text' => content['text'] as String? ?? '',
         'image' => '📷 Photo',
         'video' => '🎬 Vidéo',
         'audio' => content['voice'] == true ? '🎤 Message vocal' : '🎵 ${content['name'] ?? 'Audio'}',
         'system' => content['text'] as String? ?? '',
+        'deleted' => '🚫 Ce message a été supprimé',
         _ => '📎 ${content['name'] ?? 'Document'}',
       };
 }
@@ -103,6 +113,7 @@ class AppState extends ChangeNotifier {
 
   /// Ouvre une discussion depuis une notification (branché par l'interface).
   void Function(String convId)? onOpenConversation;
+
   /// Onglet affiché en bas de l'écran d'accueil : 0 discussions, 1 appels, 2 outils.
   final tab = ValueNotifier<int>(0);
 
@@ -130,7 +141,9 @@ class AppState extends ChangeNotifier {
     await notifier.init();
     final prefs = await SharedPreferences.getInstance();
     backgroundService = prefs.getBool('axis_bg_service') ?? true;
-    callLog = [for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))];
+    callLog = [
+      for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))
+    ];
     ownerSecret = await store.loadOwnerSecret();
     final acc = await store.loadAccount();
     if (acc != null) {
@@ -145,7 +158,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> register({required String server, required String invite, required String username, required String password, String? phone}) async {
+  Future<void> register(
+      {required String server, required String invite, required String username, required String password, String? phone}) async {
     final a = Api(server);
     final id = await Identity.generate();
     final e164 = phone == null || phone.trim().isEmpty ? null : normalizePhone(phone);
@@ -192,7 +206,9 @@ class AppState extends ChangeNotifier {
     await store.prepareFor(myId!);
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
     final prefs = await SharedPreferences.getInstance();
-    callLog = [for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))];
+    callLog = [
+      for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))
+    ];
     await _connect();
     unawaited(_afterLogin());
     notifyListeners();
@@ -371,7 +387,10 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       debugPrint('Événement ignoré : $e');
     }
-    _ws?.sink.add(jsonEncode({'type': 'ack', 'ids': [frame['qid']]}));
+    _ws?.sink.add(jsonEncode({
+      'type': 'ack',
+      'ids': [frame['qid']]
+    }));
   }
 
   // ---------- appels : signalisation chiffrée de bout en bout ----------
@@ -423,8 +442,13 @@ class AppState extends ChangeNotifier {
     final sender = await peer(env['sender']);
     final content = await decryptMessage(identity!, myId!, env, sender);
     final convId = env['conv'] as String;
+    if (content['type'] == 'edit' || content['type'] == 'delete') {
+      await _applyControl(convId, sender.id, content);
+      return;
+    }
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
-    await _append(ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.username, ts: serverTs, content: content));
+    await _append(
+        ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.username, ts: serverTs, content: content));
     final visible = inForeground && openConversation == convId;
     if (!visible) unread[convId] = (unread[convId] ?? 0) + 1;
     notifyListeners();
@@ -514,8 +538,80 @@ class AppState extends ChangeNotifier {
     await refreshConversations();
   }
 
+  // ---------- modifier, supprimer, transférer ----------
+  /// Applique une modification ou suppression reçue : seul l'auteur du message peut le faire.
+  Future<void> _applyControl(String convId, String authorId, Map<String, dynamic> c) async {
+    await _loadHistory(convId);
+    final list = messages[convId]!;
+    final i = list.indexWhere((m) => m.id == c['target']);
+    if (i < 0 || list[i].senderId != authorId || list[i].isDeleted) return;
+    final m = list[i];
+    if (c['type'] == 'edit') {
+      if (m.type != 'text') return;
+      m.content['text'] = c['text'];
+      m.content['edited'] = c['ts'] ?? DateTime.now().millisecondsSinceEpoch;
+    } else {
+      list[i] = ChatMessage(id: m.id, convId: m.convId, senderId: m.senderId, senderName: m.senderName, ts: m.ts, content: {
+        'type': 'deleted',
+        'deletedAt': c['ts'] ?? DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+    // Les citations de ce message suivent le changement.
+    for (final x in list) {
+      final r = x.content['reply'];
+      if (r is Map && r['id'] == m.id) r['preview'] = list[i].preview;
+    }
+    await store.saveHistory(convId, list.map((x) => x.toJson()).toList());
+    notifyListeners();
+  }
+
+  Future<void> editMessage(ChatMessage m, String text) async {
+    if (m.senderId != myId || m.type != 'text' || text.trim().isEmpty) return;
+    final c = {'type': 'edit', 'target': m.id, 'text': text.trim()};
+    await _send(m.convId, c, record: false);
+    await _applyControl(m.convId, myId!, c);
+  }
+
+  Future<void> deleteForEveryone(List<ChatMessage> list) async {
+    for (final m in list.where((m) => m.senderId == myId && !m.isDeleted)) {
+      final c = {'type': 'delete', 'target': m.id};
+      await _send(m.convId, c, record: false);
+      await _applyControl(m.convId, myId!, c);
+    }
+  }
+
+  Future<void> deleteForMe(String convId, Set<String> ids) async {
+    await _loadHistory(convId);
+    messages[convId]!.removeWhere((m) => ids.contains(m.id));
+    await store.saveHistory(convId, messages[convId]!.map((x) => x.toJson()).toList());
+    notifyListeners();
+  }
+
+  /// Transfère des messages (texte ou pièces jointes, sans les renvoyer au serveur) vers des discussions.
+  Future<void> forward(List<ChatMessage> list, List<String> convIds) async {
+    for (final convId in convIds) {
+      for (final m in list.where((m) => !m.isDeleted && m.type != 'system')) {
+        final c = Map<String, dynamic>.from(m.content)
+          ..remove('reply')
+          ..remove('edited')
+          ..remove('ts')
+          ..['forwarded'] = true;
+        await _send(convId, c);
+      }
+    }
+  }
+
+  /// Citation jointe à une réponse.
+  Map<String, dynamic> replyRef(ChatMessage m) => {
+        'id': m.id,
+        'sender': m.senderId,
+        'name': m.senderId == myId ? 'Vous' : m.senderName,
+        'preview': m.preview,
+        'kind': m.type,
+      };
+
   // ---------- envoi ----------
-  Future<void> _send(String convId, Map<String, dynamic> content) async {
+  Future<void> _send(String convId, Map<String, dynamic> content, {bool record = true}) async {
     final c = Conversation.fromJson(await api!.get('/api/conversations/$convId'));
     final recipients = <PeerKeys>[];
     for (final m in c.members.where((m) => m.id != myId)) {
@@ -523,30 +619,34 @@ class AppState extends ChangeNotifier {
     }
     content['ts'] = DateTime.now().millisecondsSinceEpoch;
     final env = await encryptMessage(identity!, myId!, convId, recipients, content);
-    final r = await api!.post('/api/messages', {'envelope': env});
-    await _append(ChatMessage(id: env['id'], convId: convId, senderId: myId!, senderName: myUsername!, ts: r['serverTs'], content: content));
+    final r = await api!.post('/api/messages', {'envelope': env, if (!record) 'silent': true});
+    if (!record) return;
+    await _append(
+        ChatMessage(id: env['id'], convId: convId, senderId: myId!, senderName: myUsername!, ts: r['serverTs'], content: content));
     await refreshConversations();
   }
 
-  Future<void> sendText(String convId, String text) => _send(convId, {'type': 'text', 'text': text});
+  Future<void> sendText(String convId, String text, {ChatMessage? replyTo}) =>
+      _send(convId, {'type': 'text', 'text': text, if (replyTo != null) 'reply': replyRef(replyTo)});
 
   /// Message vocal : envoyé chiffré comme une pièce jointe audio, avec sa durée.
-  Future<void> sendVoice(String convId, VoiceClip clip) =>
-      sendFile(convId, clip.name, clip.bytes, extra: {'voice': true, 'duration': clip.durationMs, 'mime': clip.mime});
+  Future<void> sendVoice(String convId, VoiceClip clip, {ChatMessage? replyTo}) => sendFile(convId, clip.name, clip.bytes,
+      extra: {'voice': true, 'duration': clip.durationMs, 'mime': clip.mime, if (replyTo != null) 'reply': replyRef(replyTo)});
 
-  Future<void> sendFile(String convId, String name, Uint8List bytes, {Map<String, dynamic>? extra}) async {
+  Future<void> sendFile(String convId, String name, Uint8List bytes, {Map<String, dynamic>? extra, ChatMessage? replyTo}) async {
+    if (replyTo != null) extra = {...?extra, 'reply': replyRef(replyTo)};
     final enc = await encryptFile(bytes);
     final blobId = await api!.uploadBlob(enc.blob);
     final ext = name.split('.').last.toLowerCase();
     final type = extra?['voice'] == true
         ? 'audio'
         : const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
-        ? 'image'
-        : const {'mp4', 'mov', 'webm', 'mkv'}.contains(ext)
-            ? 'video'
-            : const {'m4a', 'aac', 'mp3', 'ogg', 'opus', 'wav'}.contains(ext)
-                ? 'audio'
-                : 'file';
+            ? 'image'
+            : const {'mp4', 'mov', 'webm', 'mkv'}.contains(ext)
+                ? 'video'
+                : const {'m4a', 'aac', 'mp3', 'ogg', 'opus', 'wav'}.contains(ext)
+                    ? 'audio'
+                    : 'file';
     _fileCache[blobId] = bytes;
     await _send(convId, {'type': type, 'name': name, 'size': bytes.length, 'blob': blobId, 'key': enc.key, 'nonce': enc.nonce, ...?extra});
   }
@@ -607,6 +707,7 @@ class AppState extends ChangeNotifier {
         debugPrint('Jeton Firebase non enregistré : $e');
       }
     }
+
     await send(token);
     _tokenSub ??= Push.tokenRefresh.listen(send);
   }
@@ -665,10 +766,14 @@ class AppState extends ChangeNotifier {
     if (cached != null && cached.$1 == ver) return cached.$2;
     if (!_avatarLoading.contains(userId) && api != null) {
       _avatarLoading.add(userId);
-      api!.getBytes('/api/users/id/$userId/avatar').then((bytes) {
-        _avatarCache[userId] = (ver, bytes);
-        notifyListeners();
-      }).catchError((_) {}).whenComplete(() => _avatarLoading.remove(userId));
+      api!
+          .getBytes('/api/users/id/$userId/avatar')
+          .then((bytes) {
+            _avatarCache[userId] = (ver, bytes);
+            notifyListeners();
+          })
+          .catchError((_) {})
+          .whenComplete(() => _avatarLoading.remove(userId));
     }
     return cached?.$2;
   }

@@ -26,6 +26,10 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _holding = false; // appui maintenu (relâcher = envoyer)
   Timer? _tick;
   bool _hasText = false;
+  final _selected = <String>{};
+  ChatMessage? _replyTo;
+  ChatMessage? _editing;
+  final _focus = FocusNode();
 
   @override
   void initState() {
@@ -42,6 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     if (_state.openConversation == widget.convId) _state.openConversation = null;
     _input.dispose();
+    _focus.dispose();
     _tick?.cancel();
     if (_recording) _recorder.cancel();
     _recorder.dispose();
@@ -71,7 +76,188 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = _input.text.trim();
     if (text.isEmpty) return;
     _input.clear();
-    _run(() => _state.sendText(widget.convId, text));
+    final editing = _editing, reply = _replyTo;
+    setState(() {
+      _editing = null;
+      _replyTo = null;
+    });
+    if (editing != null) {
+      if (text != editing.content['text']) _run(() => _state.editMessage(editing, text));
+    } else {
+      _run(() => _state.sendText(widget.convId, text, replyTo: reply));
+    }
+  }
+
+  // ---------- sélection et actions sur les messages ----------
+  List<ChatMessage> _selectedMessages() =>
+      (_state.messages[widget.convId] ?? const <ChatMessage>[]).where((m) => _selected.contains(m.id)).toList();
+
+  void _toggleSelect(ChatMessage m) {
+    if (m.type == 'system') return;
+    setState(() => _selected.contains(m.id) ? _selected.remove(m.id) : _selected.add(m.id));
+  }
+
+  void _clearSelection() => setState(_selected.clear);
+
+  void _reply() {
+    final m = _selectedMessages().firstOrNull;
+    if (m == null) return;
+    setState(() {
+      _replyTo = m;
+      _editing = null;
+      _selected.clear();
+    });
+    _focus.requestFocus();
+  }
+
+  void _edit() {
+    final m = _selectedMessages().firstOrNull;
+    if (m == null) return;
+    setState(() {
+      _editing = m;
+      _replyTo = null;
+      _selected.clear();
+    });
+    _input.text = m.content['text'] ?? '';
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    _focus.requestFocus();
+  }
+
+  Future<void> _delete() async {
+    final list = _selectedMessages();
+    if (list.isEmpty) return;
+    final allMine = list.every((m) => m.senderId == _state.myId && !m.isDeleted);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(list.length > 1 ? 'Supprimer ${list.length} messages ?' : 'Supprimer le message ?'),
+        actionsOverflowDirection: VerticalDirection.down,
+        actionsOverflowAlignment: OverflowBarAlignment.end,
+        actions: [
+          if (allMine) TextButton(onPressed: () => Navigator.pop(ctx, 'all'), child: const Text('Supprimer pour tout le monde')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'me'), child: const Text('Supprimer pour moi')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    _clearSelection();
+    if (choice == 'all') {
+      await _run(() => _state.deleteForEveryone(list));
+    } else {
+      await _state.deleteForMe(widget.convId, list.map((m) => m.id).toSet());
+    }
+  }
+
+  Future<void> _forward() async {
+    final list = _selectedMessages().where((m) => !m.isDeleted).toList();
+    if (list.isEmpty) return;
+    final targets = await Navigator.push<List<String>>(context, MaterialPageRoute(builder: (_) => const _ForwardScreen()));
+    if (targets == null || targets.isEmpty || !mounted) return;
+    _clearSelection();
+    await _run(() => _state.forward(list, targets));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(targets.length == 1 ? 'Message transféré' : 'Message transféré à ${targets.length} discussions')));
+    }
+  }
+
+  Future<void> _info() async {
+    final m = _selectedMessages().firstOrNull;
+    if (m == null) return;
+    _clearSelection();
+    String full(int ts) {
+      final d = DateTime.fromMillisecondsSinceEpoch(ts);
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}';
+    }
+
+    final c = m.content;
+    final size = c['size'] as int?;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Infos du message'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _InfoRow(Icons.person_outline, m.senderId == _state.myId ? 'Envoyé par vous' : 'Envoyé par ${m.senderName}'),
+          _InfoRow(Icons.schedule, full(m.ts)),
+          if (c['edited'] is int) _InfoRow(Icons.edit_outlined, 'Modifié le ${full(c['edited'])}'),
+          if (c['forwarded'] == true) const _InfoRow(Icons.shortcut, 'Message transféré'),
+          if (size != null)
+            _InfoRow(Icons.attach_file,
+                '${c['name'] ?? 'Fichier'} · ${size > 1024 * 1024 ? '${(size / 1024 / 1024).toStringAsFixed(1)} Mo' : '${(size / 1024).ceil()} Ko'}'),
+          const _InfoRow(Icons.lock_outline, 'Chiffré de bout en bout'),
+        ]),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  AppBar _selectionBar() {
+    final list = _selectedMessages();
+    final one = list.length == 1 ? list.first : null;
+    final canEdit = one != null && one.senderId == _state.myId && one.type == 'text' && !one.isDeleted;
+    final canSave = one != null && one.isAttachment && !one.isDeleted;
+    return AppBar(
+      leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _clearSelection),
+      title: Text('${list.length}'),
+      actions: [
+        if (one != null && !one.isDeleted) IconButton(tooltip: 'Répondre', icon: const Icon(Icons.reply), onPressed: _reply),
+        if (one != null) IconButton(tooltip: 'Infos', icon: const Icon(Icons.info_outline), onPressed: _info),
+        IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: _delete),
+        if (list.any((m) => !m.isDeleted)) IconButton(tooltip: 'Transférer', icon: const Icon(Icons.shortcut), onPressed: _forward),
+        if (canEdit || canSave)
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'edit') _edit();
+              if (v == 'save') {
+                _clearSelection();
+                await saveAttachment(context, one);
+              }
+            },
+            itemBuilder: (_) => [
+              if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Modifier')),
+              if (canSave) const PopupMenuItem(value: 'save', child: Text('Enregistrer le fichier')),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _composerBanner(ColorScheme cs) {
+    final editing = _editing;
+    final m = editing ?? _replyTo!;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 4, 10, 0),
+      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border(left: BorderSide(color: cs.primary, width: 3)),
+      ),
+      child: Row(children: [
+        Icon(editing != null ? Icons.edit : Icons.reply, size: 18, color: cs.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(editing != null ? 'Modifier le message' : (m.senderId == _state.myId ? 'Vous' : m.senderName),
+                style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700, fontSize: 13)),
+            Text(m.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+          ]),
+        ),
+        IconButton(
+          tooltip: 'Annuler',
+          icon: const Icon(Icons.close, size: 20),
+          onPressed: () {
+            if (_editing != null) _input.clear();
+            setState(() {
+              _editing = null;
+              _replyTo = null;
+            });
+          },
+        ),
+      ]),
+    );
   }
 
   Future<void> _startRecording({bool hold = false}) async {
@@ -124,12 +310,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (clip == null) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message trop court. Maintiens le micro ou touche-le pour enregistrer.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Message trop court. Maintiens le micro ou touche-le pour enregistrer.')));
       }
       return;
     }
-    final c = clip;
-    await _run(() => _state.sendVoice(widget.convId, c));
+    final c = clip, reply = _replyTo;
+    setState(() => _replyTo = null);
+    await _run(() => _state.sendVoice(widget.convId, c, replyTo: reply));
   }
 
   Widget _recordingBar(ColorScheme cs, {bool showSend = true}) {
@@ -159,7 +347,8 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
       if (showSend) const SizedBox(width: 6),
-      if (showSend) IconButton.filled(tooltip: 'Envoyer le vocal', onPressed: () => _stopRecording(send: true), icon: const Icon(Icons.send_rounded)),
+      if (showSend)
+        IconButton.filled(tooltip: 'Envoyer le vocal', onPressed: () => _stopRecording(send: true), icon: const Icon(Icons.send_rounded)),
     ]);
   }
 
@@ -172,7 +361,9 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) showError(context, 'Fichier trop volumineux (50 Mo maximum)');
       return;
     }
-    await _run(() async => _state.sendFile(widget.convId, f.name, await f.readAsBytes()));
+    final reply = _replyTo;
+    setState(() => _replyTo = null);
+    await _run(() async => _state.sendFile(widget.convId, f.name, await f.readAsBytes(), replyTo: reply));
   }
 
   @override
@@ -184,104 +375,130 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final msgs = state.messages[conv.id] ?? const <ChatMessage>[];
     final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 0,
-        title: InkWell(
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id))),
-          child: Row(children: [
-            Avatar(conv.title(state.myId!), userId: conv.other(state.myId!)?.id, group: conv.isGroup, radius: 18),
-            const SizedBox(width: 10),
+    _selected.removeWhere((id) => !msgs.any((m) => m.id == id));
+    final selecting = _selected.isNotEmpty;
+    return PopScope(
+        canPop: !selecting,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _clearSelection();
+        },
+        child: Scaffold(
+          appBar: selecting
+              ? _selectionBar()
+              : AppBar(
+                  titleSpacing: 0,
+                  title: InkWell(
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id))),
+                    child: Row(children: [
+                      Avatar(conv.title(state.myId!), userId: conv.other(state.myId!)?.id, group: conv.isGroup, radius: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(conv.title(state.myId!), overflow: TextOverflow.ellipsis),
+                          Text(conv.isGroup ? '${conv.members.length} membres' : 'Chiffré de bout en bout',
+                              style: Theme.of(context).textTheme.bodySmall),
+                        ]),
+                      ),
+                    ]),
+                  ),
+                  actions: [
+                    if (!conv.isGroup) ...[
+                      IconButton(
+                          tooltip: 'Appel vidéo', icon: const Icon(Icons.videocam_outlined), onPressed: () => _call(conv, video: true)),
+                      IconButton(tooltip: 'Appel audio', icon: const Icon(Icons.call_outlined), onPressed: () => _call(conv, video: false)),
+                    ] else
+                      IconButton(
+                        tooltip: 'Appels de groupe : bientôt',
+                        icon: const Icon(Icons.call_outlined),
+                        onPressed: () => showError(context, 'Les appels de groupe arrivent bientôt. Les appels à deux fonctionnent déjà.'),
+                      ),
+                  ],
+                ),
+          body: Column(children: [
             Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(conv.title(state.myId!), overflow: TextOverflow.ellipsis),
-                Text(conv.isGroup ? '${conv.members.length} membres' : 'Chiffré de bout en bout',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ]),
+              child: ListView.builder(
+                reverse: true,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                itemCount: msgs.length + 1,
+                itemBuilder: (context, i) {
+                  if (i == msgs.length) return const _E2eeBanner();
+                  final m = msgs[msgs.length - 1 - i];
+                  return _Bubble(
+                    message: m,
+                    mine: m.senderId == state.myId,
+                    showSender: conv.isGroup,
+                    selected: _selected.contains(m.id),
+                    onLongPress: () => _toggleSelect(m),
+                    onTap: selecting ? () => _toggleSelect(m) : null,
+                  );
+                },
+              ),
+            ),
+            if (_sending) const LinearProgressIndicator(minHeight: 2),
+            if ((_replyTo != null || _editing != null) && !_recording) _composerBanner(cs),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+                child: _recording && !_holding
+                    ? _recordingBar(cs)
+                    : Row(children: [
+                        if (_recording)
+                          Expanded(child: _recordingBar(cs, showSend: false))
+                        else ...[
+                          IconButton(
+                              onPressed: _sending ? null : _attach,
+                              icon: const Icon(Icons.attach_file),
+                              tooltip: 'Photo, vidéo, document, audio'),
+                          Expanded(
+                            child: TextField(
+                              controller: _input,
+                              focusNode: _focus,
+                              minLines: 1,
+                              maxLines: 5,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) => _sendText(),
+                              decoration: InputDecoration(
+                                hintText: 'Message',
+                                filled: true,
+                                fillColor: cs.surfaceContainerHighest,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          if (_hasText)
+                            IconButton.filled(
+                                onPressed: _sending ? null : _sendText,
+                                icon: Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded)),
+                        ],
+                        if (!_hasText && (!_recording || _holding))
+                          GestureDetector(
+                            key: const ValueKey('mic'),
+                            // Appui maintenu : enregistre tant qu'on garde le doigt, relâcher envoie.
+                            onLongPressStart: (_) => _startRecording(hold: true),
+                            onLongPressEnd: (_) {
+                              if (_holding) _stopRecording(send: true);
+                            },
+                            child: _recording
+                                ? Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
+                                    child: const Icon(Icons.mic, color: Colors.white),
+                                  )
+                                : IconButton.filled(
+                                    tooltip: 'Message vocal (toucher ou maintenir)',
+                                    onPressed: _sending ? null : () => _startRecording(),
+                                    icon: const Icon(Icons.mic),
+                                  ),
+                          ),
+                      ]),
+              ),
             ),
           ]),
-        ),
-        actions: [
-          if (!conv.isGroup) ...[
-            IconButton(tooltip: 'Appel vidéo', icon: const Icon(Icons.videocam_outlined), onPressed: () => _call(conv, video: true)),
-            IconButton(tooltip: 'Appel audio', icon: const Icon(Icons.call_outlined), onPressed: () => _call(conv, video: false)),
-          ] else
-            IconButton(
-              tooltip: 'Appels de groupe : bientôt',
-              icon: const Icon(Icons.call_outlined),
-              onPressed: () => showError(context, 'Les appels de groupe arrivent bientôt. Les appels à deux fonctionnent déjà.'),
-            ),
-        ],
-      ),
-      body: Column(children: [
-        Expanded(
-          child: ListView.builder(
-            reverse: true,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            itemCount: msgs.length + 1,
-            itemBuilder: (context, i) {
-              if (i == msgs.length) return const _E2eeBanner();
-              final m = msgs[msgs.length - 1 - i];
-              return _Bubble(message: m, mine: m.senderId == state.myId, showSender: conv.isGroup);
-            },
-          ),
-        ),
-        if (_sending) const LinearProgressIndicator(minHeight: 2),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-            child: _recording && !_holding ? _recordingBar(cs) : Row(children: [
-              if (_recording)
-                Expanded(child: _recordingBar(cs, showSend: false))
-              else ...[
-              IconButton(onPressed: _sending ? null : _attach, icon: const Icon(Icons.attach_file), tooltip: 'Photo, vidéo, document, audio'),
-              Expanded(
-                child: TextField(
-                  controller: _input,
-                  minLines: 1,
-                  maxLines: 5,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _sendText(),
-                  decoration: InputDecoration(
-                    hintText: 'Message',
-                    filled: true,
-                    fillColor: cs.surfaceContainerHighest,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              if (_hasText)
-                IconButton.filled(onPressed: _sending ? null : _sendText, icon: const Icon(Icons.send_rounded)),
-              ],
-              if (!_hasText && (!_recording || _holding))
-                GestureDetector(
-                  key: const ValueKey('mic'),
-                  // Appui maintenu : enregistre tant qu'on garde le doigt, relâcher envoie.
-                  onLongPressStart: (_) => _startRecording(hold: true),
-                  onLongPressEnd: (_) {
-                    if (_holding) _stopRecording(send: true);
-                  },
-                  child: _recording
-                      ? Container(
-                          width: 48,
-                          height: 48,
-                          decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                          child: const Icon(Icons.mic, color: Colors.white),
-                        )
-                      : IconButton.filled(
-                          tooltip: 'Message vocal (toucher ou maintenir)',
-                          onPressed: _sending ? null : () => _startRecording(),
-                          icon: const Icon(Icons.mic),
-                        ),
-                ),
-            ]),
-          ),
-        ),
-      ]),
-    );
+        ));
   }
 }
 
@@ -317,41 +534,113 @@ class _Bubble extends StatelessWidget {
   final ChatMessage message;
   final bool mine;
   final bool showSender;
-  const _Bubble({required this.message, required this.mine, required this.showSender});
+  final bool selected;
+  final VoidCallback onLongPress;
+  final VoidCallback? onTap;
+  const _Bubble({
+    required this.message,
+    required this.mine,
+    required this.showSender,
+    required this.selected,
+    required this.onLongPress,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final bg = mine ? cs.primary : cs.surfaceContainerHigh;
     final fg = mine ? cs.onPrimary : cs.onSurface;
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 3),
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(18),
-              topRight: const Radius.circular(18),
-              bottomLeft: Radius.circular(mine ? 18 : 4),
-              bottomRight: Radius.circular(mine ? 4 : 18),
+    final c = message.content;
+    final reply = c['reply'] is Map ? Map<String, dynamic>.from(c['reply']) : null;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onLongPress,
+      onTap: onTap,
+      child: Container(
+        color: selected ? cs.primary.withValues(alpha: 0.18) : Colors.transparent,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Align(
+          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
+            child: Container(
+              margin: const EdgeInsets.symmetric(vertical: 3),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(18),
+                  topRight: const Radius.circular(18),
+                  bottomLeft: Radius.circular(mine ? 18 : 4),
+                  bottomRight: Radius.circular(mine ? 4 : 18),
+                ),
+              ),
+              child: IgnorePointer(
+                ignoring: onTap != null, // en mode sélection, un toucher sélectionne au lieu d'ouvrir
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  if (showSender && !mine)
+                    Text(message.senderName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.tertiary)),
+                  if (c['forwarded'] == true && !message.isDeleted)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.shortcut, size: 14, color: fg.withValues(alpha: 0.7)),
+                        const SizedBox(width: 3),
+                        Text('Transféré', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.7))),
+                      ]),
+                    ),
+                  if (reply != null && !message.isDeleted) _Quote(reply: reply, fg: fg, accent: mine ? cs.onPrimary : cs.primary),
+                  if (message.isDeleted)
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.block, size: 16, color: fg.withValues(alpha: 0.7)),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(mine ? 'Vous avez supprimé ce message' : 'Ce message a été supprimé',
+                            style: TextStyle(color: fg.withValues(alpha: 0.75), fontStyle: FontStyle.italic, fontSize: 14)),
+                      ),
+                    ])
+                  else if (message.type == 'text')
+                    Text(c['text'] ?? '', style: TextStyle(color: fg, fontSize: 15))
+                  else
+                    _Attachment(message: message, fg: fg),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${formatTime(message.ts)}',
+                    style: TextStyle(fontSize: 10.5, color: fg.withValues(alpha: 0.7)),
+                  ),
+                ]),
+              ),
             ),
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            if (showSender && !mine)
-              Text(message.senderName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.tertiary)),
-            if (message.type == 'text')
-              Text(message.content['text'] ?? '', style: TextStyle(color: fg, fontSize: 15))
-            else
-              _Attachment(message: message, fg: fg),
-            const SizedBox(height: 2),
-            Text(formatTime(message.ts), style: TextStyle(fontSize: 10.5, color: fg.withValues(alpha: 0.7))),
-          ]),
         ),
       ),
+    );
+  }
+}
+
+/// Message cité dans une réponse.
+class _Quote extends StatelessWidget {
+  final Map<String, dynamic> reply;
+  final Color fg;
+  final Color accent;
+  const _Quote({required this.reply, required this.fg, required this.accent});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(reply['name'] ?? '', style: TextStyle(color: accent, fontWeight: FontWeight.w700, fontSize: 12)),
+        Text(reply['preview'] ?? '',
+            maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 13)),
+      ]),
     );
   }
 }
@@ -373,21 +662,14 @@ class _AttachmentState extends State<_Attachment> {
     if (widget.message.type == 'image') _data = AppScope.read(context).fetchAttachment(widget.message.content);
   }
 
-  Future<void> _save() async {
-    try {
-      final bytes = await AppScope.read(context).fetchAttachment(widget.message.content);
-      await FilePicker.saveFile(fileName: widget.message.content['name'] ?? 'fichier', bytes: bytes);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
-  }
+  Future<void> _save() => saveAttachment(context, widget.message);
 
   @override
   Widget build(BuildContext context) {
     final c = widget.message.content;
     if (widget.message.type == 'image') {
       return GestureDetector(
-        onLongPress: _save,
+        onTap: _save,
         child: FutureBuilder<Uint8List>(
           future: _data,
           builder: (context, snap) => snap.hasData
@@ -401,9 +683,10 @@ class _AttachmentState extends State<_Attachment> {
       );
     }
     if (widget.message.type == 'audio') {
-      return GestureDetector(onLongPress: _save, child: _VoiceBubble(message: widget.message, fg: widget.fg));
+      return _VoiceBubble(message: widget.message, fg: widget.fg);
     }
-    final icon = switch (widget.message.type) { 'video' => Icons.movie_outlined, 'audio' => Icons.mic_none, _ => Icons.description_outlined };
+    final icon =
+        switch (widget.message.type) { 'video' => Icons.movie_outlined, 'audio' => Icons.mic_none, _ => Icons.description_outlined };
     final size = (c['size'] as int? ?? 0);
     final label = size > 1024 * 1024 ? '${(size / 1024 / 1024).toStringAsFixed(1)} Mo' : '${(size / 1024).ceil()} Ko';
     return InkWell(
@@ -536,6 +819,91 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
           ]),
         ),
       ]),
+    );
+  }
+}
+
+Future<void> saveAttachment(BuildContext context, ChatMessage m) async {
+  try {
+    final bytes = await AppScope.read(context).fetchAttachment(m.content);
+    await FilePicker.saveFile(fileName: m.content['name'] ?? 'fichier', bytes: bytes);
+  } catch (e) {
+    if (context.mounted) showError(context, e);
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String text;
+  const _InfoRow(this.icon, this.text);
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Icon(icon, size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          const SizedBox(width: 12),
+          Expanded(child: Text(text)),
+        ]),
+      );
+}
+
+/// Choix des discussions vers lesquelles transférer (une ou plusieurs).
+class _ForwardScreen extends StatefulWidget {
+  const _ForwardScreen();
+  @override
+  State<_ForwardScreen> createState() => _ForwardScreenState();
+}
+
+class _ForwardScreenState extends State<_ForwardScreen> {
+  final _chosen = <String>[];
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final me = state.myId!;
+    final convs = state.conversations.where((c) => c.title(me).toLowerCase().contains(_query.toLowerCase())).toList();
+    return Scaffold(
+      appBar: AppBar(title: const Text('Transférer à…')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          child: TextField(
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
+              hintText: 'Rechercher',
+              filled: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
+              contentPadding: const EdgeInsets.symmetric(vertical: 8),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: convs.length,
+            itemBuilder: (_, i) {
+              final c = convs[i];
+              final on = _chosen.contains(c.id);
+              return ListTile(
+                leading: Avatar(c.title(me), userId: c.other(me)?.id, group: c.isGroup),
+                title: Text(c.title(me)),
+                subtitle: c.isGroup ? Text('${c.members.length} membres') : null,
+                trailing:
+                    Icon(on ? Icons.check_circle : Icons.radio_button_unchecked, color: on ? Theme.of(context).colorScheme.primary : null),
+                onTap: () => setState(() => on ? _chosen.remove(c.id) : _chosen.add(c.id)),
+              );
+            },
+          ),
+        ),
+      ]),
+      floatingActionButton: _chosen.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => Navigator.pop(context, _chosen),
+              icon: const Icon(Icons.send_rounded),
+              label: Text(_chosen.length == 1 ? 'Envoyer' : 'Envoyer (${_chosen.length})'),
+            ),
     );
   }
 }
