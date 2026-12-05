@@ -12,6 +12,7 @@ final navigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // Si l'appli a été ouverte par une notification d'appel, l'appel arrivera dès la connexion au serveur.
   final state = AppState()
     ..onOpenConversation = (convId) {
       final nav = navigatorKey.currentState;

@@ -9,6 +9,7 @@ import '../crypto/e2ee.dart';
 import '../services/api.dart';
 import '../services/notifier.dart';
 import '../services/phone.dart';
+import '../services/push.dart';
 import '../services/ringer.dart';
 import '../services/storage.dart';
 import 'call_controller.dart';
@@ -333,6 +334,7 @@ class AppState extends ChangeNotifier {
     final frame = jsonDecode(raw as String) as Map<String, dynamic>;
     if (frame['type'] == 'signal') return _onSignal(frame['from'] as String, Map<String, dynamic>.from(frame['data']));
     if (frame['type'] == 'signal-offline') return calls.onPeerOffline(frame['to'] as String);
+    if (frame['type'] == 'signal-pushed') return; // son téléphone est en train d'être réveillé : on continue de sonner
     if (frame['type'] != 'event') return;
     final payload = frame['payload'] as Map<String, dynamic>;
     try {
@@ -353,7 +355,8 @@ class AppState extends ChangeNotifier {
   // ---------- appels : signalisation chiffrée de bout en bout ----------
   Future<void> _sendSignal(String peerId, Map<String, dynamic> payload) async {
     final env = await encryptMessage(identity!, myId!, 'call', [await peer(peerId)], payload);
-    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env}));
+    // « ring » (en clair, sans contenu) : le serveur peut réveiller le téléphone de l'autre si son appli est fermée.
+    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env, if (payload['kind'] == 'invite') 'ring': true}));
   }
 
   Future<void> _onSignal(String from, Map<String, dynamic> env) async {
@@ -559,6 +562,25 @@ class AppState extends ChangeNotifier {
     // Mobile : on demande l'autorisation au démarrage. Web : il faut un bouton (onglet Outils).
     if (!kIsWeb) await notifier.requestPermission();
     if (backgroundService) await notifier.setBackgroundService(true);
+    await _registerPush();
+  }
+
+  StreamSubscription<String>? _tokenSub;
+  Future<void> _registerPush() async {
+    final token = await Push.init();
+    if (token == null) return;
+    Future<void> send(String t) async {
+      for (var i = 0; i < 5 && api?.token == null; i++) {
+        await Future.delayed(const Duration(seconds: 2)); // attend la connexion
+      }
+      try {
+        await api?.putJson('/api/me/push', {'token': t, 'platform': 'android'});
+      } catch (e) {
+        debugPrint('Jeton Firebase non enregistré : $e');
+      }
+    }
+    await send(token);
+    _tokenSub ??= Push.tokenRefresh.listen(send);
   }
 
   Future<void> setBackgroundService(bool on) async {
