@@ -158,6 +158,7 @@ class AppState extends ChangeNotifier {
     identity = id;
     myId = r['id'];
     myUsername = r['username'];
+    await store.prepareFor(myId!);
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
     await _connect();
     try {
@@ -186,7 +187,10 @@ class AppState extends ChangeNotifier {
     identity = id;
     myId = backup['userId'];
     myUsername = backup['username'];
+    await store.prepareFor(myId!);
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
+    final prefs = await SharedPreferences.getInstance();
+    callLog = [for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))];
     await _connect();
     unawaited(_afterLogin());
     notifyListeners();
@@ -251,7 +255,7 @@ class AppState extends ChangeNotifier {
 
   Future<dynamic> ownerCall(String method, String path, [Object? body]) => api!.owner(method, path, ownerSecret!, body);
 
-  Future<void> logoutAndWipe() async {
+  Future<void> logoutAndWipe({bool eraseHistory = false}) async {
     await calls.hangup();
     try {
       await api?.post('/api/auth/logout');
@@ -261,7 +265,11 @@ class AppState extends ChangeNotifier {
     await _disconnect();
     if (id == null) return;
     await notifier.setBackgroundService(false);
-    await store.wipe();
+    if (eraseHistory) {
+      await store.wipe();
+    } else {
+      await store.signOut(myId!);
+    }
     callLog = [];
     ownerSecret = null;
     avatarVers.clear();

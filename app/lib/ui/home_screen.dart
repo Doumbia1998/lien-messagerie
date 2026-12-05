@@ -46,24 +46,24 @@ class HomeScreen extends StatelessWidget {
   Future<void> _logout(BuildContext context) async {
     final state = AppScope.read(context);
     final hasBackup = state.hasBackup;
-    final ok = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Se déconnecter ?'),
         content: Text(hasBackup
-            ? 'Ton historique sera effacé de cet appareil. Tu pourras te reconnecter avec ton nom et ton mot de passe.'
-            : 'Attention : tu n’as pas défini de mot de passe. Ce compte sera perdu définitivement. '
+            ? 'Tes discussions restent sur cet appareil. Reconnecte-toi avec ton nom et ton mot de passe pour les retrouver.'
+            : 'Attention : tu n’as pas défini de mot de passe. Sans lui, tu ne pourras plus te reconnecter à ce compte. '
                 'Annule et définis d’abord un mot de passe dans Outils.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Effacer et quitter')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'erase'), child: const Text('Tout effacer')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'keep'), child: const Text('Se déconnecter')),
         ],
       ),
     );
-    if (ok == true) {
-      state.tab.value = 0;
-      await state.logoutAndWipe();
-    }
+    if (choice == null) return;
+    state.tab.value = 0;
+    await state.logoutAndWipe(eraseHistory: choice == 'erase');
   }
 
   @override

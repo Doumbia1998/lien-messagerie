@@ -21,6 +21,22 @@ class LocalStore {
   Future<void> saveOwnerSecret(String? v) =>
       v == null ? _secure.delete(key: 'axis_owner_secret') : _secure.write(key: 'axis_owner_secret', value: v);
 
+  /// Déconnexion simple : retire les clés de l'appareil mais garde l'historique,
+  /// retrouvé si le même compte se reconnecte ici.
+  Future<void> signOut(String userId) async {
+    await _secure.delete(key: _accountKey);
+    await _secure.delete(key: 'axis_owner_secret');
+    (await SharedPreferences.getInstance()).setString('axis_last_user', userId);
+  }
+
+  /// Avant de connecter un compte : si un AUTRE compte a laissé son historique ici, on l'efface.
+  Future<void> prepareFor(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final last = prefs.getString('axis_last_user');
+    if (last != null && last != userId) await wipe();
+    await prefs.setString('axis_last_user', userId);
+  }
+
   Future<void> wipe() async {
     await _secure.delete(key: _accountKey);
     await _secure.delete(key: 'axis_owner_secret');
