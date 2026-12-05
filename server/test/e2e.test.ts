@@ -26,7 +26,7 @@ async function user(name: string) {
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'axis-'));
-  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN, turnSecret: 'turn-secret', turnUrls: ['turn:example.org:3478'], stunUrls: ['stun:example.org:3478'] });
+  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN, turnSecret: 'turn-secret', turnUrls: ['turn:example.org:3478'], stunUrls: ['stun:example.org:3478', 'turn:example.org:3478?transport=tcp'] });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as any).port}`;
 });
@@ -157,6 +157,7 @@ test('appels : identifiants TURN temporaires et relais de signalisation', async 
   assert.match(turn.username, new RegExp(`^\\d+:${alice.userId}$`));
   const { createHmac } = await import('node:crypto');
   assert.equal(turn.credential, createHmac('sha1', 'turn-secret').update(turn.username).digest('base64'));
+  for (const s of ice.iceServers) for (const u of [].concat(s.urls)) if (/^turns?:/.test(u)) assert.ok(s.username && s.credential, 'turn: toujours avec identifiants');
 
   await alice.call('POST', '/api/conversations', { type: 'direct', peer: 'bob6' });
   const open = async (c: AxisClient) => { const ws = new WebSocket(base.replace('http', 'ws') + `/api/ws?token=${c.token}`); await new Promise((r) => ws.once('open', r)); return ws; };

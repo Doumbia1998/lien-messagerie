@@ -217,7 +217,12 @@ class AppState extends ChangeNotifier {
   Future<List<Map<String, dynamic>>> _iceServers() async {
     try {
       final r = await api!.get('/api/turn');
-      return (r['iceServers'] as List).cast<Map<String, dynamic>>();
+      // Ignore toute entrée turn: sans identifiants (configuration serveur incomplète).
+      return (r['iceServers'] as List).cast<Map<String, dynamic>>().where((s) {
+        final urls = s['urls'] is List ? (s['urls'] as List).cast<String>() : [s['urls'] as String];
+        final needsAuth = urls.any((u) => u.startsWith('turn'));
+        return !needsAuth || (s['username'] != null && s['credential'] != null);
+      }).toList();
     } catch (_) {
       return [];
     }

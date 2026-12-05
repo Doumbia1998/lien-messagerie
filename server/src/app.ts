@@ -222,11 +222,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     // Serveurs ICE pour les appels : identifiants TURN temporaires (24 h), format REST de coturn.
     api.get('/api/turn', async (req) => {
       const iceServers: object[] = [];
-      if (opts.stunUrls?.length) iceServers.push({ urls: opts.stunUrls });
-      if (opts.turnSecret && opts.turnUrls?.length) {
+      // Tolère une configuration mélangée : seules les URL stun: vont sans identifiants,
+      // toute URL turn: reçoit des identifiants (sinon les navigateurs refusent l'appel).
+      const all = [...(opts.stunUrls ?? []), ...(opts.turnUrls ?? [])];
+      const stun = [...new Set(all.filter((u) => /^stuns?:/i.test(u)))];
+      const turn = [...new Set(all.filter((u) => /^turns?:/i.test(u)))];
+      if (stun.length) iceServers.push({ urls: stun });
+      if (opts.turnSecret && turn.length) {
         const username = `${Math.floor(Date.now() / 1000) + 24 * 3600}:${req.userId}`;
         const credential = createHmac('sha1', opts.turnSecret).update(username).digest('base64');
-        iceServers.push({ urls: opts.turnUrls, username, credential });
+        iceServers.push({ urls: turn, username, credential });
       }
       return { iceServers };
     });
