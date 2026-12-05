@@ -93,5 +93,6 @@ export function openDb(path: string): Db {
   const icols = (db.prepare('PRAGMA table_info(invites)').all() as { name: string }[]).map((c) => c.name);
   if (!icols.includes('username')) db.exec('ALTER TABLE invites ADD COLUMN username TEXT');
   if (!icols.includes('note')) db.exec('ALTER TABLE invites ADD COLUMN note TEXT');
+  if (!icols.includes('created_by')) db.exec('ALTER TABLE invites ADD COLUMN created_by TEXT');
   return db;
 }

@@ -67,6 +67,7 @@ class CallController extends ChangeNotifier {
 
   bool get active => phase != CallPhase.idle;
   bool get hasRemoteVideo => remoteRenderer.srcObject?.getVideoTracks().isNotEmpty == true;
+  bool get sendingVideo => _local?.getVideoTracks().isNotEmpty == true;
 
   Future<void> _ensureRenderers() async {
     if (_renderersReady) return;
@@ -173,6 +174,17 @@ class CallController extends ChangeNotifier {
         } else {
           _pendingCandidates.add(c);
         }
+      case 'reoffer':
+        // L'autre vient d'activer sa caméra pendant l'appel.
+        await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
+        final answer = await _pc!.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': true});
+        await _pc!.setLocalDescription(answer);
+        await send(fromId, {'kind': 'reanswer', 'callId': callId, 'sdp': answer.sdp, 'type': answer.type});
+        if (!speakerOn) await _setSpeaker(true);
+        notifyListeners();
+      case 'reanswer':
+        await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
+        notifyListeners();
       case 'reject':
         await _cleanup(m['reason'] == 'busy' ? '$peerName est déjà en appel' : 'Appel refusé');
       case 'hangup':
@@ -199,6 +211,29 @@ class CallController extends ChangeNotifier {
       t.enabled = cameraOn;
     }
     notifyListeners();
+  }
+
+  /// Passe un appel audio en vidéo (comme dans les messageries courantes) : on ajoute la caméra
+  /// et on renégocie la connexion ; l'autre voit l'image et peut activer sa caméra à son tour.
+  Future<void> enableVideo() async {
+    if (phase != CallPhase.connected || _pc == null || sendingVideo) return;
+    try {
+      final cam = await navigator.mediaDevices.getUserMedia({'audio': false, 'video': {'facingMode': 'user', 'width': 1280, 'height': 720}});
+      final track = cam.getVideoTracks().first;
+      await _local!.addTrack(track);
+      await _pc!.addTrack(track, _local!);
+      localRenderer.srcObject = _local;
+      video = true;
+      cameraOn = true;
+      await _setSpeaker(true);
+      final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': true});
+      await _pc!.setLocalDescription(offer);
+      await send(peerId!, {'kind': 'reoffer', 'callId': callId, 'sdp': offer.sdp, 'type': offer.type});
+      notifyListeners();
+    } catch (e) {
+      endReason = 'Caméra indisponible : $e';
+      notifyListeners();
+    }
   }
 
   Future<void> toggleSpeaker() => _setSpeaker(!speakerOn);
@@ -242,6 +277,8 @@ class CallController extends ChangeNotifier {
     };
     _pc!.onTrack = (e) {
       if (e.streams.isNotEmpty) {
+        // Réaffecter le flux rafraîchit l'affichage quand une piste vidéo arrive en cours d'appel.
+        remoteRenderer.srcObject = null;
         remoteRenderer.srcObject = e.streams.first;
         notifyListeners();
       }

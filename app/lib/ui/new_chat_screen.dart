@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../services/phone.dart';
 import '../state/app_state.dart';
@@ -27,6 +29,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
   bool _busy = false;
   bool _scanning = false;
   List<_Match>? _matches;
+  List<(String name, String phone)> _others = []; // contacts qui n'ont pas encore Axis Free
   int _scanned = 0;
 
   static bool get _hasAddressBook =>
@@ -67,9 +70,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
       final list = [
         for (final e in found.entries) _Match(names[e.key]!, e.key, e.value['id'] as String, e.value['username'] as String),
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      final others = [
+        for (final e in names.entries)
+          if (!found.containsKey(e.key)) (e.value, e.key),
+      ]..sort((a, b) => a.$1.toLowerCase().compareTo(b.$1.toLowerCase()));
       if (mounted) {
         setState(() {
           _matches = list;
+          _others = others;
           _scanned = names.length;
         });
       }
@@ -77,6 +85,33 @@ class _NewChatScreenState extends State<NewChatScreen> {
       if (mounted) showError(context, 'Répertoire illisible : $e');
     } finally {
       if (mounted) setState(() => _scanning = false);
+    }
+  }
+
+  /// Invite quelqu'un : par SMS à son numéro, ou par l'appli de son choix (WhatsApp…).
+  Future<void> _invite({String? name, String? phone}) async {
+    final state = AppScope.read(context);
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(children: [
+          ListTile(title: Text(name == null ? 'Inviter quelqu’un' : 'Inviter $name'), subtitle: const Text('Il pourra s’inscrire seul avec ce message.')),
+          if (phone != null) ListTile(leading: const Icon(Icons.sms_outlined), title: const Text('Par SMS'), onTap: () => Navigator.pop(ctx, 'sms')),
+          ListTile(leading: const Icon(Icons.share_outlined), title: const Text('WhatsApp, e-mail, autre…'), onTap: () => Navigator.pop(ctx, 'share')),
+        ]),
+      ),
+    );
+    if (how == null || !mounted) return;
+    try {
+      final msg = await state.inviteMessage(note: name);
+      if (how == 'sms') {
+        final ok = await launchUrl(Uri(scheme: 'sms', path: phone, queryParameters: {'body': msg}));
+        if (!ok) await SharePlus.instance.share(ShareParams(text: msg));
+      } else {
+        await SharePlus.instance.share(ShareParams(text: msg, subject: 'Invitation Axis Free'));
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
     }
   }
 
@@ -106,6 +141,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
             icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chat_outlined),
             label: const Text('Démarrer la discussion'),
           ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _invite(),
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+            label: const Text('Inviter quelqu’un sur Axis Free'),
+          ),
           if (_hasAddressBook) ...[
             const SizedBox(height: 24),
             const Divider(),
@@ -132,6 +173,18 @@ class _NewChatScreenState extends State<NewChatScreen> {
                 subtitle: Text('${m.username} · ${m.phone}'),
                 onTap: _busy ? null : () => _go(() => state.startDirect(m.username)),
               ),
+            if (_others.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text('Inviter sur Axis Free', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+              for (final o in _others)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Avatar(o.$1),
+                  title: Text(o.$1),
+                  subtitle: Text(o.$2),
+                  trailing: TextButton(onPressed: () => _invite(name: o.$1, phone: o.$2), child: const Text('Inviter')),
+                ),
+            ],
           ],
         ],
       ),

@@ -4,3 +4,6 @@ import 'package:material_ui/material_ui.dart';
 const appName = 'Axis Free';
 const brandSeed = Color(0xFF0A8FD0); // bleu turquoise du logo
 const brandAccent = Color(0xFFFF7A45); // corail
+
+/// Dernière APK Android publiée (dépôt public).
+const androidApkUrl = 'https://github.com/Doumbia1998/lien-messagerie/releases/latest/download/AxisFree-android.apk';

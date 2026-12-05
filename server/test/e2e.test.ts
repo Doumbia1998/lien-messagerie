@@ -257,3 +257,17 @@ test('numéro de téléphone : empreinte seulement, recherche par contacts', asy
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('74745758'));
   db.close();
 });
+
+test('un membre invite un proche : inscription autonome et discussion créée', async () => {
+  const k = await user('kadi');
+  const { code } = await k.call('POST', '/api/invites', { note: 'Maman' });
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  const m = new AxisClient(base);
+  await m.register(code, 'maman');
+  await m.login();
+  const convs = await m.call('GET', '/api/conversations');
+  assert.equal(convs.length, 1);
+  assert.deepEqual(convs[0].members.map((x: any) => x.username).sort(), ['kadi', 'maman']);
+  for (let i = 0; i < 19; i++) await k.call('POST', '/api/invites', {});
+  await assert.rejects(k.call('POST', '/api/invites', {}), /limite/);
+});

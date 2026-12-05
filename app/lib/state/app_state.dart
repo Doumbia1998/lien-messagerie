@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleSta
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crypto/e2ee.dart';
+import '../config.dart';
 import '../services/api.dart';
 import '../services/notifier.dart';
 import '../services/phone.dart';
@@ -237,6 +238,18 @@ class AppState extends ChangeNotifier {
       return startDirect(found.values.first['username'] as String);
     }
     return startDirect(input);
+  }
+
+  /// Crée une invitation personnelle et renvoie le message prêt à envoyer (SMS, WhatsApp…).
+  Future<String> inviteMessage({String? note}) async {
+    final r = await api!.post('/api/invites', {'note': note ?? ''});
+    final code = r['code'] as String;
+    final server = api!.baseUrl;
+    return 'Salut ! Rejoins-moi sur Axis Free, la messagerie chiffrée que j’utilise.\n'
+        '📱 Android : $androidApkUrl\n'
+        '💻 iPhone / PC : $server/?invite=$code\n'
+        '🔑 Code d’invitation : $code\n'
+        'Mon nom sur Axis Free : $myUsername';
   }
 
   // ---------- espace propriétaire du serveur ----------

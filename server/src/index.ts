@@ -24,6 +24,7 @@ if (process.env.AXIS_FCM_SERVICE_ACCOUNT) {
 
 const app = await buildApp({
   push,
+  memberInvitesPerDay: process.env.AXIS_MEMBER_INVITES === undefined ? 20 : Number(process.env.AXIS_MEMBER_INVITES),
   dbPath: join(dataDir, 'axis.db'),
   dataDir,
   adminToken,

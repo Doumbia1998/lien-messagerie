@@ -19,6 +19,7 @@ export interface AppOptions {
   turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
   stunUrls?: string[];
   push?: PushSender; // réveil des appareils dont l'appli est fermée (Firebase)
+  memberInvitesPerDay?: number; // invitations qu'un membre peut créer par jour (0 : réservé au propriétaire)
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -211,7 +212,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.get('/api/admin/invites', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    return db.prepare('SELECT code, username, note, created_at AS createdAt FROM invites WHERE used_by IS NULL ORDER BY created_at DESC').all();
+    return db.prepare('SELECT i.code, i.username, i.note, i.created_at AS createdAt, u.username AS createdBy FROM invites i LEFT JOIN users u ON u.id = i.created_by WHERE i.used_by IS NULL ORDER BY i.created_at DESC').all();
   });
 
   app.delete('/api/admin/invites/:code', async (req, reply) => {
@@ -249,8 +250,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!verifyEd25519(b.identityKey, Buffer.concat([Buffer.from(ENC_KEY_CONTEXT), encKey]), b.encSig)) fail(400, 'signature de la clé de chiffrement invalide');
 
     let code = String(b.invite ?? '').trim();
-    let invite = db.prepare('SELECT used_by, username FROM invites WHERE code = ?').get(code) as { used_by: string | null; username: string | null } | undefined;
-    if (!invite) { code = normalizeCode(code); invite = db.prepare('SELECT used_by, username FROM invites WHERE code = ?').get(code) as any; }
+    let invite = db.prepare('SELECT used_by, username, created_by FROM invites WHERE code = ?').get(code) as { used_by: string | null; username: string | null; created_by: string | null } | undefined;
+    if (!invite) { code = normalizeCode(code); invite = db.prepare('SELECT used_by, username, created_by FROM invites WHERE code = ?').get(code) as any; }
     if (!invite || invite.used_by) fail(403, 'code d’invitation invalide ou déjà utilisé');
     if (invite!.username && invite!.username.toLowerCase() !== b.username.toLowerCase()) fail(403, `cette invitation est réservée au nom « ${invite!.username} »`);
     if (q.userByName.get(b.username)) fail(409, 'nom d’utilisateur déjà pris');
@@ -264,6 +265,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       db.prepare('INSERT INTO users (id, username, identity_key, enc_key, enc_sig, created_at, phone_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, b.username, b.identityKey, b.encKey, b.encSig, now(), phoneHash);
       db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), code);
+      // Invité par un membre : la discussion avec lui est créée d'office.
+      const inviter = invite!.created_by ? q.userById.get(invite!.created_by) as UserRow | undefined : undefined;
+      if (inviter) {
+        const cid = randomUUID();
+        db.prepare('INSERT INTO conversations (id, type, direct_key, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(cid, 'direct', [id, inviter.id].sort().join(':'), id, now());
+        q.addMember.run(cid, id, 'member', now());
+        q.addMember.run(cid, inviter.id, 'member', now());
+        db.exec('COMMIT');
+        notifyConvChange(cid, [], 'created', id);
+        return { id, username: b.username };
+      }
       db.exec('COMMIT');
     } catch (e) { db.exec('ROLLBACK'); throw e; }
     return { id, username: b.username };
@@ -347,6 +359,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
 
     // ----- numéro de téléphone (empreinte seulement) et recherche de contacts -----
+    // Un membre invite un proche (ex. depuis son répertoire). Limité pour éviter les abus ;
+    // le propriétaire peut désactiver avec AXIS_MEMBER_INVITES=0.
+    api.post('/api/invites', async (req) => {
+      const perDay = opts.memberInvitesPerDay ?? 20;
+      if (perDay <= 0) fail(403, 'seul le propriétaire du serveur peut inviter de nouvelles personnes');
+      const n = (db.prepare('SELECT COUNT(*) AS n FROM invites WHERE created_by = ? AND created_at > ?').get(req.userId!, now() - 86_400_000) as any).n;
+      if (n >= perDay) fail(429, `limite atteinte : ${perDay} invitations par jour`);
+      const note = String((req.body as any)?.note ?? '').trim().slice(0, 80) || null;
+      const code = inviteCode();
+      db.prepare('INSERT INTO invites (code, created_at, note, created_by) VALUES (?, ?, ?, ?)').run(code, now(), note, req.userId!);
+      return { code };
+    });
+
     api.put('/api/me/phone', async (req) => {
       const h = (req.body as any)?.phoneHash ?? null;
       if (h !== null && !HASH_RE.test(String(h))) fail(400, 'numéro de téléphone invalide');

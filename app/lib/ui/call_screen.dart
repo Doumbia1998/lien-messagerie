@@ -86,14 +86,14 @@ class _CallScreenState extends State<_CallScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.calls;
-    final showRemoteVideo = c.video && c.hasRemoteVideo && c.phase == CallPhase.connected;
+    final showRemoteVideo = c.hasRemoteVideo && c.phase == CallPhase.connected;
     return Material(
       color: const Color(0xFF0B1C26),
       child: SafeArea(
         child: Stack(children: [
           if (showRemoteVideo)
             Positioned.fill(child: RTCVideoView(c.remoteRenderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
-          if (c.video && c.phase != CallPhase.incoming && c.cameraOn)
+          if (c.sendingVideo && c.phase != CallPhase.incoming && c.cameraOn)
             Positioned(
               top: 16,
               right: 16,
@@ -148,8 +148,9 @@ class _CallScreenState extends State<_CallScreen> {
         _RoundButton(icon: c.micOn ? Icons.mic : Icons.mic_off, label: c.micOn ? 'Micro' : 'Muet', onTap: c.toggleMic, active: !c.micOn),
         if (c.canToggleSpeaker)
           _RoundButton(icon: c.speakerOn ? Icons.volume_up : Icons.volume_down, label: 'Haut-parleur', onTap: c.toggleSpeaker, active: c.speakerOn),
-        if (c.video) _RoundButton(icon: c.cameraOn ? Icons.videocam : Icons.videocam_off, label: 'Caméra', onTap: c.toggleCamera, active: !c.cameraOn),
-        if (c.video) _RoundButton(icon: Icons.cameraswitch, label: 'Retourner', onTap: c.switchCamera),
+        if (c.sendingVideo) _RoundButton(icon: c.cameraOn ? Icons.videocam : Icons.videocam_off, label: 'Caméra', onTap: c.toggleCamera, active: !c.cameraOn),
+        if (c.sendingVideo) _RoundButton(icon: Icons.cameraswitch, label: 'Retourner', onTap: c.switchCamera),
+        if (!c.sendingVideo && c.phase == CallPhase.connected) _RoundButton(icon: Icons.videocam_outlined, label: 'Vidéo', onTap: c.enableVideo),
         _RoundButton(icon: Icons.call_end, color: Colors.red, label: 'Raccrocher', onTap: () => c.hangup()),
       ]);
 }
