@@ -6,6 +6,7 @@ import { createHash, createHmac, createPublicKey, randomBytes, randomUUID, timin
 import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync, rmSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
+import type { PushSender } from './push.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -17,6 +18,7 @@ export interface AppOptions {
   turnSecret?: string; // secret partagé avec coturn (static-auth-secret)
   turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
   stunUrls?: string[];
+  push?: PushSender; // réveil des appareils dont l'appli est fermée (Firebase)
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -131,11 +133,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // ---------- temps réel ----------
   const sockets = new Map<string, Set<WebSocket>>();
 
+  // ---------- réveil des appareils hors ligne (aucun contenu n'est transmis à Google) ----------
+  const lastWake = new Map<string, number>();
+  async function wake(userId: string, type: 'message' | 'call', ttlSeconds = 3600) {
+    if (!opts.push) return false;
+    if (type === 'message') {
+      if ((lastWake.get(userId) ?? 0) > now() - 5000) return true; // un réveil suffit pour une rafale
+      lastWake.set(userId, now());
+    }
+    const tokens = db.prepare('SELECT token FROM push_tokens WHERE user_id = ?').all(userId) as { token: string }[];
+    let sent = false;
+    for (const { token: t } of tokens) {
+      const r = await opts.push.send(t, { type }, { ttlSeconds });
+      if (r === 'invalid') db.prepare('DELETE FROM push_tokens WHERE token = ?').run(t);
+      if (r === 'ok') sent = true;
+    }
+    return sent;
+  }
+
   function deliver(recipientId: string, payload: object) {
     const info = q.enqueue.run(recipientId, JSON.stringify(payload), now());
     const frame = JSON.stringify({ type: 'event', qid: Number(info.lastInsertRowid), payload });
-    for (const ws of sockets.get(recipientId) ?? []) ws.send(frame);
+    const live = sockets.get(recipientId);
+    for (const ws of live ?? []) ws.send(frame);
+    if (!live?.size && (payload as any).kind === 'message') void wake(recipientId, 'message');
   }
+
+  // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés 45 s, le temps qu'elle se réveille.
+  const heldSignals = new Map<string, { frames: string[]; expires: number }>();
 
   function notifyConvChange(convId: string, extraRecipients: string[] = [], action = 'updated', actor?: string) {
     const ids = new Set<string>([...(q.members.all(convId) as any[]).map((m) => m.id), ...extraRecipients]);
@@ -359,8 +384,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return { iceServers };
     });
 
+    api.put('/api/me/push', async (req) => {
+      const b = (req.body ?? {}) as { token?: string; platform?: string };
+      const t = String(b.token ?? '');
+      if (t.length < 20 || t.length > 4096) fail(400, 'jeton de notification invalide');
+      const session = sha256(req.headers.authorization!.slice(7));
+      db.prepare('INSERT INTO push_tokens (token, user_id, session_hash, platform, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, session_hash = excluded.session_hash, platform = excluded.platform, updated_at = excluded.updated_at')
+        .run(t, req.userId!, session, String(b.platform ?? '').slice(0, 16), now());
+      return { ok: true, enabled: !!opts.push };
+    });
+
     api.post('/api/auth/logout', async (req) => {
       const t = req.headers.authorization!.slice(7);
+      db.prepare('DELETE FROM push_tokens WHERE session_hash = ?').run(sha256(t));
       db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha256(t));
       return { ok: true };
     });
@@ -574,6 +610,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
       const pending = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id').all(uid) as any[];
       for (const r of pending) socket.send(JSON.stringify({ type: 'event', qid: r.id, payload: JSON.parse(r.payload) }));
+      const held = heldSignals.get(uid);
+      if (held) {
+        heldSignals.delete(uid);
+        if (held.expires > now()) for (const f of held.frames) socket.send(f);
+      }
 
       socket.on('message', (raw) => {
         let msg: any;
@@ -588,7 +629,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           const targets = sockets.get(msg.to) ?? new Set();
           const frame = JSON.stringify({ type: 'signal', from: uid, data: msg.data });
           for (const ws of targets) ws.send(frame);
-          if (targets.size === 0) socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to }));
+          if (targets.size > 0) return;
+          // Destinataire hors ligne : on garde les signaux de l'appel et on réveille son téléphone.
+          const held = heldSignals.get(msg.to);
+          if (held && held.expires > now() && held.frames.length < 200) { held.frames.push(frame); return; }
+          if (msg.ring !== true) { socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to })); return; }
+          heldSignals.set(msg.to, { frames: [frame], expires: now() + 45_000 });
+          void wake(msg.to, 'call', 45).then((sent) => {
+            if (sent) { socket.send(JSON.stringify({ type: 'signal-pushed', to: msg.to })); return; }
+            heldSignals.delete(msg.to);
+            socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to }));
+          });
         } else if (msg.type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }));
         }

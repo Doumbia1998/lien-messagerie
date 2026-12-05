@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildApp } from './app.ts';
+import { FcmSender } from './push.ts';
 
 const dataDir = process.env.AXIS_DATA_DIR ?? './data';
 const adminToken = process.env.AXIS_ADMIN_TOKEN ?? '';
@@ -10,7 +11,19 @@ if (adminToken.length < 16) {
 }
 mkdirSync(dataDir, { recursive: true });
 
+// Firebase (facultatif) : contenu du fichier JSON du compte de service, brut ou en base64.
+let push: FcmSender | undefined;
+if (process.env.AXIS_FCM_SERVICE_ACCOUNT) {
+  try {
+    push = new FcmSender(process.env.AXIS_FCM_SERVICE_ACCOUNT);
+    console.log(`Notifications Firebase activées (projet ${push.projectId}).`);
+  } catch (e) {
+    console.error(`AXIS_FCM_SERVICE_ACCOUNT ignoré : ${(e as Error).message}`);
+  }
+}
+
 const app = await buildApp({
+  push,
   dbPath: join(dataDir, 'axis.db'),
   dataDir,
   adminToken,

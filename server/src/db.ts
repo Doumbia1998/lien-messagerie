@@ -83,6 +83,13 @@ export function openDb(path: string): Db {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone_hash) WHERE phone_hash IS NOT NULL');
   // Sauvegarde des clés chiffrée par mot de passe sur l'appareil (le serveur ne peut pas la lire).
   if (!cols.includes('backup')) db.exec('ALTER TABLE users ADD COLUMN backup TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS push_tokens (
+    token        TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    session_hash TEXT,
+    platform     TEXT,
+    updated_at   INTEGER NOT NULL
+  )`);
   const icols = (db.prepare('PRAGMA table_info(invites)').all() as { name: string }[]).map((c) => c.name);
   if (!icols.includes('username')) db.exec('ALTER TABLE invites ADD COLUMN username TEXT');
   if (!icols.includes('note')) db.exec('ALTER TABLE invites ADD COLUMN note TEXT');

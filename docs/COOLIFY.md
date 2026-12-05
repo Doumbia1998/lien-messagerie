@@ -30,3 +30,11 @@ curl -X POST -H "Authorization: Bearer TON_AXIS_ADMIN_TOKEN" https://chat.axis-m
 ```
 
 Mises à jour : bouton *Redeploy* dans Coolify (ou active *Auto Deploy* avec un webhook GitHub).
+
+## Notifications quand l'appli est fermée (Firebase, facultatif)
+
+1. Console Firebase → ⚙️ Paramètres du projet → **Comptes de service** → **Générer une nouvelle clé privée** (fichier JSON, secret).
+2. Coolify → Axis Free → **Environment Variables** → ajoute `AXIS_FCM_SERVICE_ACCOUNT` et colle **tout le contenu** du fichier JSON (ou sa version base64). Coche « Is Literal » si Coolify le propose.
+3. **Redeploy**. Le journal doit afficher « Notifications Firebase activées ».
+
+Google ne reçoit qu'un signal « réveille-toi » (type message ou appel), jamais le contenu, l'expéditeur ni le nom.
