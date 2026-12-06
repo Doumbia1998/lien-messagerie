@@ -6,6 +6,7 @@ import '../config.dart';
 import '../services/image_utils.dart';
 import '../services/updater.dart';
 import 'business_screens.dart';
+import 'home_screen.dart' show formatTime;
 import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'scope.dart';
@@ -20,6 +21,24 @@ class ToolsTab extends StatefulWidget {
 
 class _ToolsTabState extends State<ToolsTab> {
   bool _busy = false;
+  ValueNotifier<int>? _tab;
+
+  // Infos de sauvegarde rechargées à chaque ouverture de l'onglet Outils.
+  void _onTab() {
+    if (_tab?.value == 2 && mounted) setState(() => _backupInfo = null);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = AppScope.read(context).tab..addListener(_onTab);
+  }
+
+  @override
+  void dispose() {
+    _tab?.removeListener(_onTab);
+    super.dispose();
+  }
 
   Future<void> _pickPhoto() async {
     final state = AppScope.read(context);
@@ -33,6 +52,28 @@ class _ToolsTabState extends State<ToolsTab> {
       if (mounted) showError(context, 'Photo non enregistrée : $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<Map<String, dynamic>>? _backupInfo;
+
+  Future<void> _backup() async {
+    try {
+      final n = await AppScope.read(context).backupHistory();
+      if (mounted) showError(context, 'Sauvegarde terminée : $n messages.');
+    } catch (e) {
+      if (mounted) showError(context, 'Sauvegarde impossible : $e');
+    } finally {
+      if (mounted) setState(() => _backupInfo = null);
+    }
+  }
+
+  Future<void> _restore() async {
+    try {
+      final n = await AppScope.read(context).restoreHistory();
+      if (mounted) showError(context, n == 0 ? 'Rien de nouveau à restaurer.' : '$n messages restaurés.');
+    } catch (e) {
+      if (mounted) showError(context, 'Restauration impossible : $e');
     }
   }
 
@@ -261,6 +302,47 @@ class _ToolsTabState extends State<ToolsTab> {
             value: state.backgroundService,
             onChanged: state.setBackgroundService,
           ),
+        const Divider(),
+        _Section('Sauvegarde des discussions'),
+        FutureBuilder<Map<String, dynamic>>(
+          future: _backupInfo ??= state.historyBackupInfo(),
+          builder: (_, snap) {
+            final info = snap.data;
+            final exists = info?['exists'] == true;
+            String size(int b) => b > 1024 * 1024 ? '${(b / 1024 / 1024).toStringAsFixed(1)} Mo' : '${(b / 1024).ceil()} Ko';
+            return ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: const Text('Sauvegarder maintenant'),
+              subtitle: Text(info == null
+                  ? 'Messages, vocaux, photos et vidéos, chiffrés sur ton appareil'
+                  : exists
+                      ? 'Dernière sauvegarde : ${formatTime(info['updatedAt'] as int)} · ${size(info['size'] as int)}'
+                      : 'Aucune sauvegarde pour l’instant'),
+              trailing: state.backingUp ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+              onTap: state.backingUp ? null : _backup,
+            );
+          },
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.schedule),
+          title: const Text('Sauvegarde automatique chaque jour'),
+          subtitle: const Text('Quand l’appli est ouverte, au plus une fois par jour'),
+          value: state.autoBackup,
+          onChanged: state.setAutoBackup,
+        ),
+        ListTile(
+          leading: const Icon(Icons.settings_backup_restore),
+          title: const Text('Restaurer depuis la sauvegarde'),
+          subtitle: const Text('Ajoute les messages sauvegardés à ceux de cet appareil'),
+          onTap: _restore,
+        ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+              'La sauvegarde est chiffrée avec les clés de ton compte : ni le serveur ni personne d’autre ne peut la lire. '
+              'Sur un nouveau téléphone, reconnecte-toi avec ton mot de passe : tes discussions reviennent toutes seules.',
+              style: TextStyle(fontSize: 12)),
+        ),
         const Divider(),
         _Section('Sécurité'),
         ListTile(

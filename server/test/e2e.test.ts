@@ -340,3 +340,17 @@ test('nom affiché : modifié par l’utilisateur ou le propriétaire, visible p
   assert.ok(ev.length >= 2);
   await t.login(); // toujours possible avec le nom d'utilisateur
 });
+
+test('sauvegarde des discussions : stockée chiffrée, réservée à son propriétaire', async () => {
+  const a = await user('sauve1');
+  const b = await user('sauve2');
+  assert.equal((await a.call('GET', '/api/me/history/info')).exists, false);
+  await assert.rejects(a.call('PUT', '/api/me/history', undefined, Buffer.from('texte en clair')), /chiffrée/);
+  const blob = Buffer.concat([Buffer.from('AXH1'), Buffer.alloc(60, 7)]);
+  await a.call('PUT', '/api/me/history', undefined, blob);
+  const info = await a.call('GET', '/api/me/history/info');
+  assert.equal(info.size, 64);
+  const r = await fetch(base + '/api/me/history', { headers: { authorization: `Bearer ${a.token}` } });
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), blob);
+  assert.equal((await b.call('GET', '/api/me/history/info')).exists, false);
+});

@@ -212,7 +212,7 @@ class _SetupScreenState extends State<SetupScreen> {
                   Text(
                       _login
                           ? 'Tes clés sont récupérées chiffrées puis déchiffrées sur cet appareil avec ton mot de passe. '
-                              'Les anciens messages restent sur l’appareil d’origine.'
+                              'Tes discussions sauvegardées reviennent automatiquement.'
                           : 'Tes clés de chiffrement sont créées sur cet appareil. Le serveur n’en garde qu’une copie chiffrée par ton mot de passe, qu’il ne peut pas lire.',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
+import 'package:archive/archive.dart' show GZipEncoder, GZipDecoder;
+import 'package:cryptography/cryptography.dart' show Sha256;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crypto/e2ee.dart';
@@ -15,6 +17,7 @@ import '../services/ringer.dart';
 import '../services/storage.dart';
 import 'call_controller.dart';
 import '../services/voice.dart';
+import '../services/whatsapp_import.dart';
 
 class Member {
   final String id;
@@ -232,6 +235,157 @@ class AppState extends ChangeNotifier {
     await _connect();
     unawaited(_afterLogin());
     notifyListeners();
+    // Nouvel appareil : on récupère aussitôt la sauvegarde des discussions, s'il y en a une.
+    unawaited(restoreHistory().then((n) => restoredOnLogin = n).catchError((e) {
+      debugPrint('Restauration des discussions : $e');
+      return 0;
+    }));
+  }
+
+  // ---------- sauvegarde chiffrée des discussions (sur le serveur) ----------
+  int? restoredOnLogin; // messages récupérés automatiquement à la reconnexion
+  bool backingUp = false;
+
+  Future<Map<String, dynamic>> historyBackupInfo() async => Map<String, dynamic>.from(await api!.get('/api/me/history/info'));
+
+  /// Sauvegarde toutes les discussions de cet appareil (messages et références des fichiers, déjà chiffrés sur le serveur).
+  Future<int> backupHistory() async {
+    if (backingUp) return 0;
+    backingUp = true;
+    notifyListeners();
+    try {
+      final convs = <String, dynamic>{};
+      var count = 0;
+      for (final id in await store.historyIds()) {
+        final list = messages[id]?.map((m) => m.toJson()).toList() ?? await store.loadHistory(id);
+        if (list.isEmpty) continue;
+        convs[id] = list;
+        count += list.length;
+      }
+      final data = utf8.encode(jsonEncode({
+        'v': 1,
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'convs': convs,
+        'calls': [for (final c in callLog) c.toJson()],
+      }));
+      final sealed = await sealHistory(identity!, myId!, GZipEncoder().encode(data));
+      await api!.putBytes('/api/me/history', sealed, 'application/octet-stream');
+      (await SharedPreferences.getInstance()).setInt('axis_last_backup', DateTime.now().millisecondsSinceEpoch);
+      return count;
+    } finally {
+      backingUp = false;
+      notifyListeners();
+    }
+  }
+
+  /// Récupère la sauvegarde et la fusionne avec les discussions présentes. Renvoie le nombre de messages ajoutés.
+  Future<int> restoreHistory() async {
+    final info = await historyBackupInfo();
+    if (info['exists'] != true) return 0;
+    final blob = await api!.getBytes('/api/me/history');
+    final j = jsonDecode(utf8.decode(GZipDecoder().decodeBytes(await openHistory(identity!, myId!, blob)))) as Map<String, dynamic>;
+    var added = 0;
+    for (final e in (j['convs'] as Map<String, dynamic>).entries) {
+      await _loadHistory(e.key);
+      final list = messages[e.key]!;
+      final known = list.map((m) => m.id).toSet();
+      for (final raw in e.value as List) {
+        final m = ChatMessage.fromJson(Map<String, dynamic>.from(raw));
+        if (known.add(m.id)) {
+          list.add(m);
+          added++;
+        }
+      }
+      list.sort((a, b) => a.ts.compareTo(b.ts));
+      await store.saveHistory(e.key, list.map((x) => x.toJson()).toList());
+    }
+    if (callLog.isEmpty && j['calls'] is List) {
+      callLog = [for (final c in j['calls'] as List) CallLogEntry.fromJson(Map<String, dynamic>.from(c))];
+      (await SharedPreferences.getInstance()).setString('axis_calls', jsonEncode([for (final c in callLog) c.toJson()]));
+    }
+    await refreshConversations();
+    return added;
+  }
+
+  bool autoBackup = true;
+
+  /// Sauvegarde automatique : au plus une fois par jour, quand l'appli est ouverte.
+  Future<void> _maybeAutoBackup() async {
+    final prefs = await SharedPreferences.getInstance();
+    autoBackup = prefs.getBool('axis_auto_backup') ?? true;
+    if (!autoBackup || identity == null || api == null) return;
+    final last = prefs.getInt('axis_last_backup') ?? 0;
+    if (DateTime.now().millisecondsSinceEpoch - last < 24 * 3600 * 1000) return;
+    try {
+      await backupHistory();
+    } catch (e) {
+      debugPrint('Sauvegarde automatique : $e');
+    }
+  }
+
+  Future<void> setAutoBackup(bool v) async {
+    autoBackup = v;
+    (await SharedPreferences.getInstance()).setBool('axis_auto_backup', v);
+    notifyListeners();
+  }
+
+  // ---------- import d'une discussion WhatsApp exportée ----------
+  /// Ajoute les messages d'un export WhatsApp à une discussion, sur cet appareil (rien n'est envoyé aux autres).
+  /// Les photos, vocaux et vidéos sont chiffrés puis déposés sur le serveur, comme des pièces jointes.
+  Future<int> importWhatsApp(String convId, WaExport ex, String meName, {void Function(int done, int total)? progress}) async {
+    final c = conv(convId)!;
+    final other = c.other(myId!);
+    await _loadHistory(convId);
+    final list = messages[convId]!;
+    final known = list.map((m) => m.id).toSet();
+    var added = 0, done = 0;
+    for (final w in ex.messages) {
+      progress?.call(done++, ex.messages.length);
+      final mine = w.sender == meName;
+      final senderId = mine ? myId! : (other?.id ?? 'wa:${w.sender}');
+      final senderName = mine ? myName : (other != null ? other.name : w.sender);
+      final digest = await Sha256().hash(utf8.encode('$convId|${w.time.millisecondsSinceEpoch}|${w.sender}|${w.text}|${w.attachment}'));
+      final id = 'wa-${digest.bytes.take(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
+      if (known.contains(id)) continue;
+      Map<String, dynamic> content;
+      final file = w.attachment == null ? null : ex.files[w.attachment];
+      if (file != null) {
+        final enc = await encryptFile(file);
+        final blobId = await api!.uploadBlob(enc.blob);
+        final ext = w.attachment!.split('.').last.toLowerCase();
+        final type = const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
+            ? 'image'
+            : const {'mp4', 'mov', '3gp', 'webm', 'mkv'}.contains(ext)
+                ? 'video'
+                : const {'opus', 'ogg', 'm4a', 'aac', 'mp3', 'amr', 'wav'}.contains(ext)
+                    ? 'audio'
+                    : 'file';
+        _fileCache[blobId] = file;
+        content = {
+          'type': type,
+          'name': w.attachment,
+          'size': file.length,
+          'blob': blobId,
+          'key': enc.key,
+          'nonce': enc.nonce,
+          if (type == 'audio' && (ext == 'opus' || w.attachment!.startsWith('PTT') || w.attachment!.contains('AUDIO'))) 'voice': true,
+          if (ext == 'opus') 'mime': 'audio/ogg',
+          if (w.text.isNotEmpty) 'caption': w.text,
+        };
+      } else if (w.attachment != null || w.mediaOmitted) {
+        content = {'type': 'text', 'text': '📎 ${w.attachment ?? 'Média'} (non inclus dans l’export)${w.text.isNotEmpty ? '\n${w.text}' : ''}'};
+      } else {
+        content = {'type': 'text', 'text': w.text};
+      }
+      content['imported'] = 'whatsapp';
+      list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: content));
+      known.add(id);
+      added++;
+    }
+    list.sort((a, b) => a.ts.compareTo(b.ts));
+    await store.saveHistory(convId, list.map((x) => x.toJson()).toList());
+    await refreshConversations();
+    return added;
   }
 
   Future<void> setBackupPassword(String password) async {
@@ -702,6 +856,7 @@ class AppState extends ChangeNotifier {
   // ---------- cycle de vie et notifications ----------
   void _onLifecycle(AppLifecycleState st) {
     inForeground = st == AppLifecycleState.resumed;
+    if (inForeground) unawaited(_maybeAutoBackup());
     if (inForeground && openConversation != null) {
       unread.remove(openConversation);
       notifier.clearConversation(openConversation!);
@@ -720,6 +875,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _afterLogin() async {
+    unawaited(Future.delayed(const Duration(seconds: 20), _maybeAutoBackup));
     // Mobile : on demande l'autorisation au démarrage. Web : il faut un bouton (onglet Outils).
     if (!kIsWeb) await notifier.requestPermission();
     if (backgroundService) await notifier.setBackgroundService(true);

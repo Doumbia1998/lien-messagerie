@@ -691,7 +691,12 @@ class _Bubble extends StatelessWidget {
                         Text('Transféré', style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.7))),
                       ]),
                     ),
-                  if (reply != null && !message.isDeleted) _Quote(reply: reply, fg: fg, accent: mine ? cs.onPrimary : cs.primary),
+                  if (c['imported'] == 'whatsapp')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text('Importé de WhatsApp', style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.65))),
+                  ),
+                if (reply != null && !message.isDeleted) _Quote(reply: reply, fg: fg, accent: mine ? cs.onPrimary : cs.primary),
                   if (message.isDeleted)
                     Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(Icons.block, size: 16, color: fg.withValues(alpha: 0.7)),

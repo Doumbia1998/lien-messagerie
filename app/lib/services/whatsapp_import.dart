@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+
+/// Un message lu dans un export WhatsApp (« Exporter la discussion »).
+class WaMessage {
+  final DateTime time;
+  final String sender;
+  String text;
+  final String? attachment; // nom du fichier joint (dans le .zip)
+  final bool mediaOmitted; // export « sans médias »
+  WaMessage(this.time, this.sender, this.text, {this.attachment, this.mediaOmitted = false});
+}
+
+class WaExport {
+  final List<WaMessage> messages;
+  final Map<String, Uint8List> files; // fichiers joints du .zip, par nom
+  WaExport(this.messages, this.files);
+
+  /// Participants, du plus bavard au moins bavard.
+  List<String> get senders {
+    final count = <String, int>{};
+    for (final m in messages) {
+      count[m.sender] = (count[m.sender] ?? 0) + 1;
+    }
+    return count.keys.toList()..sort((a, b) => count[b]!.compareTo(count[a]!));
+  }
+}
+
+/// Lit un export WhatsApp : fichier .zip (avec ou sans médias) ou .txt.
+WaExport parseWhatsAppExport(String fileName, Uint8List bytes) {
+  final files = <String, Uint8List>{};
+  String? text;
+  if (fileName.toLowerCase().endsWith('.zip') || (bytes.length > 4 && bytes[0] == 0x50 && bytes[1] == 0x4b)) {
+    final zip = ZipDecoder().decodeBytes(bytes);
+    ArchiveFile? chat;
+    for (final f in zip.files) {
+      if (!f.isFile) continue;
+      final name = f.name.split('/').last;
+      if (name.toLowerCase().endsWith('.txt') && (chat == null || name == '_chat.txt')) {
+        chat = f;
+      } else {
+        files[name] = f.content;
+      }
+    }
+    if (chat == null) throw const FormatException('Aucun fichier de discussion (.txt) dans cette archive');
+    text = utf8.decode(chat.content, allowMalformed: true);
+  } else {
+    text = utf8.decode(bytes, allowMalformed: true);
+  }
+  final messages = parseWhatsAppText(text);
+  if (messages.isEmpty) throw const FormatException('Ce fichier ne ressemble pas à un export de discussion WhatsApp');
+  return WaExport(messages, files);
+}
+
+// [06/12/2026 14:30:15] Nom: texte   (iPhone)
+// 06/12/2026 14:30 - Nom: texte      (Android, français)
+// 12/6/26, 2:30 PM - Nom: texte      (Android, anglais)
+final _header = RegExp(
+  r'^[‎‏﻿]*\[?(\d{1,2})[./-](\d{1,2})[./-](\d{2,4}),?\s+(\d{1,2})[:.h](\d{2})(?:[:.](\d{2}))?\s*([AaPp]\.?\s?[Mm]\.?)?\]?\s*(?:[-–]\s*)?(.*)$',
+);
+final _attachAndroid = RegExp(r'^[‎]*(.+?\.\w{2,5}) \((?:fichier joint|file attached|archivo adjunto|arquivo anexado)\)', caseSensitive: false);
+final _attachIos = RegExp(r'<(?:pièce jointe|attached|adjunto|anexo)\s*:\s*([^>]+)>', caseSensitive: false);
+final _omitted = RegExp(r'^[‎]*<?(?:Médias? omis|Media omitted|image absente|vidéo absente|audio omis|<Media omitted>|Multimedia omitido)>?', caseSensitive: false);
+
+List<WaMessage> parseWhatsAppText(String text) {
+  final lines = const LineSplitter().convert(text);
+  // Ordre jour/mois : si un premier nombre dépasse 12, c'est le jour ; si le second dépasse 12, c'est le mois en premier.
+  var dayFirst = true;
+  for (final l in lines) {
+    final m = _header.firstMatch(l);
+    if (m == null) continue;
+    final a = int.parse(m[1]!), b = int.parse(m[2]!);
+    if (a > 12) {
+      dayFirst = true;
+      break;
+    }
+    if (b > 12) {
+      dayFirst = false;
+      break;
+    }
+  }
+  final out = <WaMessage>[];
+  for (final l in lines) {
+    final m = _header.firstMatch(l);
+    if (m == null) {
+      if (out.isNotEmpty && l.trim().isNotEmpty) out.last.text = '${out.last.text}\n$l'; // suite d'un message sur plusieurs lignes
+      continue;
+    }
+    final a = int.parse(m[1]!), b = int.parse(m[2]!);
+    var year = int.parse(m[3]!);
+    if (year < 100) year += 2000;
+    var hour = int.parse(m[4]!);
+    final ampm = m[7]?.toLowerCase().replaceAll(RegExp(r'[^ap]'), '');
+    if (ampm == 'p' && hour < 12) hour += 12;
+    if (ampm == 'a' && hour == 12) hour = 0;
+    final time = DateTime(year, dayFirst ? b : a, dayFirst ? a : b, hour, int.parse(m[5]!), int.tryParse(m[6] ?? '') ?? 0);
+    final rest = m[8]!;
+    final sep = rest.indexOf(': ');
+    if (sep <= 0) continue; // message système (chiffrement, création du groupe…)
+    final sender = rest.substring(0, sep).replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim();
+    var body = rest.substring(sep + 2);
+    String? attachment;
+    final ai = _attachIos.firstMatch(body);
+    final aa = _attachAndroid.firstMatch(body);
+    if (ai != null) {
+      attachment = ai[1]!.trim();
+      body = body.replaceFirst(ai[0]!, '').trim();
+    } else if (aa != null) {
+      attachment = aa[1]!.trim();
+      body = body.substring(aa.end).trim();
+    }
+    final omitted = attachment == null && _omitted.hasMatch(body);
+    out.add(WaMessage(time, sender, omitted ? '' : body.replaceAll('‎', ''), attachment: attachment, mediaOmitted: omitted));
+  }
+  return out;
+}

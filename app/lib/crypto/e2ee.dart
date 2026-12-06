@@ -214,3 +214,26 @@ Future<Identity> openKeyBackup(Uint8List key, Map<String, dynamic> backup) async
   final plain = await _open(key, unb64(backup['nonce']), unb64(backup['ct']), _utf8('axis-backup-v1|${backup['userId']}'));
   return Identity.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
 }
+
+// ---------- sauvegarde des discussions ----------
+// Clé tirée des clés secrètes du compte (elles-mêmes protégées par le mot de passe de reconnexion) :
+// seul le titulaire du compte peut relire sa sauvegarde, le serveur ne voit que des octets chiffrés.
+Future<List<int>> _historyKey(Identity me, String userId) async {
+  final k = await _hkdf.deriveKey(
+    secretKey: SecretKey([...me.signingSeed, ...me.encryptionSeed]),
+    nonce: _utf8('axis-history-salt-v1'),
+    info: _utf8('axis-history-v1|$userId'),
+  );
+  return k.extractBytes();
+}
+
+/// Format : « AXH1 » + nonce (12 octets) + données chiffrées (ChaCha20-Poly1305).
+Future<Uint8List> sealHistory(Identity me, String userId, List<int> data) async {
+  final (nonce, ct) = await _seal(await _historyKey(me, userId), data, _utf8('axis-history-v1|$userId'));
+  return Uint8List.fromList([..._utf8('AXH1'), ...nonce, ...ct]);
+}
+
+Future<Uint8List> openHistory(Identity me, String userId, List<int> blob) async {
+  if (blob.length < 32 || utf8.decode(blob.sublist(0, 4), allowMalformed: true) != 'AXH1') throw CryptoException('sauvegarde illisible');
+  return _open(await _historyKey(me, userId), blob.sublist(4, 16), blob.sublist(16), _utf8('axis-history-v1|$userId'));
+}

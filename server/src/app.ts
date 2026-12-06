@@ -666,6 +666,32 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return reply.send(readFileSync(path));
     });
 
+    // ----- sauvegarde des discussions, chiffrée sur l'appareil (le serveur ne peut pas la lire) -----
+    const historyDir = join(opts.dataDir, 'history');
+    mkdirSync(historyDir, { recursive: true });
+    api.put('/api/me/history', async (req) => {
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || body.length < 32 || body.subarray(0, 4).toString('latin1') !== 'AXH1') fail(400, 'sauvegarde chiffrée attendue');
+      writeFileSync(join(historyDir, req.userId!), body);
+      return { size: body.length, updatedAt: now() };
+    });
+    api.get('/api/me/history/info', async (req) => {
+      const path = join(historyDir, req.userId!);
+      if (!existsSync(path)) return { exists: false };
+      const st = statSync(path);
+      return { exists: true, size: st.size, updatedAt: Math.round(st.mtimeMs) };
+    });
+    api.get('/api/me/history', async (req, reply: FastifyReply) => {
+      const path = join(historyDir, req.userId!);
+      if (!existsSync(path)) fail(404, 'aucune sauvegarde');
+      reply.header('content-type', 'application/octet-stream');
+      return reply.send(readFileSync(path));
+    });
+    api.delete('/api/me/history', async (req) => {
+      rmSync(join(historyDir, req.userId!), { force: true });
+      return { ok: true };
+    });
+
     // ----- pièces jointes chiffrées (photos, vidéos, documents, vocaux) -----
     api.post('/api/blobs', async (req) => {
       const body = req.body as Buffer;

@@ -53,6 +53,12 @@ class LocalStore {
     return (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
   }
 
+  /// Identifiants des discussions dont l'historique est enregistré sur cet appareil.
+  Future<List<String>> historyIds() async {
+    final prefs = await SharedPreferences.getInstance();
+    return [for (final k in prefs.getKeys()) if (k.startsWith('axis_hist_')) k.substring('axis_hist_'.length)];
+  }
+
   Future<void> saveHistory(String convId, List<Map<String, dynamic>> messages) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('axis_hist_$convId', jsonEncode(messages));

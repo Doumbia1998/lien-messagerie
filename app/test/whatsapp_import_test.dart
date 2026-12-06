@@ -1,0 +1,53 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:axis/services/whatsapp_import.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('export Android en français, messages sur plusieurs lignes et pièces jointes', () {
+    const txt = '06/12/2026 14:28 - Les messages et les appels sont chiffrés de bout en bout.\n'
+        '06/12/2026 14:30 - Mld: Bonjour\n'
+        'ça va ?\n'
+        '06/12/2026 14:31 - Sira: IMG-20261206-WA0001.jpg (fichier joint)\n'
+        '06/12/2026 14:32 - Sira: PTT-20261206-WA0002.opus (fichier joint)\n'
+        '13/12/2026 09:05 - Mld: <Médias omis>\n';
+    final m = parseWhatsAppText(txt);
+    expect(m.length, 4);
+    expect(m[0].sender, 'Mld');
+    expect(m[0].text, 'Bonjour\nça va ?');
+    expect(m[0].time, DateTime(2026, 12, 6, 14, 30));
+    expect(m[1].attachment, 'IMG-20261206-WA0001.jpg');
+    expect(m[2].attachment, 'PTT-20261206-WA0002.opus');
+    expect(m[3].mediaOmitted, true);
+    expect(m[3].time, DateTime(2026, 12, 13, 9, 5));
+  });
+
+  test('export iPhone avec secondes et pièce jointe', () {
+    const txt = '‎[06/12/2026 14:30:15] Mld: Salut\n'
+        '[06/12/2026 14:31:02] Sira: ‎<pièce jointe : 00000012-PHOTO-2026-12-06-14-31-02.jpg>\n';
+    final m = parseWhatsAppText(txt);
+    expect(m.length, 2);
+    expect(m[0].time, DateTime(2026, 12, 6, 14, 30, 15));
+    expect(m[1].attachment, '00000012-PHOTO-2026-12-06-14-31-02.jpg');
+  });
+
+  test('export anglais (mois en premier, AM/PM)', () {
+    const txt = '12/26/26, 2:30 PM - Awa: Hello\n12/26/26, 12:05 AM - Awa: Late';
+    final m = parseWhatsAppText(txt);
+    expect(m[0].time, DateTime(2026, 12, 26, 14, 30));
+    expect(m[1].time, DateTime(2026, 12, 26, 0, 5));
+  });
+
+  test('archive .zip avec médias', () {
+    final a = Archive()
+      ..addFile(ArchiveFile.bytes('WhatsApp Chat with Sira.txt', utf8.encode('06/12/2026 14:31 - Sira: IMG-1.jpg (fichier joint)\n')))
+      ..addFile(ArchiveFile.bytes('IMG-1.jpg', [1, 2, 3]));
+    final zip = Uint8List.fromList(ZipEncoder().encode(a));
+    final e = parseWhatsAppExport('export.zip', zip);
+    expect(e.messages.single.attachment, 'IMG-1.jpg');
+    expect(e.files['IMG-1.jpg'], [1, 2, 3]);
+    expect(e.senders, ['Sira']);
+  });
+}

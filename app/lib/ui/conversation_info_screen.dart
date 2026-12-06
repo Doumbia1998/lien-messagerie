@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'package:file_picker/file_picker.dart';
+
+import '../services/whatsapp_import.dart';
 import 'business_screens.dart';
 import 'scope.dart';
 
@@ -50,6 +53,12 @@ class ConversationInfoScreen extends StatelessWidget {
             child: NameWithBadge(c.title(state.myId!),
                 verified: c.other(state.myId!)?.verified == true, style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 16),
+        ListTile(
+          leading: const Icon(Icons.download_outlined),
+          title: const Text('Importer une discussion WhatsApp'),
+          subtitle: const Text('Fichier « Exporter la discussion » (.zip ou .txt)'),
+          onTap: () => importWhatsAppFlow(context, c.id),
+        ),
         if (c.other(state.myId!)?.verified == true)
           ListTile(
             leading: const Icon(Icons.storefront_outlined),
@@ -127,5 +136,75 @@ class ConversationInfoScreen extends StatelessWidget {
         ],
       ]),
     );
+  }
+}
+
+/// Import d'un export WhatsApp dans une discussion : choix du fichier, de « qui est moi », puis import.
+Future<void> importWhatsAppFlow(BuildContext context, String convId) async {
+  final state = AppScope.read(context);
+  final help = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Importer depuis WhatsApp'),
+      content: const Text('1. Dans WhatsApp, ouvre la discussion > ⋮ > Plus > Exporter la discussion > « Inclure les médias ».\n'
+          '2. Enregistre le fichier (.zip) dans ton téléphone (Fichiers ou Téléchargements).\n'
+          '3. Touche « Choisir le fichier » et sélectionne-le.\n\n'
+          'Les messages sont ajoutés seulement sur ton appareil (et dans ta sauvegarde) : rien n’est envoyé à l’autre personne.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Choisir le fichier')),
+      ],
+    ),
+  );
+  if (help != true) return;
+  final picked = await FilePicker.pickFiles();
+  if (picked.isEmpty || !context.mounted) return;
+  final WaExport ex;
+  try {
+    ex = parseWhatsAppExport(picked.first.name, await picked.first.readAsBytes());
+  } catch (e) {
+    if (context.mounted) showError(context, 'Fichier non reconnu : ${e is FormatException ? e.message : e}');
+    return;
+  }
+  if (!context.mounted) return;
+  final senders = ex.senders;
+  final me = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: Text('${ex.messages.length} messages trouvés. Lequel de ces noms, c’est toi ?'),
+      children: [
+        for (final n in senders) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, n), child: Text(n)),
+        SimpleDialogOption(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Aucun (je ne suis pas dans cette discussion)')),
+      ],
+    ),
+  );
+  if (me == null || !context.mounted) return;
+  final progress = ValueNotifier<(int, int)>((0, ex.messages.length));
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Import en cours…'),
+      content: ValueListenableBuilder<(int, int)>(
+        valueListenable: progress,
+        builder: (_, p, __) => Column(mainAxisSize: MainAxisSize.min, children: [
+          LinearProgressIndicator(value: p.$2 == 0 ? null : p.$1 / p.$2),
+          const SizedBox(height: 8),
+          Text('${p.$1} / ${p.$2}'),
+        ]),
+      ),
+    ),
+  );
+  try {
+    final n = await state.importWhatsApp(convId, ex, me, progress: (d, t) => progress.value = (d, t));
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+      showError(context, n == 0 ? 'Ces messages étaient déjà importés.' : '$n messages importés de WhatsApp.');
+    }
+  } catch (e) {
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+      showError(context, 'Import interrompu : $e');
+    }
   }
 }
