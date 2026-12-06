@@ -72,6 +72,17 @@ Future<void> axisPushBackgroundHandler(RemoteMessage m) async {
             additionalFlags: Int32List.fromList([4])), // FLAG_INSISTENT : la sonnerie se répète
       ),
     );
+  } else if (m.data['type'] == 'missed') {
+    // L'appel s'est arrêté avant que ce téléphone ne se réveille. Google ne sait pas qui a appelé :
+    // le nom s'affiche dans l'onglet Appels à l'ouverture.
+    await plugin.cancel(id: 1);
+    await plugin.show(
+      id: 11, // même numéro que « Appel manqué » dans l'appli : remplacé par la version avec le nom
+      title: 'Appel manqué',
+      body: 'Quelqu’un t’a appelé sur $appName : touche pour voir qui',
+      payload: 'calls',
+      notificationDetails: const NotificationDetails(android: _msgChannel),
+    );
   } else if (m.data['type'] == 'owner') {
     // Propriétaire : une demande d'achat de stockage attend sa validation (détails à l'ouverture).
     await plugin.show(

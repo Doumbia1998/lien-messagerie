@@ -70,6 +70,8 @@ class _CallScreenState extends State<_CallScreen> {
     final c = widget.calls;
     switch (c.phase) {
       case CallPhase.outgoing:
+        // « Ça sonne… » seulement quand son téléphone l'a confirmé ; avant, on appelle.
+        if (!c.peerRinging) return c.video ? 'Appel vidéo…' : 'Appel…';
         return c.video ? 'Appel vidéo · Ça sonne…' : 'Ça sonne…';
       case CallPhase.incoming:
         return c.video ? 'Appel vidéo entrant' : 'Appel audio entrant';

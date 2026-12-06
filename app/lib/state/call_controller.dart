@@ -57,6 +57,15 @@ class CallController extends ChangeNotifier {
   /// Appel sortant : où en est le téléphone de l'autre (affiché sous « Ça sonne… »). null : tout va bien.
   String? reachNote;
   bool _peerReached = false;
+  /// Le serveur a donné des nouvelles de l'appel (sonne, réveil en cours, injoignable).
+  bool serverAnswered = false;
+  /// Son téléphone a confirmé que l'appel sonne chez lui.
+  bool get peerRinging => _peerReached;
+  Map<String, dynamic>? _invite;
+  final List<Map<String, dynamic>> _sentIce = []; // renvoyés avec l'invitation si elle doit repartir
+
+  /// Appelé quand une invitation arrive : l'appli confirme au serveur et à l'appelant que ça sonne.
+  void Function(String fromId)? onInviteReceived;
   static const ringDuration = Duration(seconds: 60);
 
   final localRenderer = RTCVideoRenderer();
@@ -91,6 +100,7 @@ class CallController extends ChangeNotifier {
     endReason = null;
     reachNote = null;
     _peerReached = false;
+    serverAnswered = false;
     _incoming = false;
     _startedAt = DateTime.now();
     phase = CallPhase.outgoing;
@@ -100,7 +110,8 @@ class CallController extends ChangeNotifier {
       await _createPeer();
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
       await _pc!.setLocalDescription(offer);
-      await send(peerId, {'kind': 'invite', 'callId': callId, 'video': video, 'sdp': offer.sdp, 'type': offer.type});
+      _invite = {'kind': 'invite', 'callId': callId, 'video': video, 'sdp': offer.sdp, 'type': offer.type};
+      await send(peerId, _invite!);
       _ringTimeout = Timer(ringDuration, () => hangup(
           reason: _peerReached
               ? 'Pas de réponse'
@@ -151,7 +162,11 @@ class CallController extends ChangeNotifier {
   Future<void> onSignal(String fromId, String fromName, Map<String, dynamic> m) async {
     final kind = m['kind'];
     if (kind == 'invite') {
-      if (m['callId'] == callId && fromId == peerId) return; // même appel reçu deux fois (réveil du téléphone)
+      if (m['callId'] == callId && fromId == peerId) {
+        // Même appel reçu deux fois (le serveur le renvoie tant qu'on n'a pas confirmé) : on reconfirme.
+        if (phase == CallPhase.incoming) onInviteReceived?.call(fromId);
+        return;
+      }
       if (active) {
         await send(fromId, {'kind': 'reject', 'callId': m['callId'], 'reason': 'busy'});
         return;
@@ -168,6 +183,7 @@ class CallController extends ChangeNotifier {
       phase = CallPhase.incoming;
       _ringTimeout = Timer(ringDuration, () => _cleanup('Appel manqué'));
       notifyListeners();
+      onInviteReceived?.call(fromId);
       return;
     }
     if (m['callId'] != callId || fromId != peerId) return; // ancien appel ou autre personne
@@ -208,6 +224,7 @@ class CallController extends ChangeNotifier {
   /// sur le serveur et sonne chez lui dès que son téléphone se reconnecte, tant que ça sonne ici.
   void onPeerOffline(String id, String? reason) {
     if (phase != CallPhase.outgoing || id != peerId || _peerReached) return;
+    serverAnswered = true;
     reachNote = switch (reason) {
       'no-device' => 'Son téléphone n’est pas encore inscrit pour être réveillé : il doit ouvrir Axis Free une fois. '
           'L’appel sonnera dès qu’il l’ouvre.',
@@ -221,6 +238,7 @@ class CallController extends ChangeNotifier {
   /// Son téléphone a reçu le réveil : la sonnerie va démarrer chez lui.
   void onPeerWaking(String id) {
     if (phase != CallPhase.outgoing || id != peerId || _peerReached) return;
+    serverAnswered = true;
     reachNote = null;
     notifyListeners();
   }
@@ -229,8 +247,22 @@ class CallController extends ChangeNotifier {
   void onPeerRinging(String id) {
     if (phase != CallPhase.outgoing || id != peerId) return;
     _peerReached = true;
+    serverAnswered = true;
     reachNote = null;
     notifyListeners();
+  }
+
+  /// Après une reconnexion de notre côté : l'invitation est renvoyée si l'autre ne l'a pas encore confirmée
+  /// (elle a pu partir dans une connexion morte). L'autre appli ignore les doublons.
+  Future<void> resendInvite() async {
+    final inv = _invite;
+    if (phase != CallPhase.outgoing || _peerReached || inv == null || peerId == null) return;
+    try {
+      await send(peerId!, inv);
+      for (final ice in List.of(_sentIce)) {
+        await send(peerId!, ice);
+      }
+    } catch (_) {}
   }
 
   // ---------- commandes pendant l'appel ----------
@@ -310,7 +342,9 @@ class CallController extends ChangeNotifier {
     }
     _pc!.onIceCandidate = (c) {
       if (c.candidate == null || peerId == null) return;
-      send(peerId!, {'kind': 'ice', 'callId': callId, 'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex});
+      final ice = {'kind': 'ice', 'callId': callId, 'candidate': c.candidate, 'sdpMid': c.sdpMid, 'sdpMLineIndex': c.sdpMLineIndex};
+      if (phase == CallPhase.outgoing) _sentIce.add(ice);
+      send(peerId!, ice);
     };
     _pc!.onTrack = (e) {
       if (e.streams.isNotEmpty) {
@@ -369,6 +403,9 @@ class CallController extends ChangeNotifier {
     connectedAt = null;
     reachNote = null;
     _peerReached = false;
+    serverAnswered = false;
+    _invite = null;
+    _sentIce.clear();
     phase = CallPhase.idle;
     endReason = reason;
     notifyListeners();

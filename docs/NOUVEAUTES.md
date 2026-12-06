@@ -2,6 +2,11 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.2
+
+- **Appels réparés** : l'appel arrive et sonne à nouveau chez ton contact, même si sa connexion change au moment où tu appelles. Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne vraiment.
+- **Notification « Appel manqué »** : si on t'appelle et que ton téléphone n'a pas pu sonner à temps, tu reçois quand même une notification « Appel manqué », et l'appel apparaît dans l'onglet Appels.
+
 ## 1.14.1
 
 - **Photos qui s'affichent tout de suite** : un aperçu flou apparaît dès l'arrivée du message, puis la photo nette en quelques instants. Les photos déjà vues restent sur le téléphone et s'ouvrent sans attendre.
