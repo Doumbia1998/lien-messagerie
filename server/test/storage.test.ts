@@ -49,7 +49,7 @@ test('1 Go gratuit par défaut, compteur de la sauvegarde et des médias import�
   let s = await c.call('GET', '/api/me/storage');
   assert.equal(s.used, 0);
   assert.equal(s.quota, 1024 ** 3);
-  assert.equal(s.plans.length, 3);
+  assert.deepEqual(s.plans.map((p: any) => p.gb), [5, 10, 50, 100, 1024]);
   assert.equal((await history(c, 1000)).status, 200);
   assert.equal((await upload(c, 3000, 'import')).status, 200);
   assert.equal((await upload(c, 5000)).status, 200); // photo envoyée normalement : non comptée

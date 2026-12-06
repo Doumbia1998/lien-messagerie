@@ -6,6 +6,10 @@ import 'scope.dart';
 /// Taille lisible : « 230 Mo », « 1,5 Go ».
 String storageSize(num bytes) {
   const gb = 1024 * 1024 * 1024;
+  if (bytes >= 1024 * gb) {
+    final v = bytes / gb / 1024;
+    return '${(v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1)).replaceAll('.', ',')} To';
+  }
   if (bytes >= gb) {
     final v = bytes / gb;
     return '${(v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1)).replaceAll('.', ',')} Go';
@@ -20,7 +24,7 @@ String _date(int ms) {
   return '${two(d.day)}/${two(d.month)}/${d.year}';
 }
 
-String _gb(num gb) => '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+String _gb(num gb) => gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
 
 /// Vrai si l'erreur vient d'un espace de stockage plein.
 bool isStorageFull(Object e) => e is ApiException && e.status == 402;
@@ -194,7 +198,7 @@ class _StorageScreenState extends State<StorageScreen> {
                 const SizedBox(height: 16),
                 Text('Ce qui compte dans ton espace', style: text.titleSmall),
                 const SizedBox(height: 4),
-                Text('La sauvegarde chiffrée de tes discussions et les photos, vidéos et vocaux importés depuis WhatsApp. '
+                Text('La sauvegarde chiffrée de tes discussions et les photos, vidéos et vocaux importés depuis WhatsApp ou une autre messagerie. '
                     'Les messages, photos et vocaux que tu envoies normalement ne comptent pas et ne sont jamais bloqués.',
                     style: text.bodySmall),
                 const SizedBox(height: 24),
@@ -241,7 +245,7 @@ class _StorageScreenState extends State<StorageScreen> {
           ),
           const SizedBox(height: 12),
           _row(Icons.cloud_upload_outlined, 'Sauvegarde des discussions', storageSize(s['backup'] as num)),
-          _row(Icons.download_outlined, 'Médias importés de WhatsApp', storageSize(s['imports'] as num)),
+          _row(Icons.download_outlined, 'Médias importés (WhatsApp…)', storageSize(s['imports'] as num)),
           const Divider(),
           if (extra != null)
             Text('Offre active : ${storageSize(extra['bytes'] as num)}'

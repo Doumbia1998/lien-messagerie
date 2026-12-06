@@ -126,7 +126,10 @@ class _OwnerScreenState extends State<OwnerScreen> {
     return p == null ? 'une offre' : '${_gbText(p['gb'] as num)} (${p['price']})';
   }
 
-  static String _gbText(num gb) => '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+  static String _plainNumber(num v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+
+  static String _gbText(num gb) =>
+      gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
 
   Future<void> _saveStorage(Map<String, dynamic> body) async {
     try {
@@ -165,7 +168,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
     final rows = [
       for (final p in _plans) (TextEditingController(text: '${p['gb']}'), TextEditingController(text: '${p['price']}')),
     ];
-    while (rows.length < 3) {
+    while (rows.length < 6) {
       rows.add((TextEditingController(), TextEditingController()));
     }
     final ok = await showDialog<bool>(
@@ -174,7 +177,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
         title: const Text('Offres de stockage'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Taille et prix de chaque offre. Laisse une ligne vide pour la retirer.'),
+            const Text('Taille en Go (1 To = 1024 Go) et prix de chaque offre. Laisse une ligne vide pour la retirer.'),
             for (final (gb, price) in rows)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
@@ -264,7 +267,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
     final st = Map<String, dynamic>.from(u['storage'] as Map);
     final extra = st['extra'] as Map?;
     const gbUnit = 1024 * 1024 * 1024;
-    final c = TextEditingController(text: extra == null ? '' : _gbText((extra['bytes'] as num) / gbUnit).replaceAll(' Go', ''));
+    final c = TextEditingController(text: extra == null ? '' : _plainNumber((extra['bytes'] as num) / gbUnit));
     var days = 30;
     final ok = await showDialog<bool>(
       context: context,

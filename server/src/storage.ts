@@ -12,8 +12,10 @@ export const GB = 1024 * 1024 * 1024;
 export interface StoragePlan { id: string; gb: number; price: string }
 export const DEFAULT_PLANS: StoragePlan[] = [
   { id: 'p5', gb: 5, price: '500 FCFA / mois' },
-  { id: 'p20', gb: 20, price: '1 500 FCFA / mois' },
-  { id: 'p50', gb: 50, price: '3 000 FCFA / mois' },
+  { id: 'p10', gb: 10, price: '1 000 FCFA / mois' },
+  { id: 'p50', gb: 50, price: '2 500 FCFA / mois' },
+  { id: 'p100', gb: 100, price: '4 000 FCFA / mois' },
+  { id: 'p1024', gb: 1024, price: '15 000 FCFA / mois' }, // 1 To
 ];
 
 export interface StorageDeps {
@@ -27,7 +29,7 @@ export interface StorageDeps {
 
 interface QuotaRow { quota_bytes: number | null; quota_until: number | null; storage_request: string | null }
 
-const sizeText = (b: number) => b >= GB ? `${+(b / GB).toFixed(1)} Go` : `${Math.ceil(b / 1024 / 1024)} Mo`;
+const sizeText = (b: number) => b >= 1024 * GB ? `${+(b / 1024 / GB).toFixed(1)} To` : b >= GB ? `${+(b / GB).toFixed(1)} Go` : `${Math.ceil(b / 1024 / 1024)} Mo`;
 
 export function storageModule(deps: StorageDeps) {
   const { db, fail } = deps;
@@ -119,7 +121,7 @@ export function storageModule(deps: StorageDeps) {
       if ('payment' in b) q.putSetting.run('storagePayment', String(b.payment ?? '').trim().slice(0, 1000));
       if ('plans' in b) {
         const list = Array.isArray(b.plans) ? b.plans : [];
-        const clean = list.slice(0, 6).map((p: any, i: number) => ({
+        const clean = list.slice(0, 8).map((p: any, i: number) => ({
           id: String(p?.id ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 16) || `p${i + 1}`,
           gb: Number(p?.gb),
           price: String(p?.price ?? '').trim().slice(0, 60),
