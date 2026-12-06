@@ -516,6 +516,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     message: m,
                     mine: m.senderId == state.myId,
                     showSender: conv.isGroup,
+                senderLabel: conv.members.where((x) => x.id == m.senderId).firstOrNull?.name,
                     selected: _selected.contains(m.id),
                     onLongPress: () => _toggleSelect(m),
                     onTap: selecting ? () => _toggleSelect(m) : null,
@@ -635,7 +636,9 @@ class _Bubble extends StatelessWidget {
   final bool selected;
   final VoidCallback onLongPress;
   final VoidCallback? onTap;
+  final String? senderLabel; // nom affiché actuel de l'expéditeur (groupes)
   const _Bubble({
+    this.senderLabel,
     required this.message,
     required this.mine,
     required this.showSender,
@@ -678,7 +681,7 @@ class _Bubble extends StatelessWidget {
                 ignoring: onTap != null, // en mode sélection, un toucher sélectionne au lieu d'ouvrir
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                   if (showSender && !mine)
-                    Text(message.senderName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.tertiary)),
+                    Text(senderLabel ?? message.senderName, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cs.tertiary)),
                   if (c['forwarded'] == true && !message.isDeleted)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 2),

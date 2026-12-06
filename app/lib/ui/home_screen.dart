@@ -191,7 +191,7 @@ class _ChatsTab extends StatelessWidget {
             subtitle: Text(
               last == null
                   ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
-                  : '${c.isGroup && last.senderId != state.myId ? '${last.senderName} : ' : ''}${last.preview}',
+                  : '${c.isGroup && last.senderId != state.myId ? '${c.members.where((m) => m.id == last.senderId).firstOrNull?.name ?? last.senderName} : ' : ''}${last.preview}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),

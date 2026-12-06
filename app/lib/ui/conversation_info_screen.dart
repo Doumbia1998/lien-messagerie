@@ -98,14 +98,14 @@ class ConversationInfoScreen extends StatelessWidget {
         ),
         for (final m in c.members)
           ListTile(
-            leading: Avatar(m.username, userId: m.id),
-            title: Text(m.id == state.myId ? '${m.username} (moi)' : m.username),
+            leading: Avatar(m.name, userId: m.id),
+            title: Text(m.id == state.myId ? '${m.name} (moi)' : m.name),
             subtitle: m.role == 'admin' ? const Text('Administrateur') : null,
             trailing: m.id == state.myId
                 ? null
                 : PopupMenuButton<String>(
                     onSelected: (v) {
-                      if (v == 'verify') _showSafety(context, m.id, m.username);
+                      if (v == 'verify') _showSafety(context, m.id, m.name);
                       if (v == 'remove') _guard(context, () => state.removeMember(c.id, m.id));
                     },
                     itemBuilder: (_) => [

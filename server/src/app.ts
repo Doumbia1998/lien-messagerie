@@ -66,7 +66,7 @@ export function verifyEd25519(publicKeyB64: string, message: Buffer, signatureB6
   }
 }
 
-interface UserRow { id: string; username: string; identity_key: string; enc_key: string; enc_sig: string; avatar_ver: number | null; phone_hash: string | null; backup: string | null; }
+interface UserRow { id: string; username: string; display_name: string | null; identity_key: string; enc_key: string; enc_sig: string; avatar_ver: number | null; phone_hash: string | null; backup: string | null; }
 interface ConvRow { id: string; type: 'direct' | 'group'; name: string | null; invite_code: string | null; created_by: string; created_at: number; }
 
 declare module 'fastify' {
@@ -107,7 +107,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     userById: db.prepare('SELECT * FROM users WHERE id = ?'),
     conv: db.prepare('SELECT * FROM conversations WHERE id = ?'),
     member: db.prepare('SELECT role FROM members WHERE conv_id = ? AND user_id = ?'),
-    members: db.prepare(`SELECT m.user_id AS id, u.username, u.avatar_ver, m.role, m.joined_at, b.name AS biz_name FROM members m JOIN users u ON u.id = m.user_id
+    members: db.prepare(`SELECT m.user_id AS id, u.username, u.display_name, u.avatar_ver, m.role, m.joined_at, b.name AS biz_name FROM members m JOIN users u ON u.id = m.user_id
       LEFT JOIN businesses b ON b.user_id = u.id AND b.status = 'active' WHERE m.conv_id = ? ORDER BY m.joined_at`),
     activeBiz: db.prepare("SELECT name FROM businesses WHERE user_id = ? AND status = 'active'"),
     addMember: db.prepare('INSERT OR IGNORE INTO members (conv_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'),
@@ -117,7 +117,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   const publicUser = (u: UserRow) => {
     const biz = q.activeBiz.get(u.id) as { name: string } | undefined;
-    return { id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig, avatarVer: u.avatar_ver ?? null, business: biz?.name ?? null };
+    return { id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig, avatarVer: u.avatar_ver ?? null, business: biz?.name ?? null, displayName: u.display_name ?? null };
   };
 
   function convView(c: ConvRow, viewerId: string) {
@@ -125,7 +125,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const me = members.find((m) => m.id === viewerId);
     return {
       id: c.id, type: c.type, name: c.name, createdBy: c.created_by, createdAt: c.created_at,
-      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, avatarVer: m.avatar_ver ?? null, business: m.biz_name ?? null })),
+      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, avatarVer: m.avatar_ver ?? null, business: m.biz_name ?? null, displayName: m.display_name ?? null })),
       inviteCode: me?.role === 'admin' ? c.invite_code : undefined,
     };
   }
@@ -167,13 +167,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }
 
   // Comptes Business : un changement de badge ou de nom est signalé à l'utilisateur et à ses contacts.
-  const business = businessRoutes({
-    db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail,
-    notifyProfile: (userId) => {
-      const ids = (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ?').all(userId) as { id: string }[]).map((r) => r.id);
-      for (const id of new Set([userId, ...ids])) deliver(id, { kind: 'profile', userId, business: true });
-    },
-  });
+  // Profil modifié (nom affiché, badge Business) : l'utilisateur et ses contacts rechargent leurs discussions.
+  const notifyProfileChange = (userId: string) => {
+    const ids = (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ?').all(userId) as { id: string }[]).map((r) => r.id);
+    for (const id of new Set([userId, ...ids])) deliver(id, { kind: 'profile', userId, business: true, refresh: true });
+  };
+  const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
+
+  // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
+  const setDisplayName = (userId: string, raw: unknown) => {
+    const name = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (name.length > 40) fail(400, 'nom trop long (40 caractères maximum)');
+    if (/[<>\u0000-\u001f]/.test(name)) fail(400, 'nom invalide');
+    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name || null, userId);
+    notifyProfileChange(userId);
+    return { displayName: name || null };
+  };
 
   // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés 45 s, le temps qu'elle se réveille.
   const heldSignals = new Map<string, { frames: string[]; expires: number }>();
@@ -251,7 +260,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.get('/api/admin/users', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    const rows = db.prepare('SELECT u.id, u.username, u.created_at AS createdAt, (SELECT COUNT(*) FROM push_tokens p WHERE p.user_id = u.id) AS pushDevices FROM users u ORDER BY u.created_at').all() as any[];
+    const rows = db.prepare('SELECT u.id, u.username, u.display_name AS displayName, u.created_at AS createdAt, (SELECT COUNT(*) FROM push_tokens p WHERE p.user_id = u.id) AS pushDevices FROM users u ORDER BY u.created_at').all() as any[];
     return rows.map((r) => ({ ...r, online: (sockets.get(r.id)?.size ?? 0) > 0 }));
   });
 
@@ -261,6 +270,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/api/admin/status', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
     return { push: !!opts.push, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
+  });
+
+  app.put('/api/admin/users/:id/name', async (req, reply) => {
+    if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
+    const { id } = req.params as { id: string };
+    if (!q.userById.get(id)) fail(404, 'utilisateur inconnu');
+    return setDisplayName(id, (req.body as any)?.name);
   });
 
   app.delete('/api/admin/users/:id', async (req, reply) => {
@@ -379,6 +395,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       return { ...publicUser(u), hasBackup: !!u.backup, hasPhone: !!u.phone_hash };
     });
 
+    api.put('/api/me/name', async (req) => setDisplayName(req.userId!, (req.body as any)?.name));
+
     api.put('/api/me/backup', async (req) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const ok = b.kdf === 'pbkdf2-sha256' && Number.isInteger(b.iter) && (b.iter as number) >= 100_000 && (b.iter as number) <= 5_000_000
@@ -420,11 +438,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.post('/api/users/lookup', async (req) => {
       const hashes = ((req.body as any)?.hashes ?? []) as unknown[];
       if (!Array.isArray(hashes) || hashes.length > 5000) fail(400, 'liste invalide (5000 numéros maximum)');
-      const stmt = db.prepare('SELECT id, username, avatar_ver FROM users WHERE phone_hash = ?');
+      const stmt = db.prepare('SELECT id, username, display_name, avatar_ver FROM users WHERE phone_hash = ?');
       const out: object[] = [];
       for (const h of new Set(hashes.filter((x) => typeof x === 'string' && HASH_RE.test(x)) as string[])) {
         const u = stmt.get(h) as any;
-        if (u && u.id !== req.userId) out.push({ hash: h, id: u.id, username: u.username, avatarVer: u.avatar_ver ?? null });
+        if (u && u.id !== req.userId) out.push({ hash: h, id: u.id, username: u.username, displayName: u.display_name ?? null, avatarVer: u.avatar_ver ?? null });
       }
       return out;
     });

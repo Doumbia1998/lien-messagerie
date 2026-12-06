@@ -111,6 +111,39 @@ class _OwnerScreenState extends State<OwnerScreen> {
     }
   }
 
+  Future<void> _renameUser(Map<String, dynamic> u) async {
+    final c = TextEditingController(text: (u['displayName'] ?? u['username']) as String);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Renommer'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: c,
+            autofocus: true,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Nom affiché'),
+          ),
+          Text('Ses contacts verront ce nom. Son identifiant de connexion reste « ${u['username']} ».',
+              style: Theme.of(ctx).textTheme.bodySmall),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final name = c.text.trim() == u['username'] ? '' : c.text.trim();
+      await AppScope.read(context).ownerCall('PUT', '/api/admin/users/${u['id']}/name', {'name': name});
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   String _message(String code, String? username) {
     final server = AppScope.read(context).api!.baseUrl;
     return 'Rejoins-moi sur Axis Free, la messagerie chiffrée.\n'
@@ -258,8 +291,9 @@ class _OwnerScreenState extends State<OwnerScreen> {
               child: ListView(
                 padding: const EdgeInsets.only(bottom: 96),
                 children: [
+                  _Header('État du serveur'),
+                  ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Serveur'), subtitle: Text(state.api?.baseUrl ?? '')),
                   if (_status != null) ...[
-                    _Header('État du serveur'),
                     _StatusTile(
                       ok: _status!['push'] == true,
                       title: 'Réveil des téléphones (Firebase)',
@@ -342,20 +376,26 @@ class _OwnerScreenState extends State<OwnerScreen> {
                   _Header('Comptes (${_users.length})'),
                   for (final u in _users)
                     ListTile(
-                      leading: Avatar(u['username'] as String, userId: u['id'] as String),
-                      title: Text(u['username'] as String),
+                      leading: Avatar((u['displayName'] ?? u['username']) as String, userId: u['id'] as String),
+                      title: Text((u['displayName'] ?? u['username']) as String),
                       subtitle: Text([
+                        'identifiant ${u['username']}',
                         u['online'] == true ? '🟢 connecté' : '⚪ hors ligne',
                         if (u['pushDevices'] != null)
                           (u['pushDevices'] as int) > 0 ? '🔔 réveil activé' : '🔕 pas de réveil (appli 1.3+ à ouvrir une fois)',
                         'inscrit ${formatTime(u['createdAt'] as int)}',
                       ].join(' · ')),
-                      trailing: u['id'] == state.myId
-                          ? const Text('toi')
-                          : IconButton(
-                              tooltip: 'Supprimer le compte',
-                              icon: Icon(Icons.delete_outline, color: cs.error),
-                              onPressed: () => _deleteUser(u)),
+                      trailing: PopupMenuButton<String>(
+                        onSelected: (v) {
+                          if (v == 'rename') _renameUser(u);
+                          if (v == 'delete') _deleteUser(u);
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                          if (u['id'] != state.myId)
+                            PopupMenuItem(value: 'delete', child: Text('Supprimer le compte', style: TextStyle(color: cs.error))),
+                        ],
+                      ),
                     ),
                 ],
               ),

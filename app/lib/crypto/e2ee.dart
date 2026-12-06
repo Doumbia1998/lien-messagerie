@@ -71,10 +71,19 @@ class PeerKeys {
   final String identityKey;
   final String encKey;
   final String encSig;
-  PeerKeys({required this.id, required this.username, required this.identityKey, required this.encKey, required this.encSig});
+  final String? displayName;
+  PeerKeys({required this.id, required this.username, required this.identityKey, required this.encKey, required this.encSig, this.displayName});
 
-  factory PeerKeys.fromJson(Map<String, dynamic> j) =>
-      PeerKeys(id: j['id'], username: j['username'] ?? '', identityKey: j['identityKey'], encKey: j['encKey'], encSig: j['encSig']);
+  /// Nom à afficher : nom choisi, sinon nom d'utilisateur.
+  String get name => displayName ?? username;
+
+  factory PeerKeys.fromJson(Map<String, dynamic> j) => PeerKeys(
+      id: j['id'],
+      username: j['username'] ?? '',
+      identityKey: j['identityKey'],
+      encKey: j['encKey'],
+      encSig: j['encSig'],
+      displayName: j['displayName'] as String?);
 }
 
 Future<bool> _verify(String publicKeyB64, List<int> message, String signatureB64) async {

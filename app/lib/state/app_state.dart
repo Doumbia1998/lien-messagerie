@@ -22,7 +22,9 @@ class Member {
   final String role;
   final int? avatarVer;
   final String? business; // nom de l'entreprise si compte Business vérifié
-  Member(this.id, this.username, this.role, [this.avatarVer, this.business]);
+  final String? displayName; // nom choisi (modifiable), sinon le nom d'utilisateur
+  Member(this.id, this.username, this.role, [this.avatarVer, this.business, this.displayName]);
+  String get name => displayName ?? username;
   bool get verified => business != null;
 }
 
@@ -40,7 +42,7 @@ class Conversation {
         name: j['name'],
         inviteCode: j['inviteCode'],
         members: [
-          for (final m in j['members']) Member(m['id'], m['username'], m['role'], m['avatarVer'] as int?, m['business'] as String?)
+          for (final m in j['members']) Member(m['id'], m['username'], m['role'], m['avatarVer'] as int?, m['business'] as String?, m['displayName'] as String?)
         ],
       );
 
@@ -48,7 +50,7 @@ class Conversation {
   String title(String myId) {
     if (isGroup) return name ?? 'Groupe';
     final o = members.firstWhere((m) => m.id != myId, orElse: () => members.first);
-    return o.business ?? o.username;
+    return o.business ?? o.name;
   }
 
   bool isAdmin(String userId) => members.any((m) => m.id == userId && m.role == 'admin');
@@ -141,6 +143,15 @@ class AppState extends ChangeNotifier {
   bool get hasAccount => identity != null && myId != null;
   bool hasBackup = true; // mis à jour après connexion (/api/me)
   bool hasPhone = false;
+  String? myDisplayName; // nom affiché choisi (null : nom d'utilisateur)
+  String get myName => myDisplayName ?? myUsername ?? '';
+
+  /// Change mon nom affiché (vide : revenir au nom d'utilisateur). Mes contacts le voient aussitôt.
+  Future<void> setMyName(String name) async {
+    final r = await api!.putJson('/api/me/name', {'name': name});
+    myDisplayName = r['displayName'] as String?;
+    notifyListeners();
+  }
   String? ownerSecret; // espace propriétaire déverrouillé sur cet appareil
 
   // ---------- démarrage et compte ----------
@@ -345,6 +356,7 @@ class AppState extends ChangeNotifier {
         avatarVers[myId!] = me['avatarVer'] as int?;
         hasBackup = me['hasBackup'] == true;
         hasPhone = me['hasPhone'] == true;
+        myDisplayName = me['displayName'] as String?;
       } catch (_) {}
       await refreshConversations();
       for (final c in conversations) {
@@ -392,8 +404,14 @@ class AppState extends ChangeNotifier {
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
       } else if (payload['kind'] == 'profile') {
-        if (payload['business'] == true) {
-          await refreshConversations(); // badge ✓ ou nom d'entreprise modifié
+        if (payload['business'] == true || payload['refresh'] == true) {
+          final uid = payload['userId'] as String;
+          _peers.remove(uid); // nom affiché à jour
+          if (uid == myId) {
+            final me = await api!.get('/api/me');
+            myDisplayName = me['displayName'] as String?;
+          }
+          await refreshConversations(); // badge ✓, nom d'entreprise ou nom affiché modifié
         } else {
           avatarVers[payload['userId'] as String] = payload['avatarVer'] as int?;
           notifyListeners();
@@ -420,7 +438,7 @@ class AppState extends ChangeNotifier {
       if (env['conv'] != 'call' || env['sender'] != from) return;
       final sender = await peer(from);
       final content = await decryptMessage(identity!, myId!, env, sender);
-      await calls.onSignal(from, sender.username, content);
+      await calls.onSignal(from, sender.name, content);
     } catch (e) {
       debugPrint('Signal d’appel ignoré : $e');
     }
@@ -442,7 +460,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> startCall(Conversation c, {required bool video}) {
     final other = c.members.firstWhere((m) => m.id != myId);
-    return calls.startCall(peerId: other.id, peerName: other.username, video: video);
+    return calls.startCall(peerId: other.id, peerName: other.name, video: video);
   }
 
   Future<PeerKeys> peer(String userId) async {
@@ -463,15 +481,15 @@ class AppState extends ChangeNotifier {
     }
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
     await _append(
-        ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.username, ts: serverTs, content: content));
+        ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.name, ts: serverTs, content: content));
     final visible = inForeground && openConversation == convId;
     if (!visible) unread[convId] = (unread[convId] ?? 0) + 1;
     notifyListeners();
     if (!visible && sender.id != myId && content['type'] != 'system') {
       final c = conv(convId);
-      final title = c == null ? sender.username : (c.isGroup ? (c.name ?? 'Groupe') : sender.username);
+      final title = c == null ? sender.name : (c.isGroup ? (c.name ?? 'Groupe') : c.title(myId!));
       final preview = messages[convId]!.last.preview;
-      await notifier.showMessage(convId: convId, title: title, body: c?.isGroup == true ? '${sender.username} : $preview' : preview);
+      await notifier.showMessage(convId: convId, title: title, body: c?.isGroup == true ? '${sender.name} : $preview' : preview);
     }
   }
 
@@ -637,7 +655,7 @@ class AppState extends ChangeNotifier {
     final r = await api!.post('/api/messages', {'envelope': env, if (!record) 'silent': true});
     if (!record) return;
     await _append(
-        ChatMessage(id: env['id'], convId: convId, senderId: myId!, senderName: myUsername!, ts: r['serverTs'], content: content));
+        ChatMessage(id: env['id'], convId: convId, senderId: myId!, senderName: myName, ts: r['serverTs'], content: content));
     await refreshConversations();
   }
 

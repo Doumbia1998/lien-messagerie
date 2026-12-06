@@ -36,6 +36,38 @@ class _ToolsTabState extends State<ToolsTab> {
     }
   }
 
+  Future<void> _editName() async {
+    final state = AppScope.read(context);
+    final c = TextEditingController(text: state.myName);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mon nom'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: c,
+            autofocus: true,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Nom affiché', hintText: 'Ex. : Tiguida Maïga'),
+          ),
+          Text('C’est le nom que voient tes contacts. Pour te reconnecter, ton identifiant reste « ${state.myUsername} ».',
+              style: Theme.of(ctx).textTheme.bodySmall),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await state.setMyName(c.text.trim() == state.myUsername ? '' : c.text.trim());
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _removePhoto() async {
     try {
       await AppScope.read(context).removeMyAvatar();
@@ -142,7 +174,14 @@ class _ToolsTabState extends State<ToolsTab> {
           ]),
         ),
         const SizedBox(height: 12),
-        Center(child: Text(state.myUsername ?? '', style: Theme.of(context).textTheme.titleLarge)),
+        Center(
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(state.myName, style: Theme.of(context).textTheme.titleLarge, overflow: TextOverflow.ellipsis)),
+            IconButton(tooltip: 'Modifier mon nom', icon: const Icon(Icons.edit_outlined, size: 20), onPressed: _editName),
+          ]),
+        ),
+        if (state.myDisplayName != null)
+          Center(child: Text('Identifiant de connexion : ${state.myUsername}', style: Theme.of(context).textTheme.bodySmall)),
         if (hasPhoto) Center(child: TextButton(onPressed: _removePhoto, child: const Text('Retirer la photo'))),
         const SizedBox(height: 8),
         if (!state.hasBackup)
@@ -230,12 +269,6 @@ class _ToolsTabState extends State<ToolsTab> {
           subtitle: const Text('Messages, fichiers et appels sont chiffrés sur ton appareil. Le serveur ne peut pas les lire.'),
         ),
         ListTile(
-          leading: const Icon(Icons.dns_outlined),
-          title: const Text('Serveur'),
-          subtitle: Text(state.api?.baseUrl ?? ''),
-        ),
-        if (!kIsWeb)
-          ListTile(
             leading: const Icon(Icons.system_update_outlined),
             title: const Text('Rechercher une mise à jour'),
             subtitle: FutureBuilder<String>(

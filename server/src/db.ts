@@ -83,6 +83,8 @@ export function openDb(path: string): Db {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_phone ON users(phone_hash) WHERE phone_hash IS NOT NULL');
   // Sauvegarde des clés chiffrée par mot de passe sur l'appareil (le serveur ne peut pas la lire).
   if (!cols.includes('backup')) db.exec('ALTER TABLE users ADD COLUMN backup TEXT');
+  // Nom affiché (modifiable) ; le nom d'utilisateur reste l'identifiant de connexion.
+  if (!cols.includes('display_name')) db.exec('ALTER TABLE users ADD COLUMN display_name TEXT');
   db.exec(`CREATE TABLE IF NOT EXISTS push_tokens (
     token        TEXT PRIMARY KEY,
     user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

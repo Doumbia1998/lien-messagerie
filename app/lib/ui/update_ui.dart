@@ -6,6 +6,7 @@ import 'package:ota_update/ota_update.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart' show appVersion;
 import '../services/updater.dart';
 import 'scope.dart';
 
@@ -51,21 +52,8 @@ class _UpdateGateState extends State<UpdateGate> {
       final v = await Updater.checkWeb();
       if (v == null || !mounted) return;
       _webShown = true;
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          icon: const Icon(Icons.system_update),
-          title: Text('Nouvelle version $v'),
-          content: const Text('Une mise à jour d’Axis Free est disponible. Recharge pour l’utiliser : tes discussions sont conservées.'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Recharger')),
-          ],
-        ),
-      );
-      if (go == true) {
-        await launchUrl(Uri.base.replace(queryParameters: {...Uri.base.queryParameters, 'v': v}), webOnlyWindowName: '_self');
-      } else {
+      final go = await showWebReloadDialog(context, v);
+      if (!go) {
         _webShown = false; // reproposé plus tard
         _webTimer?.cancel();
         _webTimer = Timer.periodic(const Duration(hours: 3), (_) => _web());
@@ -94,10 +82,45 @@ class _UpdateGateState extends State<UpdateGate> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Version web : propose de recharger la page sur la nouvelle version. Renvoie true si l'utilisateur recharge.
+Future<bool> showWebReloadDialog(BuildContext context, String v) async {
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: const Icon(Icons.system_update),
+      title: Text('Nouvelle version $v'),
+      content: const Text('Une mise à jour d’Axis Free est disponible. Recharge pour l’utiliser : tes discussions sont conservées.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Recharger')),
+      ],
+    ),
+  );
+  if (go == true) {
+    await launchUrl(Uri.base.replace(queryParameters: {...Uri.base.queryParameters, 'v': v}), webOnlyWindowName: '_self');
+    return true;
+  }
+  return false;
+}
+
 /// Bouton « Rechercher une mise à jour » (onglet Outils).
 Future<void> checkForUpdateManually(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   messenger.showSnackBar(const SnackBar(content: Text('Recherche d’une mise à jour…'), duration: Duration(seconds: 2)));
+  if (kIsWeb) {
+    try {
+      final v = await Updater.checkWeb();
+      if (!context.mounted) return;
+      if (v == null) {
+        messenger.showSnackBar(const SnackBar(content: Text('Tu as déjà la dernière version ($appVersion).')));
+      } else {
+        await showWebReloadDialog(context, v);
+      }
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
+    return;
+  }
   try {
     final rel = await Updater.check();
     if (!context.mounted) return;

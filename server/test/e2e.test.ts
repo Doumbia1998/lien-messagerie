@@ -323,3 +323,20 @@ test('inscriptions libres : interrupteur du propriétaire', async () => {
   await set(false);
   await assert.rejects(new AxisClient(base).register('', 'libre3'), /invitation/);
 });
+
+test('nom affiché : modifié par l’utilisateur ou le propriétaire, visible par ses contacts', async () => {
+  const t = await user('tikidamaiga');
+  const m = await user('moussa9');
+  const conv = await m.call('POST', '/api/conversations', { type: 'direct', peer: 'tikidamaiga' });
+  await t.call('PUT', '/api/me/name', { name: '  Tiguida   Maïga ' });
+  let c = await m.call('GET', `/api/conversations/${conv.id}`);
+  assert.equal(c.members.find((x: any) => x.id === t.userId).displayName, 'Tiguida Maïga');
+  assert.equal(c.members.find((x: any) => x.id === t.userId).username, 'tikidamaiga'); // connexion inchangée
+  const r = await fetch(`${base}/api/admin/users/${t.userId}/name`, { method: 'PUT', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Tiguida' }) });
+  assert.equal(r.status, 200);
+  assert.equal((await m.call('GET', `/api/users/id/${t.userId}`)).displayName, 'Tiguida');
+  await assert.rejects(t.call('PUT', '/api/me/name', { name: 'x'.repeat(41) }), /trop long/);
+  const ev = (await m.call('GET', '/api/events')).filter((e: any) => e.payload.kind === 'profile' && e.payload.userId === t.userId);
+  assert.ok(ev.length >= 2);
+  await t.login(); // toujours possible avec le nom d'utilisateur
+});
