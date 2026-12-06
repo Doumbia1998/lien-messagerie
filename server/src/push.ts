@@ -4,6 +4,8 @@ import { createSign } from 'node:crypto';
 /// Le message envoyé à Google ne contient AUCUN contenu : seulement « réveille-toi » (type message ou appel).
 export interface PushSender {
   send(token: string, data: Record<string, string>, opts?: { ttlSeconds?: number }): Promise<'ok' | 'invalid' | 'error'>;
+  /// Dernière erreur, en clair, pour l'Espace propriétaire.
+  lastError?: string | null;
 }
 
 interface ServiceAccount { project_id: string; client_email: string; private_key: string; }
@@ -15,6 +17,7 @@ export class FcmSender implements PushSender {
   sa: ServiceAccount;
   token: { value: string; exp: number } | null = null;
   log: (msg: string) => void;
+  lastError: string | null = null;
 
   constructor(serviceAccountJson: string, log: (msg: string) => void = console.error) {
     const raw = serviceAccountJson.trim().startsWith('{') ? serviceAccountJson : Buffer.from(serviceAccountJson, 'base64').toString('utf8');
@@ -62,11 +65,20 @@ export class FcmSender implements PushSender {
       if (r.ok) return 'ok';
       const j = await r.json().catch(() => ({})) as any;
       const code = j?.error?.details?.find((d: any) => d.errorCode)?.errorCode ?? j?.error?.status;
-      if (r.status === 404 || code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT') return 'invalid';
-      this.log(`FCM : envoi refusé (${r.status} ${code ?? ''})`);
+      const text = String(j?.error?.message ?? '');
+      // Jeton périmé (appli désinstallée, données effacées) : on l'oublie. Une autre erreur « INVALID_ARGUMENT »
+      // ne concerne pas le jeton : on le garde, sinon le téléphone ne pourrait plus jamais être réveillé.
+      if (r.status === 404 || code === 'UNREGISTERED' || (code === 'INVALID_ARGUMENT' && /registration token/i.test(text))) return 'invalid';
+      this.lastError = code === 'SENDER_ID_MISMATCH'
+        ? `le compte de service Firebase du serveur (projet ${this.sa.project_id}) n'est pas celui de l'appli : utilise le fichier du projet de l'appli`
+        : code === 'THIRD_PARTY_AUTH_ERROR' || r.status === 401 || r.status === 403
+          ? `Google refuse l'accès (${code ?? r.status}) : vérifie le compte de service et que l'API Firebase Cloud Messaging est activée`
+          : `envoi refusé (${r.status} ${code ?? ''} ${text})`.trim();
+      this.log(`FCM : ${this.lastError}`);
       return 'error';
     } catch (e) {
-      this.log(`FCM : ${(e as Error).message}`);
+      this.lastError = `Google injoignable : ${(e as Error).message}`;
+      this.log(`FCM : ${this.lastError}`);
       return 'error';
     }
   }

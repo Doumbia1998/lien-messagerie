@@ -53,3 +53,20 @@ Puis **Redeploy**. Le serveur distribue des identifiants TURN valables 24 h à c
 
 - Appels à deux uniquement (les appels de groupe viendront avec un serveur LiveKit).
 - Un appel ne sonne que si l'app est ouverte chez la personne appelée (les notifications push viendront ensuite).
+
+## Appels quand l'appli est fermée
+
+Quand l'appli du destinataire est fermée, le serveur garde l'appel 60 secondes et réveille son téléphone
+par Firebase (message prioritaire sans contenu). L'appli affiche alors un appel en plein écran avec sonnerie.
+
+- **Téléphone gelé** : Android peut geler une appli en arrière-plan sans fermer sa connexion. Le serveur
+  vérifie donc que le téléphone répond (ping, 3 s) avant de compter sur la connexion ; sinon il la coupe et
+  réveille le téléphone. Les connexions muettes sont aussi coupées toutes les 20 s.
+- **L'appelant n'abandonne pas** : il voit « Ça sonne… » pendant 60 s. Si le réveil échoue, une explication
+  s'affiche sous « Ça sonne… » et l'appel sonne quand même dès que l'autre ouvre l'appli.
+- **Diagnostic** : Espace propriétaire > Réglages montre si Firebase est activé et la dernière erreur de Google ;
+  la liste des comptes montre qui a un téléphone inscrit (« réveil activé »).
+- **Côté téléphone** : Outils > « Recevoir les appels appli fermée » guide l'utilisateur (batterie non optimisée,
+  notifications, plein écran, réglages Samsung et autres marques).
+- **iPhone (Safari)** : Apple ne permet pas à une page web de sonner comme un vrai appel quand elle est fermée.
+  Sur iPhone, l'appel n'arrive que si Axis Free est ouverte dans Safari.

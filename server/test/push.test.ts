@@ -26,8 +26,9 @@ async function user(name: string) {
   await c.login();
   return c;
 }
-const open = async (c: AxisClient) => {
-  const ws = new WebSocket(base.replace('http', 'ws') + `/api/ws?token=${c.token}`);
+const open = async (c: AxisClient, frozen = false) => {
+  // frozen : téléphone gelé par Android, la connexion reste ouverte mais ne répond plus.
+  const ws = new WebSocket(base.replace('http', 'ws') + `/api/ws?token=${c.token}`, { autoPong: !frozen });
   const frames: any[] = [];
   ws.on('message', (m) => frames.push(JSON.parse(String(m))));
   await new Promise((r) => ws.once('open', r));
@@ -37,7 +38,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 before(async () => {
   const dir = mkdtempSync(join(tmpdir(), 'axis-push-'));
-  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN, push: fake });
+  app = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN, push: fake, probeMs: 300 });
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as any).port}`;
 });
@@ -97,4 +98,58 @@ test('appel vers une appli fermée : sonnerie réveillée, signaux gardés puis 
   await wait(100);
   assert.deepEqual(callee.frames.filter((f) => f.type === 'signal').map((f) => f.data.n), [1, 2]);
   caller.ws.close(); callee.ws.close();
+});
+
+test('appelé sans téléphone inscrit : l’appelant garde la sonnerie et l’appel arrive dès l’ouverture', async () => {
+  const a = await user('adama');
+  const b = await user('bakary');
+  await a.call('POST', '/api/conversations', { type: 'direct', peer: 'bakary' });
+  const caller = await open(a);
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: true, data: { n: 1 } }));
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: false, data: { n: 2 } }));
+  await wait(100);
+  const off = caller.frames.find((f) => f.type === 'signal-offline');
+  assert.equal(off?.reason, 'no-device');
+  // Il ouvre l'appli pendant que ça sonne : il reçoit l'appel, l'appelant en est prévenu.
+  const callee = await open(b);
+  await wait(100);
+  assert.deepEqual(callee.frames.filter((f) => f.type === 'signal').map((f) => f.data.n), [1, 2]);
+  assert.ok(caller.frames.some((f) => f.type === 'signal-ringing'));
+  caller.ws.close(); callee.ws.close();
+});
+
+test('téléphone gelé en arrière-plan : connexion morte coupée, appel et message réveillés par Firebase', async () => {
+  const a = await user('aicha');
+  const b = await user('boubacar');
+  const conv = await a.call('POST', '/api/conversations', { type: 'direct', peer: 'boubacar' });
+  await b.call('PUT', '/api/me/push', { token: 'jeton-boubacar-0123456789', platform: 'android' });
+  const caller = await open(a);
+  const frozen = await open(b, true);
+  sent.length = 0;
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: true, data: { n: 1 } }));
+  await wait(50);
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: false, data: { n: 2 } }));
+  await wait(500);
+  assert.deepEqual(sent.map((s) => s.data), [{ type: 'call' }]);
+  assert.ok(caller.frames.some((f) => f.type === 'signal-pushed'));
+  // Le téléphone se réveille et se reconnecte : il reçoit tout l'appel.
+  const awake = await open(b);
+  await wait(100);
+  assert.deepEqual(awake.frames.filter((f) => f.type === 'signal').map((f) => f.data.n), [1, 2]);
+  awake.ws.close();
+  // Même chose pour un message : le téléphone gelé est réveillé.
+  await wait(50);
+  const frozen2 = await open(b, true);
+  sent.length = 0;
+  await wait(5100);
+  await a.send(conv.id, { type: 'text', text: 'coucou' });
+  await wait(500);
+  assert.deepEqual(sent.map((s) => s.data), [{ type: 'message' }]);
+  // Un téléphone qui répond n'est pas réveillé inutilement.
+  const ok = await open(b);
+  sent.length = 0;
+  caller.ws.send(JSON.stringify({ type: 'signal', to: b.userId, ring: true, data: { n: 3 } }));
+  await wait(500);
+  assert.equal(sent.length, 0);
+  caller.ws.close(); ok.ws.close(); frozen.ws.close(); frozen2.ws.close();
 });
