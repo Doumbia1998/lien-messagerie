@@ -17,6 +17,7 @@ import 'business_screens.dart';
 import 'conversation_info_screen.dart';
 import 'media_viewer.dart';
 import 'scope.dart';
+import 'storage_screen.dart' show StorageBanner, isStorageFull, showStorageFullDialog;
 import 'translate_ui.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -68,7 +69,13 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       await action();
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      // Espace plein : on explique et on propose directement l'achat de stockage.
+      if (isStorageFull(e)) {
+        await showStorageFullDialog(context, e);
+      } else {
+        showError(context, e);
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -589,6 +596,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
             ),
             if (_sending) const LinearProgressIndicator(minHeight: 2),
+            const StorageBanner(),
             if ((_replyTo != null || _editing != null) && !_recording) _composerBanner(cs),
             SafeArea(
               top: false,

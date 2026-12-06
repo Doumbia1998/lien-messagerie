@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../config.dart';
 import '../firebase_config.dart';
+import 'notifier.dart' show Notifier;
 
 /// Réveil par Firebase quand l'appli est fermée (Android).
 /// Google ne transmet qu'un signal sans contenu ; l'appli affiche une notification générique,
@@ -69,6 +70,26 @@ Future<void> axisPushBackgroundHandler(RemoteMessage m) async {
             color: brandAccent,
             timeoutAfter: 45000,
             additionalFlags: Int32List.fromList([4])), // FLAG_INSISTENT : la sonnerie se répète
+      ),
+    );
+  } else if (m.data['type'] == 'owner') {
+    // Propriétaire : une demande d'achat de stockage attend sa validation (détails à l'ouverture).
+    await plugin.show(
+      id: 4,
+      title: appName,
+      body: 'Nouvelle demande d’achat de stockage : touche pour valider',
+      payload: 'owner',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(Notifier.owner.channelId, Notifier.owner.channelName,
+            channelDescription: Notifier.owner.channelDescription,
+            importance: Importance.max,
+            priority: Priority.max,
+            playSound: true,
+            sound: Notifier.owner.sound,
+            audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+            icon: 'ic_stat_axis',
+            color: brandAccent,
+            additionalFlags: Int32List.fromList([4])), // FLAG_INSISTENT : sonne jusqu'à ce qu'on la regarde
       ),
     );
   } else {

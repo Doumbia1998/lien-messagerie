@@ -143,7 +143,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // ---------- réveil des appareils hors ligne (aucun contenu n'est transmis à Google) ----------
   const lastWake = new Map<string, number>();
-  async function wake(userId: string, type: 'message' | 'call', ttlSeconds = 3600) {
+  async function wake(userId: string, type: 'message' | 'call' | 'owner', ttlSeconds = 3600) {
     if (!opts.push) return false;
     if (type === 'message') {
       if ((lastWake.get(userId) ?? 0) > now() - 5000) return true; // un réveil suffit pour une rafale
@@ -175,7 +175,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   };
   const historyDir = join(opts.dataDir, 'history');
   mkdirSync(historyDir, { recursive: true });
-  const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false) });
+  // Appareils du propriétaire (Espace propriétaire déverrouillé) : prévenus des demandes d'achat, avec sonnerie.
+  const ownerAlertUsers = (): string[] => {
+    try { return JSON.parse((db.prepare("SELECT value FROM settings WHERE key = 'ownerAlertUsers'").get() as any)?.value ?? '[]'); } catch { return []; }
+  };
+  const alertOwners = (payload: Record<string, unknown>) => {
+    for (const id of ownerAlertUsers()) {
+      if (!q.userById.get(id)) continue;
+      deliver(id, payload, false);
+      if (!sockets.get(id)?.size) void wake(id, 'owner');
+    }
+  };
+  const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false), alertOwners,
+    exempt: (id) => ownerAlertUsers().includes(id) });
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
@@ -343,17 +355,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Une seconde clé tirée du même mot de passe (« auth ») prouve qu'on le connaît : le serveur
   // n'en garde que l'empreinte et bloque après 10 essais ratés, pour empêcher de deviner en ligne.
   const backupFailures = new Map<string, { count: number; until: number }>();
+  // Connexion avec le nom d'utilisateur ou le numéro de téléphone (son empreinte, comme à l'inscription).
+  const accountFor = (b: { username?: unknown; phoneHash?: unknown }) => {
+    const h = String(b.phoneHash ?? '');
+    if (h) {
+      if (!HASH_RE.test(h)) fail(400, 'numéro de téléphone invalide');
+      return db.prepare('SELECT * FROM users WHERE phone_hash = ?').get(h) as UserRow | undefined;
+    }
+    return q.userByName.get(String(b.username ?? '')) as UserRow | undefined;
+  };
   app.post('/api/backup/params', async (req) => {
-    const u = q.userByName.get(String((req.body as any)?.username ?? '')) as UserRow | undefined;
-    if (!u || !u.backup) fail(404, 'aucune sauvegarde pour ce nom : le compte ne peut être récupéré que sur l’appareil où il a été créé');
+    const b = (req.body ?? {}) as { username?: string; phoneHash?: string };
+    const u = accountFor(b);
+    if (!u) fail(404, b.phoneHash ? 'aucun compte avec ce numéro : vérifie-le, ou crée un compte' : 'aucun compte avec ce nom');
+    if (!u!.backup) fail(404, 'aucune sauvegarde pour ce compte : il ne peut être récupéré que sur l’appareil où il a été créé');
     const bk = JSON.parse(u!.backup!);
-    return { salt: bk.salt, iter: bk.iter, kdf: bk.kdf };
+    return { salt: bk.salt, iter: bk.iter, kdf: bk.kdf, username: u!.username };
   });
 
   app.post('/api/backup/fetch', async (req) => {
-    const b = (req.body ?? {}) as { username?: string; auth?: string };
-    const u = q.userByName.get(String(b.username ?? '')) as UserRow | undefined;
-    if (!u || !u.backup) fail(404, 'aucune sauvegarde pour ce nom');
+    const b = (req.body ?? {}) as { username?: string; phoneHash?: string; auth?: string };
+    const u = accountFor(b);
+    if (!u || !u.backup) fail(404, 'aucune sauvegarde pour ce compte');
     const key = u!.id;
     const f = backupFailures.get(key);
     if (f && f.count >= 10 && f.until > now()) fail(429, 'trop d’essais : réessaie dans 15 minutes');
@@ -402,6 +425,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
 
     api.put('/api/me/name', async (req) => setDisplayName(req.userId!, (req.body as any)?.name));
+
+    // Cet appareil a déverrouillé l'Espace propriétaire : il reçoit les demandes d'achat (notification + sonnerie).
+    api.put('/api/me/owner-alerts', async (req) => {
+      const b = (req.body ?? {}) as { secret?: string; on?: boolean };
+      const given = Buffer.from(String(b.secret ?? ''));
+      const expected = Buffer.from(opts.adminToken);
+      const ok = opts.adminToken.length >= 16 && given.length === expected.length && timingSafeEqual(given, expected);
+      if (!ok) fail(403, 'secret du propriétaire incorrect');
+      const set = new Set(ownerAlertUsers().filter((id) => q.userById.get(id)));
+      if (b.on === false) set.delete(req.userId!); else set.add(req.userId!);
+      db.prepare("INSERT INTO settings (key, value) VALUES ('ownerAlertUsers', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify([...set]));
+      return { ok: true, on: set.has(req.userId!) };
+    });
 
     api.put('/api/me/backup', async (req) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
@@ -603,6 +639,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
       // « silent » : modification ou suppression d'un message, livrée sans réveiller le téléphone.
       const silent = (req.body as any)?.silent === true;
+      // Espace plein : plus d'envoi (sauf modifications et suppressions) tant qu'une offre n'est pas achetée.
+      if (!silent) storage.chargeMessage(req.userId!, env.ct.length);
       const serverTs = now();
       const members = (q.members.all(conv.id) as any[]).map((m) => m.id as string);
       const delivered: string[] = [];
@@ -702,9 +740,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.post('/api/blobs', async (req) => {
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || body.length === 0) fail(400, 'contenu binaire attendu (application/octet-stream)');
-      // Médias importés de WhatsApp : comptés dans l'espace de stockage de l'utilisateur.
+      // Tout fichier envoyé (photo, vidéo, vocal, document, import WhatsApp) compte dans l'espace de stockage.
       const kind = req.headers['x-axis-purpose'] === 'import' ? 'import' : 'msg';
-      if (kind === 'import') storage.ensureRoom(req.userId!, body.length);
+      storage.ensureRoom(req.userId!, body.length);
       const id = randomUUID();
       writeFileSync(join(blobDir, id), body);
       db.prepare('INSERT INTO blobs (id, owner_id, size, created_at, kind) VALUES (?, ?, ?, ?, ?)').run(id, req.userId!, body.length, now(), kind);

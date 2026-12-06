@@ -74,11 +74,24 @@ envoyées à `POST /api/blobs`, et la clé ne voyage que dans le message chiffr�
 
 ## Espace de stockage
 
-Chaque utilisateur a un espace (1 Go gratuit, réglable dans l'Espace propriétaire) qui compte la sauvegarde
-chiffrée des discussions (`PUT /api/me/history`) et les médias importés de WhatsApp (`POST /api/blobs` avec
-l'en-tête `x-axis-purpose: import`). Au-delà, le serveur répond `402` ; les messages ordinaires ne sont jamais bloqués.
-`GET /api/me/storage` donne l'espace utilisé, les offres et le texte de paiement ; `POST /api/me/storage/request`
-demande une offre, que le propriétaire active avec `PUT /api/admin/users/:id/storage` (`{ "gb": 5, "days": 30 }`).
+Chaque utilisateur a un espace (1 Go gratuit, réglable dans l'Espace propriétaire) qui compte tout ce qu'il
+envoie : messages (taille chiffrée), pièces jointes (`POST /api/blobs`), médias importés de WhatsApp
+(`x-axis-purpose: import`) et sauvegarde chiffrée des discussions (`PUT /api/me/history`). Au-delà, le serveur
+répond `402` à tout nouvel envoi (les modifications et suppressions passent) ; la réception et les anciennes
+discussions ne sont jamais bloquées. Les comptes abonnés aux alertes du propriétaire ne sont jamais bloqués.
+
+`GET /api/me/storage` donne l'espace utilisé, le niveau (`ok`, `warn` ≥ 80 %, `critical` ≥ 95 %, `full`), les offres
+(prix par mois, remise et prix par an) et le texte de paiement. `POST /api/me/storage/request`
+(`{ plan, period: "month" | "year", payerName, payerPhone, reference }`) crée une demande ; les appareils du
+propriétaire (`PUT /api/me/owner-alerts` avec le secret) reçoivent l'événement `storage-request` et un réveil
+Firebase `owner`. Le propriétaire valide (`POST /api/admin/payments/:id/validate`, 30 jours ou 365 jours pour
+un an) ou refuse (`.../reject`) ; `GET /api/admin/payments` donne le rapport et les totaux.
+
+## Inscription et connexion par numéro
+
+Avec les inscriptions libres, l'appli ne demande que le nom, le numéro et un mot de passe : le nom d'utilisateur
+est créé tout seul. Le serveur ne garde que l'empreinte du numéro (`SHA-256("axis-phone-v1:" ‖ E.164)`).
+`POST /api/backup/params` et `/api/backup/fetch` acceptent `phoneHash` à la place de `username`.
 
 ## Numéro de sécurité
 

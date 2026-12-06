@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
@@ -130,6 +131,7 @@ class AppState extends ChangeNotifier {
 
   /// Ouvre une discussion depuis une notification (branché par l'interface).
   void Function(String convId)? onOpenConversation;
+  void Function()? onOpenOwner; // notification « demande d'achat » touchée : ouvre l'Espace propriétaire
 
   /// Onglet affiché en bas de l'écran d'accueil : 0 discussions, 1 appels, 2 outils.
   final tab = ValueNotifier<int>(0);
@@ -172,6 +174,7 @@ class AppState extends ChangeNotifier {
       for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))
     ];
     ownerSecret = await store.loadOwnerSecret();
+    myPhone = prefs.getString('axis_my_phone');
     final acc = await store.loadAccount();
     if (acc != null) {
       api = Api(acc['server']);
@@ -185,29 +188,83 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Mon numéro (format international), gardé sur cet appareil : pré-remplit les demandes de paiement.
+  String? myPhone;
+
+  Future<void> _savePhone(String? e164) async {
+    myPhone = e164;
+    final prefs = await SharedPreferences.getInstance();
+    if (e164 == null) {
+      await prefs.remove('axis_my_phone');
+    } else {
+      await prefs.setString('axis_my_phone', e164);
+    }
+  }
+
+  /// Nom d'utilisateur créé tout seul à partir du nom (ex. « Awa Traoré » → awa.traore.4821).
+  static String autoUsername(String name) {
+    const accents = {'à': 'a', 'â': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', 'î': 'i', 'ï': 'i', 'ô': 'o', 'ö': 'o', 'ù': 'u', 'û': 'u', 'ü': 'u', 'ç': 'c', 'ÿ': 'y'};
+    var base = name.toLowerCase().split('').map((c) => accents[c] ?? c).join();
+    base = base.replaceAll(RegExp(r'[^a-z0-9]+'), '.').replaceAll(RegExp(r'^\.+|\.+$'), '');
+    if (base.length > 20) base = base.substring(0, 20).replaceAll(RegExp(r'\.+$'), '');
+    if (base.length < 2) base = 'axis';
+    final n = 1000 + Random.secure().nextInt(9000);
+    return '$base.$n';
+  }
+
+  /// Création de compte. Avec les inscriptions libres : seulement le nom, le numéro et le mot de passe
+  /// (le nom d'utilisateur est créé tout seul si [username] est vide).
   Future<void> register(
-      {required String server, required String invite, required String username, required String password, String? phone}) async {
+      {required String server,
+      String invite = '',
+      String username = '',
+      String name = '',
+      required String password,
+      String? phone}) async {
     final a = Api(server);
     final id = await Identity.generate();
     final e164 = phone == null || phone.trim().isEmpty ? null : normalizePhone(phone);
     if (phone != null && phone.trim().isNotEmpty && e164 == null) throw ApiException(400, 'Numéro de téléphone invalide');
-    final r = await a.post('/api/register', {
-      'invite': invite.trim(),
-      'username': username.trim(),
-      if (e164 != null) 'phoneHash': await phoneHash(e164),
-      ...await id.publicBundle(),
-    });
+    final bundle = await id.publicBundle();
+    final hash = e164 == null ? null : await phoneHash(e164);
+    final auto = username.trim().isEmpty;
+    Map<String, dynamic>? r;
+    for (var attempt = 0; r == null; attempt++) {
+      try {
+        r = Map<String, dynamic>.from(await a.post('/api/register', {
+          'invite': invite.trim(),
+          'username': auto ? autoUsername(name) : username.trim(),
+          if (hash != null) 'phoneHash': hash,
+          ...bundle,
+        }));
+      } on ApiException catch (e) {
+        // Nom créé tout seul déjà pris (rare) : on en tire un autre.
+        if (auto && e.status == 409 && e.message.contains('nom') && attempt < 4) continue;
+        if (e.status == 409 && e.message.contains('numéro')) {
+          throw ApiException(409, 'Ce numéro a déjà un compte. Touche « J’ai déjà un compte » pour te connecter avec ton mot de passe.');
+        }
+        rethrow;
+      }
+    }
     api = a;
     identity = id;
     myId = r['id'];
     myUsername = r['username'];
     await store.prepareFor(myId!);
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
+    await _savePhone(e164);
     await _connect();
     try {
       await setBackupPassword(password);
     } catch (e) {
       debugPrint('Sauvegarde non envoyée : $e');
+    }
+    if (name.trim().isNotEmpty) {
+      try {
+        await setMyName(name.trim());
+      } catch (e) {
+        debugPrint('Nom affiché non enregistré : $e');
+      }
     }
     unawaited(_afterLogin());
     notifyListeners();
@@ -215,11 +272,15 @@ class AppState extends ChangeNotifier {
 
   /// Reconnexion à un compte existant sur un nouvel appareil (ou après déconnexion),
   /// grâce à la sauvegarde des clés chiffrée par mot de passe.
+  /// [username] : le nom d'utilisateur ou le numéro de téléphone.
   Future<void> restore({required String server, required String username, required String password}) async {
     final a = Api(server);
-    final params = Map<String, dynamic>.from(await a.post('/api/backup/params', {'username': username.trim()}));
+    final login = username.trim();
+    final e164 = looksLikePhone(login) ? normalizePhone(login) : null;
+    final who = e164 != null ? {'phoneHash': await phoneHash(e164)} : {'username': login};
+    final params = Map<String, dynamic>.from(await a.post('/api/backup/params', who));
     final (key, auth) = await backupKeysFor(password, params);
-    final backup = Map<String, dynamic>.from(await a.post('/api/backup/fetch', {'username': username.trim(), 'auth': auth}));
+    final backup = Map<String, dynamic>.from(await a.post('/api/backup/fetch', {...who, 'auth': auth}));
     final Identity id;
     try {
       id = await openKeyBackup(key, backup);
@@ -230,6 +291,7 @@ class AppState extends ChangeNotifier {
     identity = id;
     myId = backup['userId'];
     myUsername = backup['username'];
+    if (e164 != null) await _savePhone(e164);
     await store.prepareFor(myId!);
     await store.saveAccount({'server': a.baseUrl, 'identity': id.toJson(), 'userId': myId, 'username': myUsername});
     final prefs = await SharedPreferences.getInstance();
@@ -423,10 +485,96 @@ class AppState extends ChangeNotifier {
   /// Vrai quand la dernière sauvegarde automatique a été refusée faute de place.
   bool storageFull = false;
 
-  Future<Map<String, dynamic>> storageInfo() async => Map<String, dynamic>.from(await api!.get('/api/me/storage'));
+  Future<Map<String, dynamic>> storageInfo() async {
+    final s = Map<String, dynamic>.from(await api!.get('/api/me/storage'));
+    _applyStorage(s);
+    return s;
+  }
 
-  Future<Map<String, dynamic>> requestStoragePlan(String planId) async =>
-      Map<String, dynamic>.from(await api!.post('/api/me/storage/request', {'plan': planId}));
+  /// Niveau de remplissage : ok, warn (80 %), critical (95 %), full (envoi bloqué).
+  String storageLevel = 'ok';
+  double storageRatio = 0;
+
+  void _applyStorage(Map<String, dynamic> s) {
+    final used = (s['used'] as num?) ?? 0, quota = (s['quota'] as num?) ?? 1;
+    final level = s['level'] as String? ?? 'ok';
+    final ratio = quota > 0 ? (used / quota).toDouble() : 1.0;
+    final changed = level != storageLevel || (ratio - storageRatio).abs() > 0.005;
+    storageLevel = level;
+    storageRatio = ratio;
+    storageFull = level == 'full';
+    if (changed) notifyListeners();
+    unawaited(_storageAlert(level, ratio));
+  }
+
+  /// Alerte (notification) quand l'espace passe à 80 %, 95 % puis plein — une fois par palier.
+  Future<void> _storageAlert(String level, double ratio) async {
+    const rank = {'ok': 0, 'warn': 1, 'critical': 2, 'full': 3};
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'axis_storage_alert_${myId ?? ''}';
+    final last = prefs.getInt(key) ?? 0;
+    final now = rank[level] ?? 0;
+    if (now == last) return;
+    await prefs.setInt(key, now); // redescendu (offre achetée) : les alertes repartent de zéro
+    if (now < last) return;
+    final pct = (ratio * 100).clamp(0, 100).round();
+    await notifier.showStorageAlert(
+        title: now == 3 ? 'Espace de stockage plein' : 'Espace de stockage presque plein ($pct %)',
+        body: now == 3
+            ? 'Tu ne peux plus envoyer de messages, photos, vidéos ni vocaux. Tes discussions restent lisibles. Touche pour choisir une offre.'
+            : 'Choisis une offre avant d’être bloqué. Touche pour voir les offres.');
+  }
+
+  /// Rafraîchit le niveau (après un envoi de fichier, à la connexion…), sans jamais lever d'erreur.
+  Future<void> refreshStorageStatus() async {
+    if (api?.token == null) return;
+    try {
+      await storageInfo();
+    } catch (_) {}
+  }
+
+  /// Notification « espace plein » touchée : ouvre l'écran des offres.
+  void Function()? onOpenStorage;
+
+  /// Demande d'achat : le propriétaire reçoit aussitôt une notification avec sonnerie.
+  /// [year] : un an payé d'avance, avec la remise de l'offre.
+  Future<Map<String, dynamic>> requestStoragePlan(String planId,
+          {String? payerName, String? payerPhone, String? reference, bool year = false}) async =>
+      Map<String, dynamic>.from(await api!.post('/api/me/storage/request', {
+        'plan': planId,
+        'period': year ? 'year' : 'month',
+        if (payerName != null && payerName.trim().isNotEmpty) 'payerName': payerName.trim(),
+        if (payerPhone != null && payerPhone.trim().isNotEmpty) 'payerPhone': payerPhone.trim(),
+        if (reference != null && reference.trim().isNotEmpty) 'reference': reference.trim(),
+      }));
+
+  /// Augmente à chaque nouvelle demande d'achat reçue par le propriétaire : l'Espace propriétaire se recharge.
+  int ownerVersion = 0;
+
+  Future<void> _onOwnerAlert(Map<String, dynamic> p) async {
+    ownerVersion++;
+    notifyListeners();
+    final gb = p['gb'] as num? ?? 0;
+    final size = gb >= 1024 ? '${gb / 1024} To'.replaceAll('.0 ', ' ') : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+    final who = [p['name'], p['phone']].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
+    await notifier.showOwnerAlert(title: 'Demande de stockage : $size${p['period'] == 'year' ? ' pour 1 an' : ''}', body: '$who\n${p['price'] ?? ''} · touche pour valider');
+    // Appli ouverte : courte sonnerie (sauf pendant un appel).
+    if (inForeground && calls.phase == CallPhase.idle) {
+      await ringer.ring();
+      Future.delayed(const Duration(seconds: 6), () {
+        if (calls.phase == CallPhase.idle) ringer.stop();
+      });
+    }
+  }
+
+  /// Cet appareil reçoit (ou ne reçoit plus) les demandes d'achat du serveur.
+  Future<void> _ownerAlerts(bool on, String secret) async {
+    try {
+      await api?.putJson('/api/me/owner-alerts', {'secret': secret, 'on': on});
+    } catch (e) {
+      debugPrint('Alertes du propriétaire : $e');
+    }
+  }
 
   Future<void> cancelStorageRequest() async => api!.delete('/api/me/storage/request');
 
@@ -492,10 +640,13 @@ class AppState extends ChangeNotifier {
     await api!.owner('GET', '/api/admin/check', secret.trim());
     ownerSecret = secret.trim();
     await store.saveOwnerSecret(ownerSecret);
+    unawaited(_ownerAlerts(true, ownerSecret!));
     notifyListeners();
   }
 
   Future<void> lockOwner() async {
+    final s = ownerSecret;
+    if (s != null) await _ownerAlerts(false, s);
     ownerSecret = null;
     await store.saveOwnerSecret(null);
     notifyListeners();
@@ -558,6 +709,7 @@ class AppState extends ChangeNotifier {
       for (final c in conversations) {
         await _loadHistory(c.id);
       }
+      unawaited(refreshStorageStatus());
       final ws = api!.openSocket();
       _ws = ws;
       _wsSub = ws.stream.listen(_onFrame, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
@@ -599,10 +751,13 @@ class AppState extends ChangeNotifier {
         await _receive(Map<String, dynamic>.from(payload['envelope']), payload['serverTs'] as int);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+      } else if (payload['kind'] == 'storage-request') {
+        await _onOwnerAlert(payload);
       } else if (payload['kind'] == 'storage') {
         storageVersion++;
         storageFull = false;
         notifyListeners();
+        unawaited(refreshStorageStatus());
       } else if (payload['kind'] == 'profile') {
         if (payload['business'] == true || payload['refresh'] == true) {
           final uid = payload['userId'] as String;
@@ -852,7 +1007,13 @@ class AppState extends ChangeNotifier {
     }
     content['ts'] = DateTime.now().millisecondsSinceEpoch;
     final env = await encryptMessage(identity!, myId!, convId, recipients, content);
-    final r = await api!.post('/api/messages', {'envelope': env, if (!record) 'silent': true});
+    final dynamic r;
+    try {
+      r = await api!.post('/api/messages', {'envelope': env, if (!record) 'silent': true});
+    } on ApiException catch (e) {
+      if (e.status == 402) unawaited(refreshStorageStatus());
+      rethrow;
+    }
     if (!record) return;
     await _append(
         ChatMessage(id: env['id'], convId: convId, senderId: myId!, senderName: myName, ts: r['serverTs'], content: content));
@@ -882,6 +1043,7 @@ class AppState extends ChangeNotifier {
                     : 'file';
     _fileCache[blobId] = bytes;
     await _send(convId, {'type': type, 'name': name, 'size': bytes.length, 'blob': blobId, 'key': enc.key, 'nonce': enc.nonce, ...?extra});
+    unawaited(refreshStorageStatus()); // alerte dès que l'espace approche de la limite
   }
 
   Future<Uint8List> fetchAttachment(Map<String, dynamic> content) async {
@@ -917,6 +1079,10 @@ class AppState extends ChangeNotifier {
       onOpenConversation?.call(payload.substring(5));
     } else if (payload == 'calls') {
       tab.value = 1;
+    } else if (payload == 'owner' && ownerSecret != null) {
+      onOpenOwner?.call();
+    } else if (payload == 'storage') {
+      onOpenStorage?.call();
     }
   }
 
@@ -925,6 +1091,16 @@ class AppState extends ChangeNotifier {
     // Mobile : on demande l'autorisation au démarrage. Web : il faut un bouton (onglet Outils).
     if (!kIsWeb) await notifier.requestPermission();
     if (backgroundService) await notifier.setBackgroundService(true);
+    // Propriétaire déjà déverrouillé (version précédente) : on abonne cet appareil aux demandes d'achat.
+    final s = ownerSecret;
+    if (s != null) {
+      unawaited(Future(() async {
+        for (var i = 0; i < 10 && api?.token == null; i++) {
+          await Future.delayed(const Duration(seconds: 2));
+        }
+        await _ownerAlerts(true, s);
+      }));
+    }
     await _registerPush();
   }
 

@@ -235,7 +235,15 @@ test('sauvegarde chiffrée des clés : reconnexion avec mot de passe, essais lim
   assert.equal((await a.call('PUT', '/api/me/backup', backup)).ok, true);
   assert.equal((await a.call('GET', '/api/me')).hasBackup, true);
   const post = (path: string, body: object) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  assert.deepEqual(await (await post('/api/backup/params', { username: 'awa' })).json(), { salt: 'c2FsdA==', iter: 200000, kdf: 'pbkdf2-sha256' });
+  assert.deepEqual(await (await post('/api/backup/params', { username: 'awa' })).json(), { salt: 'c2FsdA==', iter: 200000, kdf: 'pbkdf2-sha256', username: 'awa' });
+  // Connexion par numéro de téléphone (empreinte) au lieu du nom d'utilisateur.
+  const ph = createHash('sha256').update('axis-phone-v1:+22370112233').digest('hex');
+  assert.equal((await post('/api/backup/params', { phoneHash: ph })).status, 404);
+  await a.call('PUT', '/api/me/phone', { phoneHash: ph });
+  assert.equal((await (await post('/api/backup/params', { phoneHash: ph })).json()).username, 'awa');
+  const byPhone = await (await post('/api/backup/fetch', { phoneHash: ph, auth })).json();
+  assert.equal(byPhone.username, 'awa');
+  assert.equal(byPhone.ct, backup.ct);
   assert.equal((await post('/api/backup/fetch', { username: 'awa', auth: 'faux' })).status, 401);
   const ok = await (await post('/api/backup/fetch', { username: 'awa', auth })).json();
   assert.equal(ok.ct, backup.ct);

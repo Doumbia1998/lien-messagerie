@@ -1,21 +1,36 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config.dart' show androidApkUrl;
 
+import '../state/app_state.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
 import 'storage_screen.dart' show storageSize;
 
 /// Espace propriétaire : invitations et comptes du serveur, sans passer par le terminal.
 class OwnerScreen extends StatefulWidget {
-  const OwnerScreen({super.key});
+  /// 0 : réglages, invitations et comptes ; 1 : paiements de stockage.
+  final int initialTab;
+  const OwnerScreen({super.key, this.initialTab = 0});
   @override
   State<OwnerScreen> createState() => _OwnerScreenState();
 }
 
-class _OwnerScreenState extends State<OwnerScreen> {
+class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 2, vsync: this, initialIndex: widget.initialTab)
+    ..addListener(() => setState(() {}));
+  int _seenOwnerVersion = -1;
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
   List<Map<String, dynamic>> _invites = [];
   List<Map<String, dynamic>> _users = [];
   Map<String, dynamic>? _status;
@@ -121,15 +136,11 @@ class _OwnerScreenState extends State<OwnerScreen> {
   // ---------- espace de stockage ----------
   List<Map<String, dynamic>> get _plans => [for (final p in (_storage?['plans'] as List? ?? const [])) Map<String, dynamic>.from(p)];
 
-  String _planLabel(String? id) {
-    final p = _plans.where((p) => p['id'] == id).firstOrNull;
-    return p == null ? 'une offre' : '${_gbText(p['gb'] as num)} (${p['price']})';
-  }
-
   static String _plainNumber(num v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
 
-  static String _gbText(num gb) =>
-      gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+  static String _gbText(num gb) => gb >= 1024
+      ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To'
+      : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
 
   Future<void> _saveStorage(Map<String, dynamic> body) async {
     try {
@@ -166,10 +177,15 @@ class _OwnerScreenState extends State<OwnerScreen> {
 
   Future<void> _editPlans() async {
     final rows = [
-      for (final p in _plans) (TextEditingController(text: '${p['gb']}'), TextEditingController(text: '${p['price']}')),
+      for (final p in _plans)
+        (
+          TextEditingController(text: _plainNumber(p['gb'] as num)),
+          TextEditingController(text: '${p['price']}'),
+          TextEditingController(text: p['yearDiscount'] == null ? '' : _plainNumber(p['yearDiscount'] as num)),
+        ),
     ];
     while (rows.length < 6) {
-      rows.add((TextEditingController(), TextEditingController()));
+      rows.add((TextEditingController(), TextEditingController(), TextEditingController()));
     }
     final ok = await showDialog<bool>(
       context: context,
@@ -177,8 +193,9 @@ class _OwnerScreenState extends State<OwnerScreen> {
         title: const Text('Offres de stockage'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Taille en Go (1 To = 1024 Go) et prix de chaque offre. Laisse une ligne vide pour la retirer.'),
-            for (final (gb, price) in rows)
+            const Text('Taille en Go (1 To = 1024 Go), prix par mois et remise si la personne paie un an d’un coup '
+                '(le prix par an est calculé tout seul). Laisse une ligne vide pour la retirer.'),
+            for (final (gb, price, discount) in rows)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Row(children: [
@@ -192,7 +209,17 @@ class _OwnerScreenState extends State<OwnerScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: TextField(controller: price, decoration: const InputDecoration(labelText: 'Prix', hintText: '500 FCFA / mois')),
+                    child: TextField(
+                        controller: price, decoration: const InputDecoration(labelText: 'Prix / mois', hintText: '500 FCFA / mois')),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 84,
+                    child: TextField(
+                      controller: discount,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Remise/an', suffixText: '%'),
+                    ),
                   ),
                 ]),
               ),
@@ -206,10 +233,16 @@ class _OwnerScreenState extends State<OwnerScreen> {
     );
     if (ok != true || !mounted) return;
     final plans = <Map<String, dynamic>>[];
-    for (final (gb, price) in rows) {
+    for (final (gb, price, discount) in rows) {
       final g = double.tryParse(gb.text.replaceAll(',', '.').trim());
       if (g == null || g <= 0 || price.text.trim().isEmpty) continue;
-      plans.add({'id': 'p${g.toString().replaceAll('.', '')}', 'gb': g, 'price': price.text.trim()});
+      final d = double.tryParse(discount.text.replaceAll(',', '.').replaceAll('%', '').trim());
+      plans.add({
+        'id': 'p${_plainNumber(g).replaceAll('.', '')}',
+        'gb': g,
+        'price': price.text.trim(),
+        if (d != null) 'yearDiscount': d, // vide : remise par défaut selon la taille
+      });
     }
     if (plans.isEmpty) return showError(context, 'Garde au moins une offre');
     await _saveStorage({'plans': plans});
@@ -250,17 +283,15 @@ class _OwnerScreenState extends State<OwnerScreen> {
       await _load();
       if (mounted) {
         final who = (u['displayName'] ?? u['username']) as String;
-        showError(context, gb == null ? '$who revient à l’offre gratuite.' : '$who a maintenant ${_gbText(gb)}${days != null ? ' pour $days jours' : ''}.');
+        showError(
+            context,
+            gb == null
+                ? '$who revient à l’offre gratuite.'
+                : '$who a maintenant ${_gbText(gb)}${days != null ? ' pour $days jours' : ''}.');
       }
     } catch (e) {
       if (mounted) showError(context, e);
     }
-  }
-
-  Future<void> _activateRequest(Map<String, dynamic> u) async {
-    final plan = _plans.where((p) => p['id'] == (u['storage']['request'] as Map)['plan']).firstOrNull;
-    if (plan == null) return _editUserStorage(u);
-    await _setUserStorage(u, plan['gb'] as num, 30);
   }
 
   Future<void> _editUserStorage(Map<String, dynamic> u) async {
@@ -278,8 +309,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
             Text('Utilisé : ${storageSize(st['used'] as num)} sur ${storageSize(st['quota'] as num)}'),
             const SizedBox(height: 12),
             Wrap(spacing: 8, children: [
-              for (final p in _plans)
-                ActionChip(label: Text(_gbText(p['gb'] as num)), onPressed: () => setD(() => c.text = '${p['gb']}')),
+              for (final p in _plans) ActionChip(label: Text(_gbText(p['gb'] as num)), onPressed: () => setD(() => c.text = '${p['gb']}')),
             ]),
             TextField(
               controller: c,
@@ -484,9 +514,18 @@ class _OwnerScreenState extends State<OwnerScreen> {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
+    if (_seenOwnerVersion != state.ownerVersion) {
+      // Nouvelle demande d'achat reçue : comptes et demandes rechargés.
+      if (_seenOwnerVersion != -1) WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+      _seenOwnerVersion = state.ownerVersion;
+    }
     return Scaffold(
       appBar: AppBar(
         title: const Text('Espace propriétaire'),
+        bottom: TabBar(controller: _tabs, tabs: const [
+          Tab(icon: Icon(Icons.tune), text: 'Réglages'),
+          Tab(icon: Icon(Icons.receipt_long_outlined), text: 'Paiements'),
+        ]),
         actions: [
           IconButton(tooltip: 'Actualiser', icon: const Icon(Icons.refresh), onPressed: _load),
           IconButton(
@@ -499,170 +538,183 @@ class _OwnerScreenState extends State<OwnerScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Créer une invitation'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.only(bottom: 96),
-                children: [
-                  _Header('État du serveur'),
-                  ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Serveur'), subtitle: Text(state.api?.baseUrl ?? '')),
-                  if (_status != null) ...[
-                    _StatusTile(
-                      ok: _status!['push'] == true,
-                      title: 'Réveil des téléphones (Firebase)',
-                      okText: 'Activé : les appels et messages arrivent même appli fermée',
-                      koText: 'Désactivé : ajoute AXIS_FCM_SERVICE_ACCOUNT dans Coolify (clé du compte de service) puis Redeploy',
-                    ),
-                    _StatusTile(
-                      ok: _status!['turn'] == true,
-                      title: 'Relais d’appel (TURN)',
-                      okText: 'Configuré',
-                      koText: 'Absent : les appels peuvent échouer sur les réseaux mobiles',
-                    ),
-                    const Divider(),
-                  ],
-                  _Header('Comptes Business (${_businesses.length})'),
+      floatingActionButton: _tabs.index != 0
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _create,
+              icon: const Icon(Icons.person_add_alt_1),
+              label: const Text('Créer une invitation'),
+            ),
+      body: TabBarView(controller: _tabs, children: [
+        _settingsTab(context, state, cs),
+        PaymentsReport(version: state.ownerVersion, onChanged: _load),
+      ]),
+    );
+  }
+
+  Widget _settingsTab(BuildContext context, AppState state, ColorScheme cs) {
+    return _loading
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 96),
+              children: [
+                _Header('État du serveur'),
+                ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Serveur'), subtitle: Text(state.api?.baseUrl ?? '')),
+                if (_status != null) ...[
+                  _StatusTile(
+                    ok: _status!['push'] == true,
+                    title: 'Réveil des téléphones (Firebase)',
+                    okText: 'Activé : les appels et messages arrivent même appli fermée',
+                    koText: 'Désactivé : ajoute AXIS_FCM_SERVICE_ACCOUNT dans Coolify (clé du compte de service) puis Redeploy',
+                  ),
+                  _StatusTile(
+                    ok: _status!['turn'] == true,
+                    title: 'Relais d’appel (TURN)',
+                    okText: 'Configuré',
+                    koText: 'Absent : les appels peuvent échouer sur les réseaux mobiles',
+                  ),
+                  const Divider(),
+                ],
+                _Header('Comptes Business (${_businesses.length})'),
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: const Text('Comment te payer'),
+                  subtitle: Text(
+                      _payment == null || _payment!.isEmpty ? 'Non renseigné : touche pour écrire ton numéro et le prix' : _payment!,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: _editPayment,
+                ),
+                for (final b in _businesses)
+                  ListTile(
+                    leading: Avatar(b['name'] as String, userId: b['userId'] as String),
+                    title: NameWithBadge(b['name'] as String, verified: b['status'] == 'active'),
+                    subtitle: Text([
+                      switch (b['status']) { 'active' => '✅ actif', 'suspended' => '⏸ suspendu', _ => '⏳ en attente de paiement' },
+                      'compte ${b['username']}',
+                      if (b['category'] != null) b['category'],
+                      '${b['items']} article(s)',
+                    ].join(' · ')),
+                    trailing: b['status'] == 'active'
+                        ? TextButton(onPressed: () => _setBusinessStatus(b, 'suspended'), child: const Text('Suspendre'))
+                        : FilledButton(onPressed: () => _setBusinessStatus(b, 'active'), child: const Text('Activer')),
+                  ),
+                const Divider(),
+                if (_storage != null) ...[
+                  _Header('Espace de stockage'),
+                  ListTile(
+                    leading: const Icon(Icons.card_giftcard_outlined),
+                    title: const Text('Espace gratuit par personne'),
+                    subtitle: Text('${_gbText(_storage!['freeGb'] as num)} : sauvegarde des discussions et médias importés de WhatsApp'),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: _editFreeSpace,
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.sell_outlined),
+                    title: const Text('Offres et prix'),
+                    subtitle: Text(_plans
+                        .map((p) => '${_gbText(p['gb'] as num)} : ${p['price']}'
+                            '${p['yearPrice'] != null ? ' · ${p['yearPrice']} (−${_plainNumber(p['yearDiscount'] as num)} %)' : ''}')
+                        .join('\n')),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: _editPlans,
+                  ),
                   ListTile(
                     leading: const Icon(Icons.payments_outlined),
-                    title: const Text('Comment te payer'),
+                    title: const Text('Comment te payer (stockage)'),
                     subtitle: Text(
-                        _payment == null || _payment!.isEmpty ? 'Non renseigné : touche pour écrire ton numéro et le prix' : _payment!,
+                        (_storage!['payment'] as String?)?.isNotEmpty == true
+                            ? _storage!['payment'] as String
+                            : 'Non renseigné : touche pour écrire ton numéro Mobile Money',
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis),
                     trailing: const Icon(Icons.edit_outlined),
-                    onTap: _editPayment,
+                    onTap: _editStoragePayment,
                   ),
-                  for (final b in _businesses)
-                    ListTile(
-                      leading: Avatar(b['name'] as String, userId: b['userId'] as String),
-                      title: NameWithBadge(b['name'] as String, verified: b['status'] == 'active'),
-                      subtitle: Text([
-                        switch (b['status']) { 'active' => '✅ actif', 'suspended' => '⏸ suspendu', _ => '⏳ en attente de paiement' },
-                        'compte ${b['username']}',
-                        if (b['category'] != null) b['category'],
-                        '${b['items']} article(s)',
-                      ].join(' · ')),
-                      trailing: b['status'] == 'active'
-                          ? TextButton(onPressed: () => _setBusinessStatus(b, 'suspended'), child: const Text('Suspendre'))
-                          : FilledButton(onPressed: () => _setBusinessStatus(b, 'active'), child: const Text('Activer')),
-                    ),
-                  const Divider(),
-                  if (_storage != null) ...[
-                    _Header('Espace de stockage'),
-                    ListTile(
-                      leading: const Icon(Icons.card_giftcard_outlined),
-                      title: const Text('Espace gratuit par personne'),
-                      subtitle: Text('${_gbText(_storage!['freeGb'] as num)} : sauvegarde des discussions et médias importés de WhatsApp'),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _editFreeSpace,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.sell_outlined),
-                      title: const Text('Offres et prix'),
-                      subtitle: Text(_plans.map((p) => '${_gbText(p['gb'] as num)} : ${p['price']}').join('\n')),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _editPlans,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.payments_outlined),
-                      title: const Text('Comment te payer (stockage)'),
-                      subtitle: Text(
-                          (_storage!['payment'] as String?)?.isNotEmpty == true
-                              ? _storage!['payment'] as String
-                              : 'Non renseigné : touche pour écrire ton numéro Mobile Money',
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis),
-                      trailing: const Icon(Icons.edit_outlined),
-                      onTap: _editStoragePayment,
-                    ),
-                    for (final u in _users.where((u) => (u['storage'] as Map?)?['request'] != null))
-                      ListTile(
-                        leading: const Icon(Icons.hourglass_top_rounded),
-                        title: Text('${u['displayName'] ?? u['username']} demande ${_planLabel((u['storage']['request'] as Map)['plan'] as String?)}'),
-                        subtitle: Text('Demande ${formatTime((u['storage']['request'] as Map)['at'] as int)} · '
-                            'active après avoir reçu le paiement'),
-                        trailing: FilledButton(onPressed: () => _activateRequest(u), child: const Text('Activer')),
-                        onLongPress: () => _editUserStorage(u),
-                      ),
-                    const Divider(),
-                  ],
-                  _Header('Inscriptions'),
-                  SwitchListTile(
-                    secondary: const Icon(Icons.how_to_reg_outlined),
-                    title: const Text('Inscriptions libres'),
-                    subtitle: Text(_openRegistration
-                        ? 'Ouvert : n’importe qui avec l’appli peut créer un compte sans code'
-                        : 'Fermé : il faut un code d’invitation pour créer un compte'),
-                    value: _openRegistration,
-                    onChanged: (v) async {
-                      try {
-                        await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'openRegistration': v});
-                        setState(() => _openRegistration = v);
-                      } catch (e) {
-                        if (context.mounted) showError(context, e);
-                      }
-                    },
+                  ListTile(
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: const Text('Demandes d’achat et rapport des paiements'),
+                    subtitle: Text(() {
+                      final n = _users.where((u) => (u['storage'] as Map?)?['request'] != null).length;
+                      return n == 0 ? 'Aucune demande en attente' : '$n demande(s) en attente de validation';
+                    }()),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => _tabs.animateTo(1),
                   ),
                   const Divider(),
-                  _Header('Invitations en attente (${_invites.length})'),
-                  if (_invites.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Text('Aucune. Touche « Créer une invitation » pour ajouter quelqu’un.',
-                          style: TextStyle(color: cs.onSurfaceVariant)),
-                    ),
-                  for (final i in _invites)
-                    ListTile(
-                      leading: const Icon(Icons.mail_outline),
-                      title: Text(i['code'] as String, style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 1)),
-                      subtitle: Text([
-                        if (i['note'] != null) i['note'],
-                        if (i['username'] != null) 'nom : ${i['username']}',
-                        'créée ${formatTime(i['createdAt'] as int)}',
-                      ].join(' · ')),
-                      onTap: () => _show(i['code'] as String, i['username'] as String?),
-                      trailing: IconButton(
-                          tooltip: 'Annuler l’invitation', icon: const Icon(Icons.close), onPressed: () => _revoke(i['code'] as String)),
-                    ),
-                  const Divider(),
-                  _Header('Comptes (${_users.length})'),
-                  for (final u in _users)
-                    ListTile(
-                      leading: Avatar((u['displayName'] ?? u['username']) as String, userId: u['id'] as String),
-                      title: Text((u['displayName'] ?? u['username']) as String),
-                      subtitle: Text([
-                        'identifiant ${u['username']}',
-                        u['online'] == true ? '🟢 connecté' : '⚪ hors ligne',
-                        if (u['pushDevices'] != null)
-                          (u['pushDevices'] as int) > 0 ? '🔔 réveil activé' : '🔕 pas de réveil (appli 1.3+ à ouvrir une fois)',
-                        'inscrit ${formatTime(u['createdAt'] as int)}',
-                        if (u['storage'] != null) _storageLine(u),
-                      ].join(' · ')),
-                      trailing: PopupMenuButton<String>(
-                        onSelected: (v) {
-                          if (v == 'rename') _renameUser(u);
-                          if (v == 'storage') _editUserStorage(u);
-                          if (v == 'delete') _deleteUser(u);
-                        },
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'rename', child: Text('Renommer')),
-                          if (u['storage'] != null) const PopupMenuItem(value: 'storage', child: Text('Espace de stockage…')),
-                          if (u['id'] != state.myId)
-                            PopupMenuItem(value: 'delete', child: Text('Supprimer le compte', style: TextStyle(color: cs.error))),
-                        ],
-                      ),
-                    ),
                 ],
-              ),
+                _Header('Inscriptions'),
+                SwitchListTile(
+                  secondary: const Icon(Icons.how_to_reg_outlined),
+                  title: const Text('Inscriptions libres'),
+                  subtitle: Text(_openRegistration
+                      ? 'Ouvert : n’importe qui avec l’appli peut créer un compte sans code'
+                      : 'Fermé : il faut un code d’invitation pour créer un compte'),
+                  value: _openRegistration,
+                  onChanged: (v) async {
+                    try {
+                      await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'openRegistration': v});
+                      setState(() => _openRegistration = v);
+                    } catch (e) {
+                      if (context.mounted) showError(context, e);
+                    }
+                  },
+                ),
+                const Divider(),
+                _Header('Invitations en attente (${_invites.length})'),
+                if (_invites.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: Text('Aucune. Touche « Créer une invitation » pour ajouter quelqu’un.',
+                        style: TextStyle(color: cs.onSurfaceVariant)),
+                  ),
+                for (final i in _invites)
+                  ListTile(
+                    leading: const Icon(Icons.mail_outline),
+                    title: Text(i['code'] as String, style: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 1)),
+                    subtitle: Text([
+                      if (i['note'] != null) i['note'],
+                      if (i['username'] != null) 'nom : ${i['username']}',
+                      'créée ${formatTime(i['createdAt'] as int)}',
+                    ].join(' · ')),
+                    onTap: () => _show(i['code'] as String, i['username'] as String?),
+                    trailing: IconButton(
+                        tooltip: 'Annuler l’invitation', icon: const Icon(Icons.close), onPressed: () => _revoke(i['code'] as String)),
+                  ),
+                const Divider(),
+                _Header('Comptes (${_users.length})'),
+                for (final u in _users)
+                  ListTile(
+                    leading: Avatar((u['displayName'] ?? u['username']) as String, userId: u['id'] as String),
+                    title: Text((u['displayName'] ?? u['username']) as String),
+                    subtitle: Text([
+                      'identifiant ${u['username']}',
+                      u['online'] == true ? '🟢 connecté' : '⚪ hors ligne',
+                      if (u['pushDevices'] != null)
+                        (u['pushDevices'] as int) > 0 ? '🔔 réveil activé' : '🔕 pas de réveil (appli 1.3+ à ouvrir une fois)',
+                      'inscrit ${formatTime(u['createdAt'] as int)}',
+                      if (u['storage'] != null) _storageLine(u),
+                    ].join(' · ')),
+                    trailing: PopupMenuButton<String>(
+                      onSelected: (v) {
+                        if (v == 'rename') _renameUser(u);
+                        if (v == 'storage') _editUserStorage(u);
+                        if (v == 'delete') _deleteUser(u);
+                      },
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                        if (u['storage'] != null) const PopupMenuItem(value: 'storage', child: Text('Espace de stockage…')),
+                        if (u['id'] != state.myId)
+                          PopupMenuItem(value: 'delete', child: Text('Supprimer le compte', style: TextStyle(color: cs.error))),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-    );
+          );
   }
 }
 
@@ -686,4 +738,301 @@ class _StatusTile extends StatelessWidget {
         title: Text(title),
         subtitle: Text(ok ? okText : koText),
       );
+}
+
+/// Rapport des paiements de stockage : qui a payé, quel numéro, quelle offre, combien, quand, et le statut.
+class PaymentsReport extends StatefulWidget {
+  final int version; // change à chaque nouvelle demande : la liste se recharge
+  final VoidCallback onChanged;
+  const PaymentsReport({super.key, required this.version, required this.onChanged});
+  @override
+  State<PaymentsReport> createState() => _PaymentsReportState();
+}
+
+class _PaymentsReportState extends State<PaymentsReport> {
+  List<Map<String, dynamic>> _list = [];
+  Map<String, dynamic> _sum = {};
+  String _filter = '';
+  bool _loading = true;
+  Object? _error;
+
+  static const _statusText = {'pending': 'En attente', 'validated': 'Validé', 'rejected': 'Refusé', 'cancelled': 'Annulé'};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(PaymentsReport old) {
+    super.didUpdateWidget(old);
+    if (old.version != widget.version) _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await AppScope.read(context).ownerCall('GET', '/api/admin/payments${_filter.isEmpty ? '' : '?status=$_filter'}');
+      if (!mounted) return;
+      setState(() {
+        _list = [for (final p in r['payments'] as List) Map<String, dynamic>.from(p)];
+        _sum = Map<String, dynamic>.from(r['summary'] as Map);
+        _loading = false;
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = e;
+        });
+      }
+    }
+  }
+
+  static String _date(int? ms, {bool time = true}) {
+    if (ms == null) return '—';
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}/${two(d.month)}/${d.year}${time ? ' ${two(d.hour)}:${two(d.minute)}' : ''}';
+  }
+
+  static String _money(num? n) {
+    if (n == null) return '—';
+    final s = n.round().toString();
+    final b = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) b.write(' ');
+      b.write(s[i]);
+    }
+    return '$b FCFA';
+  }
+
+  static String _period(Map<String, dynamic> p) => p['period'] == 'year' ? '1 an' : '${p['days'] ?? 30} jours';
+
+  static String _gb(num gb) => gb >= 1024
+      ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To'
+      : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+
+  Future<void> _decide(Map<String, dynamic> p, bool validate) async {
+    final who = p['payerName'] ?? p['username'];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(validate ? 'Valider le paiement ?' : 'Refuser la demande ?'),
+        content: Text(validate
+            ? 'As-tu bien reçu ${_money(p['amount'] as num?)} de $who (${p['payerPhone'] ?? 'numéro non indiqué'}) ?\n\n'
+                '${_gb(p['gb'] as num)} seront activés aussitôt pour ${_period(p)}.'
+            : 'La demande de $who sera retirée. La personne pourra en refaire une.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(validate ? 'Oui, valider' : 'Refuser')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).ownerCall('POST', '/api/admin/payments/${p['id']}/${validate ? 'validate' : 'reject'}', {});
+      await _load();
+      widget.onChanged();
+      if (mounted) showError(context, validate ? 'Validé : $who a maintenant ${_gb(p['gb'] as num)}.' : 'Demande refusée.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Export du rapport (CSV, s'ouvre dans Excel ou Google Sheets).
+  Future<void> _export() async {
+    String cell(Object? v) => '"${(v ?? '').toString().replaceAll('"', '""')}"';
+    final rows = [
+      [
+        'Date de la demande',
+        'Nom',
+        'Numéro',
+        'Compte',
+        'Offre',
+        'Durée',
+        'Prix',
+        'Montant (FCFA)',
+        'Référence',
+        'Statut',
+        'Validé le',
+        'Expire le'
+      ],
+      for (final p in _list)
+        [
+          _date(p['requestedAt'] as int?),
+          p['payerName'],
+          p['payerPhone'],
+          p['username'],
+          _gb(p['gb'] as num),
+          _period(p),
+          p['price'],
+          p['amount'],
+          p['reference'],
+          _statusText[p['status']] ?? p['status'],
+          p['status'] == 'validated' ? _date(p['decidedAt'] as int?) : '',
+          _date(p['expiresAt'] as int?, time: false),
+        ],
+    ];
+    final csv = rows.map((r) => r.map(cell).join(';')).join('\r\n');
+    final bytes = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(csv)]); // BOM : accents corrects dans Excel
+    final d = DateTime.now();
+    final name = 'paiements-axis-free-${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}.csv';
+    try {
+      await SharePlus.instance.share(ShareParams(
+          files: [XFile.fromData(bytes, mimeType: 'text/csv', name: name)], fileNameOverrides: [name], subject: 'Rapport des paiements'));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_error != null) {
+      return Center(
+          child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Rapport indisponible (serveur pas encore à jour ? Fais Redeploy dans Coolify).\n\n$_error',
+                  textAlign: TextAlign.center)));
+    }
+    Widget stat(String label, String value, String sub, Color color) => Expanded(
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: text.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                const SizedBox(height: 4),
+                Text(value, style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700, color: color)),
+                Text(sub, style: text.bodySmall),
+              ]),
+            ),
+          ),
+        );
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+        Row(children: [
+          stat('En attente', '${_sum['pending'] ?? 0}', _money(_sum['pendingAmount'] as num?), Colors.orange),
+          stat('Ce mois-ci', _money(_sum['monthAmount'] as num?), '${_sum['monthValidated'] ?? 0} paiement(s)', Colors.green),
+        ]),
+        Row(children: [
+          stat('Total encaissé', _money(_sum['validatedAmount'] as num?), '${_sum['validated'] ?? 0} paiement(s) validé(s)', cs.primary),
+          stat('Refusées', '${_sum['rejected'] ?? 0}', 'paiement non reçu', cs.error),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final f in const [
+                  ('', 'Tous'),
+                  ('pending', 'En attente'),
+                  ('validated', 'Validés'),
+                  ('rejected', 'Refusés'),
+                  ('cancelled', 'Annulés')
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(f.$2),
+                      selected: _filter == f.$1,
+                      onSelected: (_) {
+                        setState(() => _filter = f.$1);
+                        _load();
+                      },
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+          IconButton(tooltip: 'Exporter (Excel)', icon: const Icon(Icons.ios_share), onPressed: _list.isEmpty ? null : _export),
+        ]),
+        const SizedBox(height: 8),
+        if (_list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+                'Aucun paiement pour l’instant. Quand quelqu’un choisit une offre de stockage, '
+                'tu reçois une notification avec sonnerie et la demande apparaît ici.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+        for (final p in _list) _card(context, p),
+      ]),
+    );
+  }
+
+  Widget _card(BuildContext context, Map<String, dynamic> p) {
+    final cs = Theme.of(context).colorScheme;
+    final status = p['status'] as String;
+    final color = switch (status) { 'validated' => Colors.green, 'pending' => Colors.orange, 'rejected' => cs.error, _ => cs.outline };
+    Widget line(IconData icon, String label, String value, {VoidCallback? onTap}) => InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Icon(icon, size: 16, color: cs.onSurfaceVariant),
+              const SizedBox(width: 8),
+              SizedBox(width: 92, child: Text(label, style: TextStyle(color: cs.onSurfaceVariant))),
+              Expanded(child: Text(value, style: const TextStyle(fontWeight: FontWeight.w500))),
+            ]),
+          ),
+        );
+    final phone = p['payerPhone'] as String?;
+    return Card(
+      shape: status == 'pending'
+          ? RoundedRectangleBorder(side: BorderSide(color: color, width: 1.5), borderRadius: BorderRadius.circular(12))
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Text('${p['payerName'] ?? p['displayName'] ?? p['username']}',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            ),
+            Chip(
+              label: Text(_statusText[status] ?? status, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
+              side: BorderSide(color: color),
+              visualDensity: VisualDensity.compact,
+            ),
+          ]),
+          line(Icons.phone_outlined, 'Numéro', phone ?? '—',
+              onTap: phone == null
+                  ? null
+                  : () {
+                      Clipboard.setData(ClipboardData(text: phone));
+                      showError(context, 'Numéro copié');
+                    }),
+          line(Icons.cloud_outlined, 'Offre', '${_gb(p['gb'] as num)} · ${_period(p)}'),
+          line(Icons.sell_outlined, 'Prix', '${p['price']}'),
+          line(Icons.payments_outlined, 'Montant', _money(p['amount'] as num?)),
+          line(Icons.schedule, 'Demandé le', _date(p['requestedAt'] as int?)),
+          if (p['reference'] != null) line(Icons.receipt_long_outlined, 'Référence', p['reference'] as String),
+          line(Icons.alternate_email, 'Compte', '${p['username'] ?? '—'}${p['accountDeleted'] == true ? ' (supprimé)' : ''}'),
+          if (status == 'validated') ...[
+            line(Icons.check_circle_outline, 'Validé le', _date(p['decidedAt'] as int?)),
+            if (p['expiresAt'] != null) line(Icons.event_outlined, 'Expire le', _date(p['expiresAt'] as int?, time: false)),
+          ],
+          if (status == 'rejected' || status == 'cancelled')
+            line(Icons.event_busy_outlined, status == 'rejected' ? 'Refusé le' : 'Annulé le', _date(p['decidedAt'] as int?)),
+          if (status == 'pending')
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(onPressed: () => _decide(p, false), child: const Text('Refuser')),
+                const SizedBox(width: 8),
+                FilledButton.icon(
+                    onPressed: () => _decide(p, true), icon: const Icon(Icons.check), label: const Text('Valider et activer')),
+              ]),
+            ),
+        ]),
+      ),
+    );
+  }
 }
