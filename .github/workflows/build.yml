@@ -100,6 +100,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: macos, path: AxisFree-macos.zip }
 
+  ios:
+    name: iPhone (IPA non signée)
+    needs: app-tests
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      # Sans compte Apple Developer : IPA non signée, à installer avec Sideloadly ou AltStore (signée avec ton identifiant Apple).
+      - run: cd app && flutter build ios --release --no-codesign
+      - run: |
+          mkdir -p Payload
+          cp -R app/build/ios/iphoneos/Runner.app Payload/
+          zip -qry AxisFree-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with: { name: ios, path: AxisFree-ios-unsigned.ipa }
+
   linux:
     name: Linux
     needs: app-tests
@@ -153,7 +171,7 @@ jobs:
     name: Publier la version
     # Chaque envoi sur main publie (ou met à jour) la version indiquée dans app/pubspec.yaml.
     if: always() && needs.android.result == 'success' && needs.web.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-    needs: [server, android, windows, macos, linux, web]
+    needs: [server, android, windows, macos, ios, linux, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -174,5 +192,6 @@ jobs:
             AxisFree-android.apk
             AxisFree-windows.zip
             AxisFree-macos.zip
+            AxisFree-ios-unsigned.ipa
             AxisFree-linux.tar.gz
             AxisFree-web.tar.gz
