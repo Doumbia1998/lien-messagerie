@@ -21,6 +21,7 @@ class Updater {
   static String? _installed;
 
   static Future<String> installedVersion() async {
+    if (kIsWeb) return appVersion; // version compilée (version.json peut déjà être plus récent)
     if (_installed != null) return _installed!;
     final info = await PackageInfo.fromPlatform();
     return _installed = info.version;
@@ -55,6 +56,14 @@ class Updater {
       }
     }
     return AppRelease(latest, (j['body'] as String? ?? '').trim(), j['html_url'] as String? ?? 'https://github.com/$releasesRepo/releases/latest', apkUrl, sha);
+  }
+
+  /// Version web (iPhone, navigateur) : le serveur a-t-il une version plus récente que celle chargée ?
+  static Future<String?> checkWeb() async {
+    final r = await http.get(Uri.base.resolve('version.json?t=${DateTime.now().millisecondsSinceEpoch}')).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200) return null;
+    final v = (jsonDecode(r.body) as Map<String, dynamic>)['version'] as String?;
+    return v != null && compare(v, appVersion) > 0 ? v : null;
   }
 
   static bool get canInstallInApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;

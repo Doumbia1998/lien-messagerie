@@ -253,7 +253,7 @@ class _ToolsTabState extends State<ToolsTab> {
         const SizedBox(height: 16),
         Center(
           child: FutureBuilder<String>(
-            future: kIsWeb ? Future.value('1.8') : Updater.installedVersion(),
+            future: Updater.installedVersion(),
             builder: (_, v) => Text('$appName · ${v.data ?? ''}', style: Theme.of(context).textTheme.bodySmall),
           ),
         ),

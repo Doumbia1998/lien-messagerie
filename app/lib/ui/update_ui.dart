@@ -23,9 +23,55 @@ class _UpdateGateState extends State<UpdateGate> {
   @override
   void initState() {
     super.initState();
-    if (!kIsWeb && !_checkedThisRun) {
+    if (kIsWeb) {
+      // iPhone / navigateur : on vérifie au démarrage, au retour dans l'appli et toutes les 30 minutes.
+      Timer(const Duration(seconds: 4), _web);
+      _webTimer = Timer.periodic(const Duration(minutes: 30), (_) => _web());
+      _life = AppLifecycleListener(onResume: _web);
+    } else if (!_checkedThisRun) {
       _checkedThisRun = true;
       Timer(const Duration(seconds: 4), _auto);
+    }
+  }
+
+  Timer? _webTimer;
+  AppLifecycleListener? _life;
+  bool _webShown = false;
+
+  @override
+  void dispose() {
+    _webTimer?.cancel();
+    _life?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _web() async {
+    if (_webShown || !mounted) return;
+    try {
+      final v = await Updater.checkWeb();
+      if (v == null || !mounted) return;
+      _webShown = true;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.system_update),
+          title: Text('Nouvelle version $v'),
+          content: const Text('Une mise à jour d’Axis Free est disponible. Recharge pour l’utiliser : tes discussions sont conservées.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Recharger')),
+          ],
+        ),
+      );
+      if (go == true) {
+        await launchUrl(Uri.base.replace(queryParameters: {...Uri.base.queryParameters, 'v': v}), webOnlyWindowName: '_self');
+      } else {
+        _webShown = false; // reproposé plus tard
+        _webTimer?.cancel();
+        _webTimer = Timer.periodic(const Duration(hours: 3), (_) => _web());
+      }
+    } catch (e) {
+      debugPrint('Vérification de la version web : $e');
     }
   }
 

@@ -203,7 +203,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/health', async () => ({ ok: true }));
 
   if (opts.webDir && existsSync(join(opts.webDir, 'index.html'))) {
-    await app.register(fastifyStatic, { root: opts.webDir, prefix: '/', index: ['index.html'] });
+    await app.register(fastifyStatic, {
+      root: opts.webDir, prefix: '/', index: ['index.html'], cacheControl: false,
+      // Page, code et version.json toujours revalidés : l'iPhone (Safari) reçoit les mises à jour.
+      setHeaders: (res, path) => {
+        res.header('cache-control', /\.(html|js|json|mjs)$/.test(path) ? 'no-cache' : 'public, max-age=86400');
+      },
+    });
   }
 
   // ---------- administration (propriétaire du serveur uniquement) ----------

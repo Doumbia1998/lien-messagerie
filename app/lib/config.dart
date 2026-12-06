@@ -10,3 +10,6 @@ const androidApkUrl = 'https://github.com/Doumbia1998/lien-messagerie/releases/l
 
 /// Dépôt GitHub public où sont publiées les versions (mises à jour dans l'appli).
 const releasesRepo = 'Doumbia1998/lien-messagerie';
+
+/// Version de l'appli (identique à pubspec.yaml, vérifié par test/version_test.dart).
+const appVersion = '1.8.4';
