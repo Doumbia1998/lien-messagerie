@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+// Le sélecteur d'emojis est construit avec les widgets Material du SDK : on lui fournit leur contexte.
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/voice.dart';
@@ -30,6 +35,7 @@ class _ChatScreenState extends State<ChatScreen> {
   ChatMessage? _replyTo;
   ChatMessage? _editing;
   final _focus = FocusNode();
+  bool _emojiOpen = false;
 
   @override
   void initState() {
@@ -98,6 +104,65 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _clearSelection() => setState(_selected.clear);
+
+  /// Bascule entre le clavier et le panneau d'emojis.
+  void _toggleEmoji() {
+    if (_emojiOpen) {
+      setState(() => _emojiOpen = false);
+      _focus.requestFocus();
+    } else {
+      _focus.unfocus();
+      setState(() => _emojiOpen = true);
+    }
+  }
+
+  Widget _emojiPanel(ColorScheme cs) {
+    final bg = cs.surfaceContainerLow;
+    return Localizations.override(
+      context: context,
+      delegates: const [sdk.DefaultMaterialLocalizations.delegate],
+      child: sdk.Theme(
+        data: sdk.ThemeData(colorScheme: sdk.ColorScheme.fromSeed(seedColor: cs.primary, brightness: cs.brightness)),
+        child: sdk.Material(color: bg, child: _emojiPicker(cs, bg)),
+      ),
+    );
+  }
+
+  Widget _emojiPicker(ColorScheme cs, Color bg) {
+    return EmojiPicker(
+      textEditingController: _input,
+      config: Config(
+        height: 290,
+        locale: const Locale('fr'),
+        checkPlatformCompatibility: true,
+        emojiViewConfig: EmojiViewConfig(
+          backgroundColor: bg,
+          columns: 8,
+          emojiSizeMax: 28 * (defaultTargetPlatform == TargetPlatform.iOS ? 1.2 : 1.0),
+          noRecents: Text('Aucun emoji récent', style: TextStyle(fontSize: 18, color: cs.onSurfaceVariant)),
+        ),
+        categoryViewConfig: CategoryViewConfig(
+          backgroundColor: bg,
+          indicatorColor: cs.primary,
+          iconColor: cs.onSurfaceVariant,
+          iconColorSelected: cs.primary,
+          backspaceColor: cs.primary,
+          dividerColor: cs.outlineVariant,
+        ),
+        bottomActionBarConfig: BottomActionBarConfig(
+          backgroundColor: bg,
+          buttonColor: bg,
+          buttonIconColor: cs.onSurfaceVariant,
+        ),
+        searchViewConfig: SearchViewConfig(
+          backgroundColor: bg,
+          buttonIconColor: cs.onSurfaceVariant,
+          hintText: 'Rechercher un emoji',
+        ),
+        skinToneConfig: SkinToneConfig(dialogBackgroundColor: cs.surfaceContainerHigh, indicatorColor: cs.onSurfaceVariant),
+      ),
+    );
+  }
 
   void _reply() {
     final m = _selectedMessages().firstOrNull;
@@ -378,9 +443,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _selected.removeWhere((id) => !msgs.any((m) => m.id == id));
     final selecting = _selected.isNotEmpty;
     return PopScope(
-        canPop: !selecting,
+        canPop: !selecting && !_emojiOpen,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _clearSelection();
+          if (didPop) return;
+          if (_emojiOpen) {
+            setState(() => _emojiOpen = false);
+          } else {
+            _clearSelection();
+          }
         },
         child: Scaffold(
           appBar: selecting
@@ -454,15 +524,23 @@ class _ChatScreenState extends State<ChatScreen> {
                             child: TextField(
                               controller: _input,
                               focusNode: _focus,
+                              onTap: () {
+                                if (_emojiOpen) setState(() => _emojiOpen = false);
+                              },
                               minLines: 1,
                               maxLines: 5,
                               textInputAction: TextInputAction.send,
                               onSubmitted: (_) => _sendText(),
                               decoration: InputDecoration(
                                 hintText: 'Message',
+                                prefixIcon: IconButton(
+                                  tooltip: _emojiOpen ? 'Clavier' : 'Emojis',
+                                  icon: Icon(_emojiOpen ? Icons.keyboard_outlined : Icons.emoji_emotions_outlined),
+                                  onPressed: _toggleEmoji,
+                                ),
                                 filled: true,
                                 fillColor: cs.surfaceContainerHighest,
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
                                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
                               ),
                             ),
@@ -497,6 +575,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       ]),
               ),
             ),
+            if (_emojiOpen && !_recording && !selecting) _emojiPanel(cs),
           ]),
         ));
   }
