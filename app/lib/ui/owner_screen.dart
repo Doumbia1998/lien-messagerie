@@ -645,7 +645,9 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                     ok: _status!['push'] == true,
                     title: 'Réveil des téléphones (Firebase)',
                     okText: 'Activé : les appels et messages arrivent même appli fermée',
-                    koText: 'Désactivé : ajoute AXIS_FCM_SERVICE_ACCOUNT dans Coolify (clé du compte de service) puis Redeploy',
+                    koText: 'Désactivé${_status!['pushConfigError'] != null ? ' (${_status!['pushConfigError']})' : ''}. '
+                        'Coolify > Axis Free > Environment Variables : AXIS_FCM_SERVICE_ACCOUNT = contenu du fichier JSON du compte de service '
+                        '(en base64, c’est le plus sûr), puis Redeploy',
                   ),
                   // Dernière erreur de Google : explique pourquoi un téléphone n'a pas pu être réveillé.
                   if (_status!['push'] == true && _status!['pushHealth'] is Map && (_status!['pushHealth'] as Map)['lastError'] != null)

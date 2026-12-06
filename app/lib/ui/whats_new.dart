@@ -21,6 +21,14 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.3', [
+    NewsItem(Icons.system_update_rounded, 'Mises à jour plus fiables',
+        'Plus d’erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, '
+            'l’appli passe par la page publique des versions.'),
+    NewsItem(Icons.notifications_active_rounded, 'Réveil des téléphones',
+        'Le serveur accepte la clé Firebase quelle que soit la façon dont elle a été collée, et l’Espace propriétaire '
+            'explique pourquoi le réveil serait désactivé.'),
+  ]),
   NewsRelease('1.14.2', [
     NewsItem(Icons.ring_volume_rounded, 'Appels réparés',
         'L’appel arrive et sonne à nouveau chez ton contact, même si sa connexion change au moment où tu appelles. '

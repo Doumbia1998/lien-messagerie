@@ -2,6 +2,11 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.3
+
+- **Mises à jour plus fiables** : plus d'erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, l'appli passe par la page publique des versions.
+- **Réveil des téléphones** : le serveur accepte la clé Firebase quelle que soit la façon dont elle a été collée, et l'Espace propriétaire explique pourquoi le réveil serait désactivé.
+
 ## 1.14.2
 
 - **Appels réparés** : l'appel arrive et sonne à nouveau chez ton contact, même si sa connexion change au moment où tu appelles. Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne vraiment.

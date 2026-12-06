@@ -13,17 +13,24 @@ mkdirSync(dataDir, { recursive: true });
 
 // Firebase (facultatif) : contenu du fichier JSON du compte de service, brut ou en base64.
 let push: FcmSender | undefined;
-if (process.env.AXIS_FCM_SERVICE_ACCOUNT) {
+let pushConfigError: string | undefined;
+const fcmRaw = process.env.AXIS_FCM_SERVICE_ACCOUNT ?? process.env.FCM_SERVICE_ACCOUNT ?? process.env.GOOGLE_SERVICE_ACCOUNT;
+if (fcmRaw?.trim()) {
   try {
-    push = new FcmSender(process.env.AXIS_FCM_SERVICE_ACCOUNT);
+    push = new FcmSender(fcmRaw);
     console.log(`Notifications Firebase activées (projet ${push.projectId}).`);
   } catch (e) {
-    console.error(`AXIS_FCM_SERVICE_ACCOUNT ignoré : ${(e as Error).message}`);
+    pushConfigError = `AXIS_FCM_SERVICE_ACCOUNT illisible : ${(e as Error).message}`;
+    console.error(pushConfigError);
   }
+} else {
+  pushConfigError = 'AXIS_FCM_SERVICE_ACCOUNT absente des variables d’environnement du serveur';
+  console.log('Notifications Firebase désactivées : AXIS_FCM_SERVICE_ACCOUNT n’est pas définie.');
 }
 
 const app = await buildApp({
   push,
+  pushConfigError,
   memberInvitesPerDay: process.env.AXIS_MEMBER_INVITES === undefined ? 20 : Number(process.env.AXIS_MEMBER_INVITES),
   dbPath: join(dataDir, 'axis.db'),
   dataDir,

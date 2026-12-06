@@ -10,6 +10,36 @@ export interface PushSender {
 
 interface ServiceAccount { project_id: string; client_email: string; private_key: string; }
 
+/// Lit le fichier du compte de service tel qu'il a été collé dans le panneau d'hébergement :
+/// JSON brut, JSON entre guillemets, JSON dont les retours à la ligne ont été remplacés, ou base64.
+export function parseServiceAccount(input: string): ServiceAccount {
+  let raw = input.trim();
+  if ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith('"') && raw.endsWith('"') && !raw.startsWith('"{'))) raw = raw.slice(1, -1).trim();
+  if (raw.startsWith('"{')) { try { raw = JSON.parse(raw); } catch { raw = raw.slice(1, -1); } }
+  if (!raw.startsWith('{')) raw = Buffer.from(raw, 'base64').toString('utf8').trim();
+  if (!raw.startsWith('{')) throw new Error('ni du JSON ni du base64 de JSON : colle tout le contenu du fichier .json');
+  try {
+    return JSON.parse(raw);
+  } catch {
+    // Vrais retours à la ligne à l'intérieur de la clé privée (copier-coller) : on les remet en \n.
+    try { return JSON.parse(escapeNewlinesInStrings(raw)); } catch (e) {
+      throw new Error(`JSON invalide (${(e as Error).message}) : colle le fichier en base64 pour éviter ce problème`);
+    }
+  }
+}
+
+function escapeNewlinesInStrings(json: string): string {
+  let out = '', inStr = false, esc = false;
+  for (const ch of json) {
+    if (inStr && !esc && (ch === '\n' || ch === '\r')) { if (ch === '\n') out += '\\n'; continue; }
+    out += ch;
+    if (esc) esc = false;
+    else if (ch === '\\') esc = inStr;
+    else if (ch === '"') inStr = !inStr;
+  }
+  return out;
+}
+
 const b64url = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 
 /// Firebase Cloud Messaging (API HTTP v1), authentifié avec le compte de service du projet.
@@ -20,8 +50,9 @@ export class FcmSender implements PushSender {
   lastError: string | null = null;
 
   constructor(serviceAccountJson: string, log: (msg: string) => void = console.error) {
-    const raw = serviceAccountJson.trim().startsWith('{') ? serviceAccountJson : Buffer.from(serviceAccountJson, 'base64').toString('utf8');
-    this.sa = JSON.parse(raw);
+    this.sa = parseServiceAccount(serviceAccountJson);
+    // Clé collée avec des « \n » écrits en toutes lettres : on remet de vrais retours à la ligne.
+    if (typeof this.sa.private_key === 'string' && !this.sa.private_key.includes('\n')) this.sa.private_key = this.sa.private_key.replace(/\\n/g, '\n');
     if (!this.sa.project_id || !this.sa.client_email || !this.sa.private_key) throw new Error('AXIS_FCM_SERVICE_ACCOUNT : fichier de compte de service incomplet');
     this.log = log;
   }
