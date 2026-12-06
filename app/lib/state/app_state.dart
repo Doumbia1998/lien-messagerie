@@ -156,6 +156,7 @@ class AppState extends ChangeNotifier {
 
   late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers)
     ..onFinished = _onCallFinished
+    ..onInviteReceived = _confirmRinging
     ..addListener(_onCallChange);
 
   final notifier = Notifier();
@@ -793,9 +794,21 @@ class AppState extends ChangeNotifier {
   }
 
   // ---------- temps réel ----------
+  bool _connecting = false;
   Future<void> _connect() async {
     _reconnect?.cancel();
     if (!hasAccount || api == null) return;
+    // Une seule connexion à la fois : deux connexions ouvertes en même temps se volaient les appels.
+    if (_connecting) return;
+    _connecting = true;
+    try {
+      await _connectOnce();
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  Future<void> _connectOnce() async {
     status = ConnectionStatus.connecting;
     notifyListeners();
     try {
@@ -815,11 +828,21 @@ class AppState extends ChangeNotifier {
       unawaited(refreshStatuses());
       unawaited(refreshLives());
       await loadChatFilters();
+      await _wsSub?.cancel();
       final ws = api!.openSocket();
       _ws = ws;
-      _wsSub = ws.stream.listen(_onFrame, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
+      _wsSub = ws.stream.listen(_onFrame, onDone: () {
+        if (_ws == ws) _scheduleReconnect();
+      }, onError: (_) {
+        if (_ws == ws) _scheduleReconnect();
+      });
       status = ConnectionStatus.online;
       _backoff = 1;
+      for (final f in _pendingSignals) {
+        ws.sink.add(f);
+      }
+      _pendingSignals.clear();
+      unawaited(calls.resendInvite()); // appel sortant pas encore arrivé chez l'autre
       // À chaque connexion, on redonne au serveur le jeton de réveil de ce téléphone : s'il avait été perdu
       // (serveur réinstallé, jeton renouvelé par Google), le téléphone redevient joignable appli fermée.
       final pt = _pushToken;
@@ -864,6 +887,8 @@ class AppState extends ChangeNotifier {
     try {
       if (payload['kind'] == 'message') {
         await _receive(Map<String, dynamic>.from(payload['envelope']), payload['serverTs'] as int);
+      } else if (payload['kind'] == 'missed-call') {
+        await _onMissedCall(payload);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
       } else if (payload['kind'] == 'status') {
@@ -909,7 +934,31 @@ class AppState extends ChangeNotifier {
   Future<void> _sendSignal(String peerId, Map<String, dynamic> payload) async {
     final env = await encryptMessage(identity!, myId!, 'call', [await peer(peerId)], payload);
     // « ring » (en clair, sans contenu) : le serveur peut réveiller le téléphone de l'autre si son appli est fermée.
-    _ws?.sink.add(jsonEncode({'type': 'signal', 'to': peerId, 'data': env, 'ring': payload['kind'] == 'invite'}));
+    // « end » : l'appelant raccroche ; si l'autre n'avait pas encore reçu l'appel, le serveur lui signale un appel manqué.
+    final frame = jsonEncode({'type': 'signal', 'to': peerId, 'data': env, 'ring': payload['kind'] == 'invite', if (payload['kind'] == 'hangup') 'end': true});
+    final ws = _ws;
+    if (ws == null || status != ConnectionStatus.online) {
+      // Pas connecté à cet instant : l'invitation sera renvoyée dès la reconnexion (voir _connect).
+      if (payload['kind'] != 'invite') _pendingSignals.add(frame);
+      _reconnectNow();
+      return;
+    }
+    ws.sink.add(frame);
+    if (payload['kind'] == 'invite') {
+      // Sans nouvelle du serveur après 5 s, notre propre connexion est peut-être morte : on la vérifie.
+      Timer(const Duration(seconds: 5), () {
+        if (calls.phase == CallPhase.outgoing && !calls.serverAnswered) _checkAlive();
+      });
+    }
+  }
+
+  final List<String> _pendingSignals = [];
+
+  /// L'appli confirme au serveur (et à l'appelant) que l'appel est bien arrivé et sonne.
+  void _confirmRinging(String fromId) {
+    try {
+      _ws?.sink.add(jsonEncode({'type': 'ringing', 'to': fromId}));
+    } catch (_) {}
   }
 
   Future<void> _onSignal(String from, Map<String, dynamic> env) async {
@@ -1282,10 +1331,14 @@ class AppState extends ChangeNotifier {
     final token = await Push.init();
     // Réveil reçu alors que l'appli tourne encore (réduite) : le serveur ne nous voyait plus connectés
     // (Android avait gelé l'appli). On rouvre tout de suite une connexion fraîche pour recevoir l'appel.
-    _wakeSub ??= Push.wakeUps.listen((_) async {
+    _wakeSub ??= Push.wakeUps.listen((_) {
+      // Ne jamais couper une connexion qui marche : elle peut être en train de recevoir l'appel.
       if (!hasAccount) return;
-      await _disconnect();
-      _reconnectNow();
+      if (status == ConnectionStatus.online) {
+        _checkAlive();
+      } else if (status == ConnectionStatus.offline) {
+        _reconnectNow();
+      }
     });
     if (token == null) return;
     Future<void> send(String t) async {
@@ -1334,6 +1387,19 @@ class AppState extends ChangeNotifier {
     if (callLog.length > 200) callLog = callLog.sublist(0, 200);
     SharedPreferences.getInstance().then((p) => p.setString('axis_calls', jsonEncode([for (final c in callLog) c.toJson()])));
     if (e.missed && !inForeground) notifier.showMissedCall(e.peerName);
+    notifyListeners();
+  }
+
+  /// L'appelant a raccroché avant que l'appel n'arrive sur ce téléphone : « Appel manqué » quand même.
+  Future<void> _onMissedCall(Map<String, dynamic> payload) async {
+    final from = payload['from'] as String;
+    if (calls.phase != CallPhase.idle && calls.peerId == from) return; // l'appel est en train de sonner ici
+    final name = (await peer(from)).name;
+    final ts = (payload['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
+    callLog.insert(0, CallLogEntry(peerId: from, peerName: name, video: false, incoming: true, missed: true, ts: ts, durationSec: 0, outcome: 'Appel manqué'));
+    if (callLog.length > 200) callLog = callLog.sublist(0, 200);
+    (await SharedPreferences.getInstance()).setString('axis_calls', jsonEncode([for (final c in callLog) c.toJson()]));
+    await notifier.showMissedCall(name);
     notifyListeners();
   }
 

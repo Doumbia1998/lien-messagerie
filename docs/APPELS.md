@@ -60,8 +60,13 @@ Quand l'appli du destinataire est fermée, le serveur garde l'appel 60 secondes 
 par Firebase (message prioritaire sans contenu). L'appli affiche alors un appel en plein écran avec sonnerie.
 
 - **Téléphone gelé** : Android peut geler une appli en arrière-plan sans fermer sa connexion. Le serveur
-  vérifie donc que le téléphone répond (ping, 3 s) avant de compter sur la connexion ; sinon il la coupe et
-  réveille le téléphone. Les connexions muettes sont aussi coupées toutes les 20 s.
+  vérifie donc que le téléphone répond (ping, 3 s) ; sinon il le réveille aussi par Firebase, sans couper
+  la connexion (un téléphone lent la garde). Les connexions muettes sont aussi coupées toutes les 20 s.
+- **Confirmation de sonnerie** : l'appli de l'appelé confirme qu'elle a reçu l'invitation (`ringing`). Tant qu'elle
+  ne l'a pas fait, le serveur garde les signaux de l'appel et les renvoie à chaque reconnexion (les doublons sont
+  ignorés). L'appelant voit « Appel… », puis « Ça sonne… » à la confirmation.
+- **Appel manqué** : si l'appelant raccroche avant cette confirmation, le serveur dépose un événement
+  `missed-call` pour l'appelé et le réveille par Firebase (notification « Appel manqué »).
 - **L'appelant n'abandonne pas** : il voit « Ça sonne… » pendant 60 s. Si le réveil échoue, une explication
   s'affiche sous « Ça sonne… » et l'appel sonne quand même dès que l'autre ouvre l'appli.
 - **Diagnostic** : Espace propriétaire > Réglages montre si Firebase est activé et la dernière erreur de Google ;
