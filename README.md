@@ -19,6 +19,7 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [x] Photos, vidéos, documents et fichiers audio chiffrés (50 Mo max par défaut)
 - [x] Numéro de sécurité pour vérifier un contact
 - [x] Livraison instantanée (WebSocket) et file d'attente hors ligne, supprimée après réception
+- [x] Traduction des messages sur le téléphone Android, gratuite et hors ligne (français, anglais, arabe…), sans rien envoyer en ligne
 - [ ] Notes vocales enregistrées dans l'app (phase 2)
 - [x] Appels audio et vidéo à deux, chiffrés (WebRTC + relais TURN coturn) : voir [docs/APPELS.md](docs/APPELS.md)
 - [ ] Appels de groupe (LiveKit)

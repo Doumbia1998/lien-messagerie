@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
+import '../services/translator.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystemText;
 import '../state/app_state.dart';
@@ -16,6 +17,7 @@ import 'business_screens.dart';
 import 'conversation_info_screen.dart';
 import 'media_viewer.dart';
 import 'scope.dart';
+import 'translate_ui.dart';
 
 class ChatScreen extends StatefulWidget {
   final String convId;
@@ -260,11 +262,43 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  // ---------- traduction ----------
+  Future<void> _translate({bool chooseLanguage = false}) async {
+    final m = _selectedMessages().firstOrNull;
+    final text = m == null ? null : translatableText(m.content);
+    if (m == null || text == null) return;
+    final tr = _state.translations;
+    if (chooseLanguage) {
+      final lang = await pickTranslationLanguage(context, tr.target);
+      if (lang == null || !mounted) return;
+      await tr.setTarget(lang);
+    } else if (tr.entry(m.id) != null) {
+      _clearSelection();
+      tr.hide(m.id); // deuxième appui : revenir à l'original
+      return;
+    }
+    if (!mounted) return;
+    _clearSelection();
+    await tr.translate(m.id, text);
+  }
+
+  /// Traduction automatique des messages reçus (si activée pour cette discussion).
+  void _autoTranslate(ChatMessage m) {
+    final tr = _state.translations;
+    if (m.senderId == _state.myId || tr.entry(m.id) != null) return;
+    final text = translatableText(m.content);
+    if (text == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && tr.entry(m.id) == null) tr.translate(m.id, text, auto: true);
+    });
+  }
+
   AppBar _selectionBar() {
     final list = _selectedMessages();
     final one = list.length == 1 ? list.first : null;
     final canEdit = one != null && one.senderId == _state.myId && one.type == 'text' && !one.isDeleted;
     final canSave = one != null && one.isAttachment && !one.isDeleted;
+    final canTranslate = Translations.available && one != null && translatableText(one.content) != null;
     return AppBar(
       leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _clearSelection),
       title: Text('${list.length}'),
@@ -273,10 +307,17 @@ class _ChatScreenState extends State<ChatScreen> {
         if (one != null) IconButton(tooltip: 'Infos', icon: const Icon(Icons.info_outline), onPressed: _info),
         IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: _delete),
         if (list.any((m) => !m.isDeleted)) IconButton(tooltip: 'Transférer', icon: const Icon(Icons.shortcut), onPressed: _forward),
-        if (canEdit || canSave)
+        if (canTranslate)
+          IconButton(
+            tooltip: _state.translations.entry(one.id) != null ? 'Voir l’original' : 'Traduire',
+            icon: const Icon(Icons.translate),
+            onPressed: _translate,
+          ),
+        if (canEdit || canSave || canTranslate)
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'edit') _edit();
+              if (v == 'translate') _translate(chooseLanguage: true);
               if (v == 'save') {
                 _clearSelection();
                 await saveAttachment(context, one);
@@ -285,6 +326,7 @@ class _ChatScreenState extends State<ChatScreen> {
             itemBuilder: (_) => [
               if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Modifier')),
               if (canSave) const PopupMenuItem(value: 'save', child: Text('Enregistrer le fichier')),
+              if (canTranslate) const PopupMenuItem(value: 'translate', child: Text('Traduire en…')),
             ],
           ),
       ],
@@ -296,7 +338,11 @@ class _ChatScreenState extends State<ChatScreen> {
         (m.content['imported'] == 'whatsapp' && m.type == 'text' && isWhatsAppSystemText(m.content['text'] ?? ''))) {
       return _SystemLine(m);
     }
+    final tr = state.translations;
+    if (tr.isAuto(conv.id)) _autoTranslate(m);
     return _Bubble(
+      translation: tr.entry(m.id),
+      targetLang: tr.target,
       message: m,
       mine: m.senderId == state.myId,
       showSender: conv.isGroup,
@@ -522,7 +568,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
           body: Column(children: [
             Expanded(
-              child: ListView.builder(
+              child: ListenableBuilder(
+                listenable: state.translations,
+                builder: (context, _) => ListView.builder(
                 reverse: true,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount: msgs.length + 1,
@@ -537,6 +585,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   }
                   return item;
                 },
+              ),
               ),
             ),
             if (_sending) const LinearProgressIndicator(minHeight: 2),
@@ -652,8 +701,12 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onLongPress;
   final VoidCallback? onTap;
   final String? senderLabel; // nom affiché actuel de l'expéditeur (groupes)
+  final TranslationEntry? translation;
+  final String targetLang;
   const _Bubble({
     this.senderLabel,
+    this.translation,
+    this.targetLang = 'fr',
     required this.message,
     required this.mine,
     required this.showSender,
@@ -731,6 +784,7 @@ class _Bubble extends StatelessWidget {
                         child: Text((c['caption'] as String).trim(), style: TextStyle(color: fg, fontSize: 15)),
                       ),
                   ],
+                  if (translation != null && !message.isDeleted) _TranslationView(translation!, targetLang, fg),
                   const SizedBox(height: 2),
                   Text(
                     '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${_hour(message.ts)}',
@@ -742,6 +796,41 @@ class _Bubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Traduction affichée sous le message d'origine.
+class _TranslationView extends StatelessWidget {
+  final TranslationEntry tr;
+  final String target;
+  final Color fg;
+  const _TranslationView(this.tr, this.target, this.fg);
+
+  @override
+  Widget build(BuildContext context) {
+    final same = tr.text != null && tr.source?.split('-').first == target;
+    // En mode automatique, on n'affiche rien si le message est déjà dans la bonne langue ou en cas d'échec.
+    if (tr.auto && (same || tr.error != null)) return const SizedBox.shrink();
+    final label = tr.loading
+        ? 'Traduction…'
+        : tr.error != null
+            ? tr.error!
+            : same
+                ? 'Ce message est déjà en ${languageName(target).toLowerCase()}'
+                : 'Traduit ${fromLanguage(tr.source)}';
+    return Container(
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(left: 8),
+      decoration: BoxDecoration(border: Border(left: BorderSide(color: fg.withValues(alpha: 0.5), width: 2))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.translate, size: 13, color: fg.withValues(alpha: 0.7)),
+          const SizedBox(width: 4),
+          Flexible(child: Text(label, style: TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.75)))),
+        ]),
+        if (tr.text != null && !same) Text(tr.text!, style: TextStyle(color: fg, fontSize: 15)),
+      ]),
     );
   }
 }

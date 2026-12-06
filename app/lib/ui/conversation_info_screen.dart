@@ -4,8 +4,10 @@ import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../services/whatsapp_import.dart';
+import '../services/translator.dart';
 import 'business_screens.dart';
 import 'scope.dart';
+import 'translate_ui.dart';
 
 class ConversationInfoScreen extends StatelessWidget {
   final String convId;
@@ -59,6 +61,32 @@ class ConversationInfoScreen extends StatelessWidget {
           subtitle: const Text('Fichier « Exporter la discussion » (.zip ou .txt)'),
           onTap: () => importWhatsAppFlow(context, c.id),
         ),
+        if (Translations.available)
+          ListenableBuilder(
+            listenable: state.translations,
+            builder: (context, _) {
+              final tr = state.translations;
+              return Column(children: [
+                SwitchListTile(
+                  secondary: const Icon(Icons.translate),
+                  title: const Text('Traduire automatiquement'),
+                  subtitle: Text('Les messages reçus s’affichent aussi en ${languageName(tr.target).toLowerCase()}, '
+                      'traduits sur ce téléphone'),
+                  value: tr.isAuto(c.id),
+                  onChanged: (v) => tr.setAuto(c.id, v),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.language),
+                  title: const Text('Langue de traduction'),
+                  subtitle: Text(languageName(tr.target)),
+                  onTap: () async {
+                    final lang = await pickTranslationLanguage(context, tr.target);
+                    if (lang != null) await tr.setTarget(lang);
+                  },
+                ),
+              ]);
+            },
+          ),
         if (c.other(state.myId!)?.verified == true)
           ListTile(
             leading: const Icon(Icons.storefront_outlined),

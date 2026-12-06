@@ -7,6 +7,11 @@ import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import com.google.mlkit.common.model.DownloadConditions
+import com.google.mlkit.nl.languageid.LanguageIdentification
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
 import java.io.File
 
 /** Reçoit les fichiers partagés vers Axis Free (ex. export de discussion WhatsApp). */
@@ -28,7 +33,53 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/translate").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "supports" -> result.success(TranslateLanguage.fromLanguageTag(call.argument<String>("lang") ?: "") != null)
+                "translate" -> translateOnDevice(call.argument<String>("text") ?: "", call.argument<String>("target") ?: "", result)
+                else -> result.notImplemented()
+            }
+        }
         handle(intent)
+    }
+
+    /**
+     * Traduction sur le téléphone (Google ML Kit) : le texte ne quitte pas l'appareil.
+     * Le modèle de chaque langue (~30 Mo) est téléchargé une seule fois.
+     * Renvoie null si la langue du message ou la langue cible n'est pas gérée hors ligne.
+     */
+    private fun translateOnDevice(text: String, target: String, result: MethodChannel.Result) {
+        val to = TranslateLanguage.fromLanguageTag(target)
+        if (text.isBlank() || to == null) return result.success(null)
+        val identifier = LanguageIdentification.getClient()
+        identifier.identifyLanguage(text)
+            .addOnSuccessListener { tag ->
+                identifier.close()
+                val from = if (tag == "und") null else TranslateLanguage.fromLanguageTag(tag)
+                when {
+                    from == null -> result.success(null)
+                    from == to -> result.success(mapOf("text" to text, "source" to from))
+                    else -> {
+                        val translator = Translation.getClient(
+                            TranslatorOptions.Builder().setSourceLanguage(from).setTargetLanguage(to).build()
+                        )
+                        translator.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                            .onSuccessTask { translator.translate(text) }
+                            .addOnSuccessListener { out ->
+                                translator.close()
+                                result.success(mapOf("text" to out, "source" to from))
+                            }
+                            .addOnFailureListener { e ->
+                                translator.close()
+                                result.error("translate", e.message ?: "traduction impossible", null)
+                            }
+                    }
+                }
+            }
+            .addOnFailureListener {
+                identifier.close()
+                result.success(null)
+            }
     }
 
     override fun onNewIntent(intent: Intent) {

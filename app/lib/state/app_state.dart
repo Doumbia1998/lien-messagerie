@@ -15,6 +15,7 @@ import '../services/phone.dart';
 import '../services/push.dart';
 import '../services/ringer.dart';
 import '../services/storage.dart';
+import '../services/translator.dart';
 import 'call_controller.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart';
@@ -101,6 +102,8 @@ enum ConnectionStatus { offline, connecting, online }
 class AppState extends ChangeNotifier {
   final store = LocalStore();
   Api? api;
+  /// Traduction des messages (sur le téléphone Android).
+  late final Translations translations = Translations();
   Identity? identity;
   String? myId;
   String? myUsername;
@@ -164,6 +167,7 @@ class AppState extends ChangeNotifier {
     await notifier.init();
     final prefs = await SharedPreferences.getInstance();
     backgroundService = prefs.getBool('axis_bg_service') ?? true;
+    await translations.load();
     callLog = [
       for (final j in jsonDecode(prefs.getString('axis_calls') ?? '[]') as List) CallLogEntry.fromJson(Map<String, dynamic>.from(j))
     ];
