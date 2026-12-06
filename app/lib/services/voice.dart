@@ -96,6 +96,7 @@ class VoicePlayer {
 
   final player = AudioPlayer(playerId: 'axis-voice');
   final current = ValueNotifier<String?>(null); // identifiant du message en lecture
+  final rate = ValueNotifier<double>(1.0); // vitesse : 1×, 1,5×, 2×
   bool _configured = false;
 
   Future<void> play(String id, Uint8List bytes, String name, String? mime) async {
@@ -109,6 +110,7 @@ class VoicePlayer {
     current.value = id;
     if (kIsWeb) {
       await player.play(BytesSource(bytes, mimeType: mime ?? _mimeFor(name)));
+      await _applyRate();
     } else {
       final dir = Directory('${(await getTemporaryDirectory()).path}/axis-voice');
       await dir.create(recursive: true);
@@ -116,6 +118,7 @@ class VoicePlayer {
       final f = File('${dir.path}/$id.$ext');
       if (!await f.exists()) await f.writeAsBytes(bytes, flush: true);
       await player.play(DeviceFileSource(f.path, mimeType: mime ?? _mimeFor(name)));
+      await _applyRate();
     }
   }
 
@@ -131,7 +134,22 @@ class VoicePlayer {
     current.value = id;
     pausedId = null;
     await player.resume();
+    await _applyRate();
   }
+
+  /// Passe à la vitesse suivante : 1× → 1,5× → 2× → 1×.
+  Future<void> cycleRate() async {
+    rate.value = switch (rate.value) { 1.0 => 1.5, 1.5 => 2.0, _ => 1.0 };
+    if (current.value != null) await _applyRate();
+  }
+
+  Future<void> _applyRate() async {
+    try {
+      await player.setPlaybackRate(rate.value);
+    } catch (_) {} // vitesse non prise en charge sur cette plateforme
+  }
+
+  Future<void> seek(Duration d) => player.seek(d);
 
   static String _mimeFor(String name) => switch (name.split('.').last.toLowerCase()) {
         'm4a' || 'aac' || 'mp4' => 'audio/mp4',

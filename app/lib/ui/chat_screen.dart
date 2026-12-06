@@ -829,6 +829,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     final ms = widget.message.content['duration'];
     if (ms is int) _total = Duration(milliseconds: ms);
     _vp.current.addListener(_changed);
+    _vp.rate.addListener(_changed);
     _posSub = _vp.player.onPositionChanged.listen((p) {
       if (_playing && mounted) setState(() => _pos = p);
     });
@@ -847,6 +848,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
   @override
   void dispose() {
     _vp.current.removeListener(_changed);
+    _vp.rate.removeListener(_changed);
     _posSub?.cancel();
     _durSub?.cancel();
     super.dispose();
@@ -871,18 +873,22 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     }
   }
 
+  String _rateLabel(double r) => r == 1.0 ? '1×' : (r == 1.5 ? '1,5×' : '2×');
+
   @override
   Widget build(BuildContext context) {
     final fg = widget.fg;
     final total = _total;
-    final progress = total == null || total.inMilliseconds == 0 ? 0.0 : (_pos.inMilliseconds / total.inMilliseconds).clamp(0.0, 1.0);
-    final shown = _playing || _vp.pausedId == _id ? _pos : (total ?? Duration.zero);
+    final active = _playing || _vp.pausedId == _id;
+    final max = (total?.inMilliseconds ?? 0).toDouble();
+    final value = active ? _pos.inMilliseconds.clamp(0, max.toInt()).toDouble() : 0.0;
+    final shown = active ? _pos : (total ?? Duration.zero);
     final voice = widget.message.content['voice'] == true;
     return SizedBox(
-      width: 230,
+      width: 250,
       child: Row(children: [
         SizedBox(
-          width: 44,
+          width: 40,
           height: 44,
           child: _loading
               ? Padding(padding: const EdgeInsets.all(10), child: CircularProgressIndicator(strokeWidth: 2.5, color: fg))
@@ -892,29 +898,58 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
                   icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded, color: fg, size: 34),
                 ),
         ),
-        const SizedBox(width: 4),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (!voice)
-              Text(widget.message.content['name'] ?? 'Audio',
-                  style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 4,
-                color: fg,
-                backgroundColor: fg.withValues(alpha: 0.25),
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(widget.message.content['name'] ?? 'Audio',
+                    style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+              ),
+            SizedBox(
+              height: 28,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 3,
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                  activeTrackColor: fg,
+                  inactiveTrackColor: fg.withValues(alpha: 0.3),
+                  thumbColor: fg,
+                ),
+                child: Slider(
+                  value: max > 0 ? value : 0,
+                  max: max > 0 ? max : 1,
+                  // Déplacer le curseur pour avancer ou reculer dans le vocal.
+                  onChanged: max > 0 && active
+                      ? (v) {
+                          setState(() => _pos = Duration(milliseconds: v.round()));
+                          _vp.seek(Duration(milliseconds: v.round()));
+                        }
+                      : null,
+                ),
               ),
             ),
-            const SizedBox(height: 6),
-            Row(children: [
-              if (voice) Icon(Icons.mic, size: 14, color: fg.withValues(alpha: 0.8)),
-              if (voice) const SizedBox(width: 2),
-              Text(formatDuration(shown), style: TextStyle(color: fg.withValues(alpha: 0.8), fontSize: 12)),
-            ]),
+            Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: Row(children: [
+                if (voice) Icon(Icons.mic, size: 14, color: fg.withValues(alpha: 0.8)),
+                if (voice) const SizedBox(width: 2),
+                Text(formatDuration(shown), style: TextStyle(color: fg.withValues(alpha: 0.8), fontSize: 12)),
+              ]),
+            ),
           ]),
+        ),
+        // Vitesse de lecture (commune à tous les vocaux), comme 1× → 1,5× → 2×.
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _vp.cycleRate(),
+          child: Container(
+            margin: const EdgeInsets.only(left: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: fg.withValues(alpha: 0.18), borderRadius: BorderRadius.circular(12)),
+            child: Text(_rateLabel(_vp.rate.value), style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 12)),
+          ),
         ),
       ]),
     );
