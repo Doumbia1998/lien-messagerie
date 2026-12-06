@@ -70,7 +70,7 @@ class _CallScreenState extends State<_CallScreen> {
     final c = widget.calls;
     switch (c.phase) {
       case CallPhase.outgoing:
-        return c.video ? 'Appel vidéo… ça sonne' : 'Appel… ça sonne';
+        return c.video ? 'Appel vidéo · Ça sonne…' : 'Ça sonne…';
       case CallPhase.incoming:
         return c.video ? 'Appel vidéo entrant' : 'Appel audio entrant';
       case CallPhase.connecting:
@@ -123,6 +123,14 @@ class _CallScreenState extends State<_CallScreen> {
                     const SizedBox(width: 4),
                     Text(_status, style: const TextStyle(color: Colors.white70, fontSize: 15)),
                   ]),
+                  if (c.phase == CallPhase.outgoing && c.reachNote != null) ...[
+                    const SizedBox(height: 10),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: Text(c.reachNote!,
+                          textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60, fontSize: 13)),
+                    ),
+                  ],
                 ],
               ),
             ),

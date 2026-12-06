@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config.dart' show appVersion;
 import '../services/updater.dart';
 import 'scope.dart';
+import 'wake_guide.dart';
 import 'whats_new.dart';
 
 /// Vérifie les mises à jour au démarrage (applis installées, pas la version web).
@@ -38,7 +39,12 @@ class _UpdateGateState extends State<UpdateGate> {
     if (!_newsShownThisRun) {
       _newsShownThisRun = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(showWhatsNewIfUpdated(context));
+        if (!mounted) return;
+        unawaited(showWhatsNewIfUpdated(context).then((_) async {
+          // Puis, si le téléphone risque de ne pas sonner appli fermée : guide batterie.
+          await Future.delayed(const Duration(seconds: 2));
+          if (mounted) await showWakeGuideIfNeeded(context);
+        }));
       });
     }
   }

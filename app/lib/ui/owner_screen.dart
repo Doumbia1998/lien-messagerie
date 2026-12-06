@@ -647,6 +647,15 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                     okText: 'Activé : les appels et messages arrivent même appli fermée',
                     koText: 'Désactivé : ajoute AXIS_FCM_SERVICE_ACCOUNT dans Coolify (clé du compte de service) puis Redeploy',
                   ),
+                  // Dernière erreur de Google : explique pourquoi un téléphone n'a pas pu être réveillé.
+                  if (_status!['push'] == true && _status!['pushHealth'] is Map && (_status!['pushHealth'] as Map)['lastError'] != null)
+                    _StatusTile(
+                      ok: ((_status!['pushHealth'] as Map)['lastOkAt'] as num? ?? 0) >
+                          ((_status!['pushHealth'] as Map)['lastErrorAt'] as num? ?? 0),
+                      title: 'Dernier réveil Firebase',
+                      okText: 'Réussi (une erreur passée : ${(_status!['pushHealth'] as Map)['lastError']})',
+                      koText: 'En échec : ${(_status!['pushHealth'] as Map)['lastError']}',
+                    ),
                   _StatusTile(
                     ok: _status!['turn'] == true,
                     title: 'Relais d’appel (TURN)',

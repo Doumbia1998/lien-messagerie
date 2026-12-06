@@ -54,6 +54,10 @@ class CallController extends ChangeNotifier {
   bool get canToggleSpeaker => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
   DateTime? connectedAt;
   String? endReason; // dernier motif de fin, affiché brièvement
+  /// Appel sortant : où en est le téléphone de l'autre (affiché sous « Ça sonne… »). null : tout va bien.
+  String? reachNote;
+  bool _peerReached = false;
+  static const ringDuration = Duration(seconds: 60);
 
   final localRenderer = RTCVideoRenderer();
   final remoteRenderer = RTCVideoRenderer();
@@ -85,6 +89,8 @@ class CallController extends ChangeNotifier {
     this.peerName = peerName;
     this.video = video;
     endReason = null;
+    reachNote = null;
+    _peerReached = false;
     _incoming = false;
     _startedAt = DateTime.now();
     phase = CallPhase.outgoing;
@@ -95,7 +101,11 @@ class CallController extends ChangeNotifier {
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
       await _pc!.setLocalDescription(offer);
       await send(peerId, {'kind': 'invite', 'callId': callId, 'video': video, 'sdp': offer.sdp, 'type': offer.type});
-      _ringTimeout = Timer(const Duration(seconds: 45), () => hangup(reason: 'Pas de réponse'));
+      _ringTimeout = Timer(ringDuration, () => hangup(
+          reason: _peerReached
+              ? 'Pas de réponse'
+              : '$peerName n’a pas répondu. Son téléphone est peut-être éteint, sans Internet, ou bloque Axis Free en arrière-plan '
+                  '(optimisation de la batterie).'));
     } catch (e) {
       await _cleanup('Appel impossible : $e');
     }
@@ -141,6 +151,7 @@ class CallController extends ChangeNotifier {
   Future<void> onSignal(String fromId, String fromName, Map<String, dynamic> m) async {
     final kind = m['kind'];
     if (kind == 'invite') {
+      if (m['callId'] == callId && fromId == peerId) return; // même appel reçu deux fois (réveil du téléphone)
       if (active) {
         await send(fromId, {'kind': 'reject', 'callId': m['callId'], 'reason': 'busy'});
         return;
@@ -155,7 +166,7 @@ class CallController extends ChangeNotifier {
       _incoming = true;
       _startedAt = DateTime.now();
       phase = CallPhase.incoming;
-      _ringTimeout = Timer(const Duration(seconds: 45), () => _cleanup('Appel manqué'));
+      _ringTimeout = Timer(ringDuration, () => _cleanup('Appel manqué'));
       notifyListeners();
       return;
     }
@@ -163,6 +174,7 @@ class CallController extends ChangeNotifier {
     switch (kind) {
       case 'answer':
         _ringTimeout?.cancel();
+        reachNote = null;
         phase = CallPhase.connecting;
         notifyListeners();
         await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
@@ -192,8 +204,33 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  void onPeerOffline(String id) {
-    if (phase == CallPhase.outgoing && id == peerId) _cleanup('$peerName n’est pas joignable : son appli est fermée et son téléphone n’a pas pu être réveillé');
+  /// Le serveur n'a pas (encore) pu réveiller son téléphone. On n'abandonne pas : l'appel reste en attente
+  /// sur le serveur et sonne chez lui dès que son téléphone se reconnecte, tant que ça sonne ici.
+  void onPeerOffline(String id, String? reason) {
+    if (phase != CallPhase.outgoing || id != peerId || _peerReached) return;
+    reachNote = switch (reason) {
+      'no-device' => 'Son téléphone n’est pas encore inscrit pour être réveillé : il doit ouvrir Axis Free une fois. '
+          'L’appel sonnera dès qu’il l’ouvre.',
+      'no-push' => 'Le serveur ne peut pas réveiller les téléphones (Firebase non configuré). '
+          'L’appel sonnera dès qu’il ouvre Axis Free.',
+      _ => 'Son téléphone ne répond pas encore. On continue d’essayer…',
+    };
+    notifyListeners();
+  }
+
+  /// Son téléphone a reçu le réveil : la sonnerie va démarrer chez lui.
+  void onPeerWaking(String id) {
+    if (phase != CallPhase.outgoing || id != peerId || _peerReached) return;
+    reachNote = null;
+    notifyListeners();
+  }
+
+  /// Il est connecté et l'invitation lui est arrivée : ça sonne chez lui.
+  void onPeerRinging(String id) {
+    if (phase != CallPhase.outgoing || id != peerId) return;
+    _peerReached = true;
+    reachNote = null;
+    notifyListeners();
   }
 
   // ---------- commandes pendant l'appel ----------
@@ -330,6 +367,8 @@ class CallController extends ChangeNotifier {
     _pendingCandidates.clear();
     _remoteSet = false;
     connectedAt = null;
+    reachNote = null;
+    _peerReached = false;
     phase = CallPhase.idle;
     endReason = reason;
     notifyListeners();

@@ -1,8 +1,12 @@
 package app.axis.axis
 
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -43,7 +47,54 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/power").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "status" -> result.success(powerStatus())
+                "requestIgnoreBattery" -> result.success(openFirst(
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                    appDetails()))
+                "openFullScreen" -> result.success(openFirst(
+                    Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT", Uri.parse("package:$packageName")),
+                    appDetails()))
+                "openNotifications" -> result.success(openFirst(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                    appDetails()))
+                "openAppSettings" -> result.success(openFirst(appDetails()))
+                else -> result.notImplemented()
+            }
+        }
         handle(intent)
+    }
+
+    /**
+     * Ce qui empêche un appel de sonner quand l'appli est fermée : optimisation de la batterie,
+     * notifications coupées, affichage plein écran refusé (Android 14 et plus).
+     */
+    private fun powerStatus(): Map<String, Any> {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return mapOf(
+            "ignoringBattery" to pm.isIgnoringBatteryOptimizations(packageName),
+            "notifications" to nm.areNotificationsEnabled(),
+            "fullScreen" to (if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true),
+            "manufacturer" to (Build.MANUFACTURER ?: ""),
+            "sdk" to Build.VERSION.SDK_INT,
+        )
+    }
+
+    private fun appDetails() = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+
+    /** Ouvre le premier écran de réglages disponible sur ce téléphone (les marques en retirent parfois). */
+    private fun openFirst(vararg intents: Intent): Boolean {
+        for (i in intents) {
+            try {
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return true
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     /**

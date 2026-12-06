@@ -21,6 +21,16 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.0', [
+    NewsItem(Icons.ring_volume_rounded, 'Appels qui sonnent appli fermée',
+        'Si l’appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l’appel sonne chez lui. '
+            'Ton écran affiche « Ça sonne… » et continue d’essayer pendant une minute au lieu d’abandonner tout de suite.'),
+    NewsItem(Icons.battery_saver_rounded, 'Guide batterie',
+        'Outils > « Recevoir les appels appli fermée » : vérifie la batterie, les notifications et le plein écran, '
+            'avec les réglages pas à pas pour Samsung (Z Fold, Galaxy), Xiaomi, Tecno, Oppo et les autres.'),
+    NewsItem(Icons.mark_chat_unread_rounded, 'Messages plus fiables',
+        'Un téléphone mis en veille par Android est maintenant détecté et réveillé : les messages arrivent dès qu’il a Internet.'),
+  ]),
   NewsRelease('1.13.0', [
     NewsItem(Icons.videocam_rounded, 'Lives',
         'Diffuse en direct pour tes contacts depuis l’onglet Story. Ils regardent, commentent et envoient des cœurs, '

@@ -2,6 +2,12 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.0
+
+- **Appels qui sonnent appli fermée** : si l'appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l'appel sonne chez lui. Ton écran affiche « Ça sonne… » et continue d'essayer pendant une minute au lieu d'abandonner tout de suite.
+- **Guide batterie** : Outils > « Recevoir les appels appli fermée » vérifie la batterie, les notifications et le plein écran, avec les réglages pas à pas pour Samsung (Z Fold, Galaxy), Xiaomi, Tecno, Oppo et les autres.
+- **Messages plus fiables** : un téléphone mis en veille par Android est maintenant détecté et réveillé, les messages arrivent dès qu'il a Internet.
+
 ## 1.13.0
 
 - **Lives** : diffuse en direct pour tes contacts depuis l'onglet Story. Ils regardent, commentent et envoient des cœurs, avec un compteur de spectateurs. Un Live gratuit accueille 50 spectateurs ; l'offre Live permet d'en avoir beaucoup plus.

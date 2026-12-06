@@ -34,7 +34,7 @@ const _callChannel = AndroidNotificationDetails('calls_ring', 'Appels (appli fer
     audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
     icon: 'ic_stat_axis',
     color: brandAccent,
-    timeoutAfter: 45000);
+    timeoutAfter: 60000);
 
 const _msgChannel = AndroidNotificationDetails('messages', 'Messages',
     channelDescription: 'Nouveaux messages',
@@ -68,7 +68,7 @@ Future<void> axisPushBackgroundHandler(RemoteMessage m) async {
             audioAttributesUsage: _callChannel.audioAttributesUsage,
             icon: 'ic_stat_axis',
             color: brandAccent,
-            timeoutAfter: 45000,
+            timeoutAfter: 60000,
             additionalFlags: Int32List.fromList([4])), // FLAG_INSISTENT : la sonnerie se répète
       ),
     );
@@ -118,6 +118,10 @@ class Push {
       return null;
     }
   }
+
+  /// Réveils reçus pendant que l'appli est ouverte ou réduite (type : call, message, owner).
+  static Stream<String> get wakeUps =>
+      pushSupported && Firebase.apps.isNotEmpty ? FirebaseMessaging.onMessage.map((m) => m.data['type']?.toString() ?? '') : const Stream.empty();
 
   // ignore: deprecated_member_use
   static Stream<String> get tokenRefresh => pushSupported ? FirebaseMessaging.instance.onTokenRefresh : const Stream.empty();

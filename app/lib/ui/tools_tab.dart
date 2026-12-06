@@ -11,6 +11,7 @@ import 'business_screens.dart';
 import 'home_screen.dart' show formatTime;
 import 'owner_screen.dart';
 import 'update_ui.dart';
+import 'wake_guide.dart';
 import 'whats_new.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
@@ -301,6 +302,15 @@ class _ToolsTabState extends State<ToolsTab> {
             subtitle: const Text('Si tu ne reçois rien, touche ici puis vérifie les réglages de l’appareil'),
             onTap: _askNotifications,
           ),
+        ListTile(
+          leading: const Icon(Icons.ring_volume_outlined),
+          title: const Text('Recevoir les appels appli fermée'),
+          subtitle: Text(android
+              ? 'Guide batterie et autorisations, pour que ton téléphone sonne comme un vrai appel'
+              : 'Ce qui marche sur iPhone et sur ordinateur'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WakeGuideScreen())),
+        ),
         ListTile(
           leading: const Icon(Icons.music_note_outlined),
           title: const Text('Tester la sonnerie et les notifications'),

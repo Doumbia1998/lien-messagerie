@@ -26,6 +26,8 @@ export interface AppOptions {
   memberInvitesPerDay?: number; // invitations qu'un membre peut créer par jour (0 : réservé au propriétaire)
   livekit?: LiveKitConfig; // serveur LiveKit pour les Lives (facultatif)
   fetch?: typeof fetch; // appels vers LiveKit (remplaçable dans les tests)
+  heartbeatMs?: number; // vérification des connexions WebSocket « mortes » (téléphone gelé, réseau coupé)
+  probeMs?: number; // délai de réponse d'un téléphone avant de le considérer comme endormi
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -146,21 +148,57 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const sockets = new Map<string, Set<WebSocket>>();
 
   // ---------- réveil des appareils hors ligne (aucun contenu n'est transmis à Google) ----------
+  // Résultat : 'sent' (Google a accepté), 'no-push' (Firebase non configuré sur le serveur),
+  // 'no-device' (aucun téléphone inscrit pour ce compte), 'error' (Google a refusé ou est injoignable).
+  type WakeResult = 'sent' | 'no-push' | 'no-device' | 'error';
   const lastWake = new Map<string, number>();
-  async function wake(userId: string, type: 'message' | 'call' | 'owner', ttlSeconds = 3600) {
-    if (!opts.push) return false;
+  const pushHealth: { lastOkAt: number | null; lastError: string | null; lastErrorAt: number | null } = { lastOkAt: null, lastError: null, lastErrorAt: null };
+  async function wake(userId: string, type: 'message' | 'call' | 'owner', ttlSeconds = 3600): Promise<WakeResult> {
+    if (!opts.push) return 'no-push';
     if (type === 'message') {
-      if ((lastWake.get(userId) ?? 0) > now() - 5000) return true; // un réveil suffit pour une rafale
+      if ((lastWake.get(userId) ?? 0) > now() - 5000) return 'sent'; // un réveil suffit pour une rafale
       lastWake.set(userId, now());
     }
     const tokens = db.prepare('SELECT token FROM push_tokens WHERE user_id = ?').all(userId) as { token: string }[];
+    if (!tokens.length) return 'no-device';
     let sent = false;
     for (const { token: t } of tokens) {
       const r = await opts.push.send(t, { type }, { ttlSeconds });
       if (r === 'invalid') db.prepare('DELETE FROM push_tokens WHERE token = ?').run(t);
       if (r === 'ok') sent = true;
+      if (r === 'error') { pushHealth.lastError = opts.push.lastError ?? 'erreur inconnue'; pushHealth.lastErrorAt = now(); }
     }
-    return sent;
+    if (sent) { pushHealth.lastOkAt = now(); return 'sent'; }
+    return db.prepare('SELECT 1 FROM push_tokens WHERE user_id = ? LIMIT 1').get(userId) ? 'error' : 'no-device';
+  }
+
+  // Un téléphone dont l'appli est en arrière-plan peut être « gelé » par Android (ou avoir perdu le réseau)
+  // tout en gardant sa connexion ouverte côté serveur : ce qu'on lui envoie se perd sans erreur.
+  // On vérifie qu'il répond (ping) ; sinon on coupe ces connexions mortes et on le réveille par Firebase.
+  const alive = new WeakMap<WebSocket, boolean>();
+  const probing = new Map<string, { frames: string[]; type: 'message' | 'call' }>();
+  const probeMs = opts.probeMs ?? 3000;
+  function probe(userId: string, type: 'message' | 'call', onAsleep: (frames: string[]) => void, frame?: string) {
+    const cur = probing.get(userId);
+    if (cur) {
+      if (frame) cur.frames.push(frame);
+      if (type === 'call') cur.type = 'call';
+      return;
+    }
+    const entry = { frames: frame ? [frame] : [], type };
+    probing.set(userId, entry);
+    const targets = [...(sockets.get(userId) ?? [])];
+    for (const ws of targets) {
+      alive.set(ws, false);
+      try { ws.ping(); } catch { /* déjà fermée */ }
+    }
+    setTimeout(() => {
+      probing.delete(userId);
+      if (targets.some((ws) => alive.get(ws) && ws.readyState === ws.OPEN)) return; // il répond : tout est arrivé
+      for (const ws of targets) { try { ws.terminate(); } catch { /* déjà fermée */ } sockets.get(userId)?.delete(ws); }
+      if (entry.type === 'call') onAsleep(entry.frames);
+      else void wake(userId, 'message');
+    }, probeMs).unref?.();
   }
 
   function deliver(recipientId: string, payload: object, wakeUp = true) {
@@ -168,7 +206,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const frame = JSON.stringify({ type: 'event', qid: Number(info.lastInsertRowid), payload });
     const live = sockets.get(recipientId);
     for (const ws of live ?? []) ws.send(frame);
-    if (wakeUp && !live?.size && (payload as any).kind === 'message') void wake(recipientId, 'message');
+    if (!wakeUp || (payload as any).kind !== 'message') return;
+    // Le message reste en file d'attente jusqu'à l'accusé de réception : rien ne se perd.
+    if (!live?.size) void wake(recipientId, 'message');
+    else probe(recipientId, 'message', () => {});
   }
 
   // Comptes Business : un changement de badge ou de nom est signalé à l'utilisateur et à ses contacts.
@@ -222,8 +263,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { displayName: name || null };
   };
 
-  // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés 45 s, le temps qu'elle se réveille.
-  const heldSignals = new Map<string, { frames: string[]; expires: number }>();
+  // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés le temps de la sonnerie,
+  // pour qu'il les reçoive dès que son téléphone se réveille ou qu'il ouvre l'appli.
+  const CALL_HOLD_MS = 60_000;
+  const heldSignals = new Map<string, { frames: string[]; expires: number; caller: WebSocket }>();
+  // Réveil d'un appelé : on prévient l'appelant, et on réessaie tant que l'appel sonne si Google a échoué.
+  function ringAsleep(to: string, caller: WebSocket, frames: string[]) {
+    const entry = { frames, expires: now() + CALL_HOLD_MS, caller };
+    heldSignals.set(to, entry);
+    const notify = (type: string, reason?: string) => {
+      if (caller.readyState === caller.OPEN) caller.send(JSON.stringify({ type, to, ...(reason ? { reason } : {}) }));
+    };
+    const attempt = async (n: number) => {
+      if (heldSignals.get(to) !== entry || entry.expires <= now()) return; // reçu, raccroché ou expiré
+      const r = await wake(to, 'call', Math.ceil((entry.expires - now()) / 1000));
+      if (heldSignals.get(to) !== entry) return;
+      if (r === 'sent') return notify('signal-pushed');
+      notify('signal-offline', r);
+      // Google injoignable ou refus passager : nouvel essai dans 10 s (3 fois au plus).
+      if (r === 'error' && n < 3) setTimeout(() => void attempt(n + 1), 10_000).unref?.();
+    };
+    void attempt(0);
+  }
 
   function notifyConvChange(convId: string, extraRecipients: string[] = [], action = 'updated', actor?: string) {
     const ids = new Set<string>([...(q.members.all(convId) as any[]).map((m) => m.id), ...extraRecipients]);
@@ -309,7 +370,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    return { push: !!opts.push, live: !!opts.livekit, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
+    return { push: !!opts.push, pushHealth, live: !!opts.livekit, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
   });
 
   app.put('/api/admin/users/:id/name', async (req, reply) => {
@@ -787,13 +848,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const uid = req.userId!;
       if (!sockets.has(uid)) sockets.set(uid, new Set());
       sockets.get(uid)!.add(socket);
+      alive.set(socket, true);
+      socket.on('pong', () => alive.set(socket, true));
 
       const pending = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id').all(uid) as any[];
       for (const r of pending) socket.send(JSON.stringify({ type: 'event', qid: r.id, payload: JSON.parse(r.payload) }));
       const held = heldSignals.get(uid);
       if (held) {
         heldSignals.delete(uid);
-        if (held.expires > now()) for (const f of held.frames) socket.send(f);
+        if (held.expires > now()) {
+          for (const f of held.frames) socket.send(f);
+          // L'appelé est arrivé : l'appelant le sait (« Ça sonne chez lui »).
+          if (held.caller.readyState === held.caller.OPEN) held.caller.send(JSON.stringify({ type: 'signal-ringing', to: uid }));
+        }
       }
 
       socket.on('message', (raw) => {
@@ -808,19 +875,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           if (!shared) return;
           const targets = sockets.get(msg.to) ?? new Set();
           const frame = JSON.stringify({ type: 'signal', from: uid, data: msg.data });
-          for (const ws of targets) ws.send(frame);
-          if (targets.size > 0) return;
-          // Destinataire hors ligne : on garde les signaux de l'appel et on réveille son téléphone.
           const held = heldSignals.get(msg.to);
-          if (held && held.expires > now() && held.frames.length < 200) { held.frames.push(frame); return; }
+          if (targets.size > 0) {
+            for (const ws of targets) ws.send(frame);
+            // Invitation (ou suite d'une invitation en cours de vérification) : on s'assure que son téléphone répond.
+            if (msg.ring === true || probing.get(msg.to)?.type === 'call') {
+              probe(msg.to, 'call', (frames) => ringAsleep(msg.to, socket, frames), frame);
+            }
+            return;
+          }
+          // Destinataire hors ligne : on garde les signaux de l'appel et on réveille son téléphone.
+          if (msg.ring !== true && held && held.expires > now() && held.frames.length < 200) { held.frames.push(frame); return; }
           // Les anciennes versions de l'appli n'indiquent pas « ring » : leur premier signal est l'invitation.
           if (msg.ring === false) { socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to })); return; }
-          heldSignals.set(msg.to, { frames: [frame], expires: now() + 45_000 });
-          void wake(msg.to, 'call', 45).then((sent) => {
-            if (sent) { socket.send(JSON.stringify({ type: 'signal-pushed', to: msg.to })); return; }
-            heldSignals.delete(msg.to);
-            socket.send(JSON.stringify({ type: 'signal-offline', to: msg.to }));
-          });
+          ringAsleep(msg.to, socket, [frame]);
         } else if (msg.type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }));
         }
@@ -829,6 +897,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
   });
 
-  app.addHook('onClose', async () => { clearInterval(purgeTimer); lives.close(); db.close(); });
+  // Toutes les 20 s : une connexion qui n'a pas répondu au ping précédent est coupée (téléphone gelé,
+  // réseau perdu). Sinon le serveur la croit ouverte et ne réveille jamais le téléphone par Firebase.
+  const heartbeat = setInterval(() => {
+    for (const [uid, set] of sockets) {
+      for (const ws of set) {
+        if (alive.get(ws) === false && !probing.has(uid)) { ws.terminate(); set.delete(ws); continue; }
+        alive.set(ws, false);
+        try { ws.ping(); } catch { /* déjà fermée */ }
+      }
+    }
+  }, opts.heartbeatMs ?? 20_000);
+  heartbeat.unref();
+
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(heartbeat); lives.close(); db.close(); });
   return app;
 }

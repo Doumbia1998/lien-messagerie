@@ -816,6 +816,10 @@ class AppState extends ChangeNotifier {
       _wsSub = ws.stream.listen(_onFrame, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
       status = ConnectionStatus.online;
       _backoff = 1;
+      // À chaque connexion, on redonne au serveur le jeton de réveil de ce téléphone : s'il avait été perdu
+      // (serveur réinstallé, jeton renouvelé par Google), le téléphone redevient joignable appli fermée.
+      final pt = _pushToken;
+      if (pt != null) unawaited(api!.putJson('/api/me/push', {'token': pt, 'platform': 'android'}).catchError((_) => null));
     } catch (e) {
       debugPrint('Connexion impossible : $e');
       _scheduleReconnect();
@@ -843,8 +847,14 @@ class AppState extends ChangeNotifier {
   Future<void> _onFrame(dynamic raw) async {
     final frame = jsonDecode(raw as String) as Map<String, dynamic>;
     if (frame['type'] == 'signal') return _onSignal(frame['from'] as String, Map<String, dynamic>.from(frame['data']));
-    if (frame['type'] == 'signal-offline') return calls.onPeerOffline(frame['to'] as String);
-    if (frame['type'] == 'signal-pushed') return; // son téléphone est en train d'être réveillé : on continue de sonner
+    // L'appel reste en attente sur le serveur : on continue de sonner, on n'abandonne pas.
+    if (frame['type'] == 'signal-offline') return calls.onPeerOffline(frame['to'] as String, frame['reason'] as String?);
+    if (frame['type'] == 'signal-pushed') return calls.onPeerWaking(frame['to'] as String);
+    if (frame['type'] == 'signal-ringing') return calls.onPeerRinging(frame['to'] as String);
+    if (frame['type'] == 'pong') {
+      _lastPong = DateTime.now();
+      return;
+    }
     if (frame['type'] != 'event') return;
     final payload = frame['payload'] as Map<String, dynamic>;
     try {
@@ -1181,12 +1191,34 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     }
     if (inForeground && hasAccount && status == ConnectionStatus.offline) _reconnectNow();
+    if (inForeground && hasAccount && status == ConnectionStatus.online) _checkAlive();
+  }
+
+  /// Au retour dans l'appli, la connexion peut être morte sans qu'on le sache (téléphone gelé, réseau changé) :
+  /// on la teste et on la rouvre si le serveur ne répond pas, pour recevoir tout de suite appels et messages.
+  DateTime? _lastPong;
+  void _checkAlive() {
+    final ws = _ws;
+    if (ws == null) return;
+    final sentAt = DateTime.now();
+    try {
+      ws.sink.add(jsonEncode({'type': 'ping'}));
+    } catch (_) {}
+    Timer(const Duration(seconds: 4), () async {
+      if (_ws != ws || (_lastPong != null && !_lastPong!.isBefore(sentAt))) return;
+      await _disconnect();
+      _reconnectNow();
+    });
   }
 
   void _onNotificationTap(String payload) {
     if (payload.startsWith('conv:')) {
       tab.value = 0;
       onOpenConversation?.call(payload.substring(5));
+    } else if (payload == 'call') {
+      // Appel réveillé par Firebase : l'invitation attend sur le serveur, on la récupère tout de suite.
+      if (hasAccount && status == ConnectionStatus.online) _checkAlive();
+      if (hasAccount && status == ConnectionStatus.offline) _reconnectNow();
     } else if (payload == 'calls') {
       tab.value = 2;
     } else if (payload == 'owner' && ownerSecret != null) {
@@ -1217,10 +1249,20 @@ class AppState extends ChangeNotifier {
   }
 
   StreamSubscription<String>? _tokenSub;
+  StreamSubscription<String>? _wakeSub;
+  String? _pushToken;
   Future<void> _registerPush() async {
     final token = await Push.init();
+    // Réveil reçu alors que l'appli tourne encore (réduite) : le serveur ne nous voyait plus connectés
+    // (Android avait gelé l'appli). On rouvre tout de suite une connexion fraîche pour recevoir l'appel.
+    _wakeSub ??= Push.wakeUps.listen((_) async {
+      if (!hasAccount) return;
+      await _disconnect();
+      _reconnectNow();
+    });
     if (token == null) return;
     Future<void> send(String t) async {
+      _pushToken = t;
       for (var i = 0; i < 5 && api?.token == null; i++) {
         await Future.delayed(const Duration(seconds: 2)); // attend la connexion
       }

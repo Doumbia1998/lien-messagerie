@@ -20,7 +20,7 @@ class Notifier {
       channelDescription: 'Appels entrants', importance: Importance.max, priority: Priority.max,
       category: AndroidNotificationCategory.call, fullScreenIntent: true, ongoing: true, autoCancel: false,
       audioAttributesUsage: AudioAttributesUsage.notificationRingtone, icon: 'ic_stat_axis', color: brandAccent,
-      timeoutAfter: 45000);
+      timeoutAfter: 60000);
   /// Demandes d'achat de stockage (propriétaire) : sonnerie Axis Free.
   static const owner = AndroidNotificationDetails('owner_alerts', 'Demandes d’achat (propriétaire)',
       channelDescription: 'Un utilisateur demande un espace de stockage : à valider après paiement',

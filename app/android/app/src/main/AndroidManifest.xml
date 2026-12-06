@@ -13,6 +13,8 @@
     <!-- Déverrouillage de l’appli par empreinte ou visage (facultatif). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <!-- Guide « Recevoir les appels appli fermée » : demander de ne pas optimiser la batterie pour Axis Free. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
