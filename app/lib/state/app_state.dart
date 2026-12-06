@@ -580,14 +580,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> editMessage(ChatMessage m, String text) async {
     if (m.senderId != myId || m.type != 'text' || text.trim().isEmpty) return;
-    final c = {'type': 'edit', 'target': m.id, 'text': text.trim()};
+    final c = <String, dynamic>{'type': 'edit', 'target': m.id, 'text': text.trim()};
     await _send(m.convId, c, record: false);
     await _applyControl(m.convId, myId!, c);
   }
 
   Future<void> deleteForEveryone(List<ChatMessage> list) async {
     for (final m in list.where((m) => m.senderId == myId && !m.isDeleted)) {
-      final c = {'type': 'delete', 'target': m.id};
+      final c = <String, dynamic>{'type': 'delete', 'target': m.id};
       await _send(m.convId, c, record: false);
       await _applyControl(m.convId, myId!, c);
     }
