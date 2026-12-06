@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
 import type { PushSender } from './push.ts';
 import { businessRoutes } from './business.ts';
+import { storageModule } from './storage.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -172,6 +173,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const ids = (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ?').all(userId) as { id: string }[]).map((r) => r.id);
     for (const id of new Set([userId, ...ids])) deliver(id, { kind: 'profile', userId, business: true, refresh: true });
   };
+  const historyDir = join(opts.dataDir, 'history');
+  mkdirSync(historyDir, { recursive: true });
+  const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false) });
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
@@ -261,10 +265,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/api/admin/users', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
     const rows = db.prepare('SELECT u.id, u.username, u.display_name AS displayName, u.created_at AS createdAt, (SELECT COUNT(*) FROM push_tokens p WHERE p.user_id = u.id) AS pushDevices FROM users u ORDER BY u.created_at').all() as any[];
-    return rows.map((r) => ({ ...r, online: (sockets.get(r.id)?.size ?? 0) > 0 }));
+    return rows.map((r) => ({ ...r, online: (sockets.get(r.id)?.size ?? 0) > 0, storage: storage.info(r.id) }));
   });
 
   business.admin(app);
+  storage.admin(app);
 
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
@@ -389,6 +394,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.register(async (api) => {
     api.addHook('preHandler', auth);
     business.user(api);
+    storage.user(api);
 
     api.get('/api/me', async (req) => {
       const u = q.userById.get(req.userId!) as unknown as UserRow;
@@ -667,11 +673,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
 
     // ----- sauvegarde des discussions, chiffrée sur l'appareil (le serveur ne peut pas la lire) -----
-    const historyDir = join(opts.dataDir, 'history');
-    mkdirSync(historyDir, { recursive: true });
     api.put('/api/me/history', async (req) => {
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || body.length < 32 || body.subarray(0, 4).toString('latin1') !== 'AXH1') fail(400, 'sauvegarde chiffrée attendue');
+      const path = join(historyDir, req.userId!);
+      storage.ensureRoom(req.userId!, body.length, existsSync(path) ? statSync(path).size : 0);
       writeFileSync(join(historyDir, req.userId!), body);
       return { size: body.length, updatedAt: now() };
     });
@@ -696,9 +702,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.post('/api/blobs', async (req) => {
       const body = req.body as Buffer;
       if (!Buffer.isBuffer(body) || body.length === 0) fail(400, 'contenu binaire attendu (application/octet-stream)');
+      // Médias importés de WhatsApp : comptés dans l'espace de stockage de l'utilisateur.
+      const kind = req.headers['x-axis-purpose'] === 'import' ? 'import' : 'msg';
+      if (kind === 'import') storage.ensureRoom(req.userId!, body.length);
       const id = randomUUID();
       writeFileSync(join(blobDir, id), body);
-      db.prepare('INSERT INTO blobs (id, owner_id, size, created_at) VALUES (?, ?, ?, ?)').run(id, req.userId!, body.length, now());
+      db.prepare('INSERT INTO blobs (id, owner_id, size, created_at, kind) VALUES (?, ?, ?, ?, ?)').run(id, req.userId!, body.length, now(), kind);
       return { id, size: body.length };
     });
 

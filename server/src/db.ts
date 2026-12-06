@@ -85,6 +85,14 @@ export function openDb(path: string): Db {
   if (!cols.includes('backup')) db.exec('ALTER TABLE users ADD COLUMN backup TEXT');
   // Nom affiché (modifiable) ; le nom d'utilisateur reste l'identifiant de connexion.
   if (!cols.includes('display_name')) db.exec('ALTER TABLE users ADD COLUMN display_name TEXT');
+  // Espace de stockage : offre payante (taille en octets, fin) et demande en attente de paiement.
+  if (!cols.includes('quota_bytes')) db.exec('ALTER TABLE users ADD COLUMN quota_bytes INTEGER');
+  if (!cols.includes('quota_until')) db.exec('ALTER TABLE users ADD COLUMN quota_until INTEGER');
+  if (!cols.includes('storage_request')) db.exec('ALTER TABLE users ADD COLUMN storage_request TEXT');
+  // Pièces jointes : « import » (médias importés de WhatsApp, comptés dans l'espace) ou « msg ».
+  const bcols = (db.prepare('PRAGMA table_info(blobs)').all() as { name: string }[]).map((c) => c.name);
+  if (!bcols.includes('kind')) db.exec("ALTER TABLE blobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'msg'");
+  db.exec('CREATE INDEX IF NOT EXISTS blobs_owner ON blobs(owner_id, kind)');
   db.exec(`CREATE TABLE IF NOT EXISTS push_tokens (
     token        TEXT PRIMARY KEY,
     user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
