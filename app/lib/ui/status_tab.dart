@@ -13,6 +13,7 @@ import 'package:video_player/video_player.dart';
 
 import '../config.dart';
 import '../state/app_state.dart';
+import 'live_screens.dart';
 import 'media_viewer.dart' show videoMime;
 import 'scope.dart';
 
@@ -77,7 +78,7 @@ class StatusTab extends StatelessWidget {
     }
 
     return RefreshIndicator(
-      onRefresh: state.refreshStatuses,
+      onRefresh: () => Future.wait([state.refreshStatuses(), state.refreshLives()]),
       child: ListView(children: [
         ListTile(
           contentPadding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
@@ -103,6 +104,8 @@ class StatusTab extends StatelessWidget {
           trailing: IconButton(tooltip: 'Story texte', icon: const Icon(Icons.edit_outlined), onPressed: () => _openTextComposer(context)),
           onTap: () => mine.isEmpty ? addStatus(context) : openStatuses(context, state.myId!),
         ),
+        section(state.lives.isEmpty ? 'Lives' : 'En direct'),
+        const LivesSection(),
         if (recent.isNotEmpty) section('Récents'),
         for (final g in recent) contact(g),
         if (seen.isNotEmpty) section('Vus'),

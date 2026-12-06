@@ -138,6 +138,27 @@ class Notifier {
     }
   }
 
+  /// Un contact commence un Live.
+  Future<void> showLive({required String title, required String body}) async {
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: 6,
+        title: title,
+        body: body,
+        payload: 'lives',
+        notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails('lives', 'Lives',
+                channelDescription: 'Quand un contact commence un Live',
+                importance: Importance.high, priority: Priority.high, icon: 'ic_stat_axis', color: brandAccent),
+            iOS: DarwinNotificationDetails(),
+            macOS: DarwinNotificationDetails()),
+      );
+    } catch (e) {
+      debugPrint('Notification de Live non affichée : $e');
+    }
+  }
+
   /// Espace de stockage presque plein ou plein.
   Future<void> showStorageAlert({required String title, required String body}) async {
     if (!_ready) return;

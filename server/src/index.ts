@@ -33,6 +33,10 @@ const app = await buildApp({
   webDir: process.env.AXIS_WEB_DIR,
   turnSecret: process.env.AXIS_TURN_SECRET,
   turnUrls: process.env.AXIS_TURN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
+  // Lives (facultatif) : serveur LiveKit installé à côté (voir docs/LIVES.md).
+  livekit: process.env.AXIS_LIVEKIT_URL && process.env.AXIS_LIVEKIT_KEY && process.env.AXIS_LIVEKIT_SECRET
+    ? { url: process.env.AXIS_LIVEKIT_URL.trim(), apiKey: process.env.AXIS_LIVEKIT_KEY.trim(), apiSecret: process.env.AXIS_LIVEKIT_SECRET.trim() }
+    : undefined,
   stunUrls: process.env.AXIS_STUN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
 });
 

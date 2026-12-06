@@ -154,5 +154,10 @@ export function openDb(path: string): Db {
   const pcols = (db.prepare('PRAGMA table_info(storage_payments)').all() as { name: string }[]).map((c) => c.name);
   if (!pcols.includes('period')) db.exec("ALTER TABLE storage_payments ADD COLUMN period TEXT NOT NULL DEFAULT 'month'");
   if (!pcols.includes('days')) db.exec('ALTER TABLE storage_payments ADD COLUMN days INTEGER');
+  // Produit acheté : « storage » (espace de stockage) ou « live » (offre Live, plus de spectateurs).
+  if (!pcols.includes('product')) db.exec("ALTER TABLE storage_payments ADD COLUMN product TEXT NOT NULL DEFAULT 'storage'");
+  // Offre Live : fin de l'offre payée et demande en attente de paiement.
+  if (!cols.includes('live_until')) db.exec('ALTER TABLE users ADD COLUMN live_until INTEGER');
+  if (!cols.includes('live_request')) db.exec('ALTER TABLE users ADD COLUMN live_request TEXT');
   return db;
 }

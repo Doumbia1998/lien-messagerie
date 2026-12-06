@@ -584,13 +584,75 @@ class AppState extends ChangeNotifier {
   /// Augmente à chaque nouvelle demande d'achat reçue par le propriétaire : l'Espace propriétaire se recharge.
   int ownerVersion = 0;
 
+  // ---------- Lives (diffusion en direct, serveur LiveKit) ----------
+  /// Lives en cours de mes contacts (onglet Story).
+  List<Map<String, dynamic>> lives = [];
+
+  /// Lives activés sur le serveur (LiveKit installé par le propriétaire).
+  bool livesEnabled = false;
+
+  /// Augmente quand l'offre Live change (paiement validé ou refusé) : les écrans se rechargent.
+  int liveVersion = 0;
+
+  /// Dernier refus d'un spectateur faute de place, pour le diffuseur (« limite atteinte »).
+  final liveFull = ValueNotifier<Map<String, dynamic>?>(null);
+
+  Future<void> refreshLives() async {
+    if (api?.token == null) return;
+    try {
+      final r = await api!.get('/api/lives');
+      lives = [for (final l in r['lives'] as List) Map<String, dynamic>.from(l)];
+      livesEnabled = r['enabled'] == true;
+      notifyListeners();
+    } catch (_) {} // serveur pas encore à jour
+  }
+
+  Future<Map<String, dynamic>> startLive(String title) async => Map<String, dynamic>.from(await api!.post('/api/lives', {'title': title}));
+  Future<Map<String, dynamic>> joinLive(String id) async => Map<String, dynamic>.from(await api!.post('/api/lives/$id/join'));
+  Future<Map<String, dynamic>> pingLive(String id, {int hearts = 0}) async =>
+      Map<String, dynamic>.from(await api!.post('/api/lives/$id/ping', {if (hearts > 0) 'hearts': hearts}));
+  Future<void> leaveLive(String id) async {
+    try {
+      await api!.post('/api/lives/$id/leave');
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> endLive(String id) async {
+    final r = Map<String, dynamic>.from(await api!.delete('/api/lives/$id'));
+    unawaited(refreshLives());
+    return r;
+  }
+
+  Future<Map<String, dynamic>> liveOffer() async => Map<String, dynamic>.from(await api!.get('/api/me/live-offer'));
+
+  /// Demande de l'offre Live (plus de spectateurs) : même parcours que le stockage.
+  Future<Map<String, dynamic>> requestLiveOffer({String? payerName, String? payerPhone, String? reference, bool year = false}) async =>
+      Map<String, dynamic>.from(await api!.post('/api/me/live-offer/request', {
+        'period': year ? 'year' : 'month',
+        if (payerName != null && payerName.trim().isNotEmpty) 'payerName': payerName.trim(),
+        if (payerPhone != null && payerPhone.trim().isNotEmpty) 'payerPhone': payerPhone.trim(),
+        if (reference != null && reference.trim().isNotEmpty) 'reference': reference.trim(),
+      }));
+
+  Future<void> cancelLiveOffer() async => api!.delete('/api/me/live-offer/request');
+
+  Future<void> _onLiveEvent(Map<String, dynamic> p) async {
+    if (p['action'] == 'start') {
+      await notifier.showLive(
+          title: '${p['name'] ?? 'Un contact'} est en direct',
+          body: (p['title'] as String?)?.isNotEmpty == true ? '${p['title']} · touche pour regarder' : 'Touche pour regarder le Live');
+    }
+    await refreshLives();
+  }
+
   Future<void> _onOwnerAlert(Map<String, dynamic> p) async {
     ownerVersion++;
     notifyListeners();
     final gb = p['gb'] as num? ?? 0;
     final size = gb >= 1024 ? '${gb / 1024} To'.replaceAll('.0 ', ' ') : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
     final who = [p['name'], p['phone']].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
-    await notifier.showOwnerAlert(title: 'Demande de stockage : $size${p['period'] == 'year' ? ' pour 1 an' : ''}', body: '$who\n${p['price'] ?? ''} · touche pour valider');
+    final what = p['product'] == 'live' ? 'Demande d’offre Live' : 'Demande de stockage : $size';
+    await notifier.showOwnerAlert(title: '$what${p['period'] == 'year' ? ' pour 1 an' : ''}', body: '$who\n${p['price'] ?? ''} · touche pour valider');
     // Appli ouverte : courte sonnerie (sauf pendant un appel).
     if (inForeground && calls.phase == CallPhase.idle) {
       await ringer.ring();
@@ -747,6 +809,7 @@ class AppState extends ChangeNotifier {
       }
       unawaited(refreshStorageStatus());
       unawaited(refreshStatuses());
+      unawaited(refreshLives());
       await loadChatFilters();
       final ws = api!.openSocket();
       _ws = ws;
@@ -793,6 +856,13 @@ class AppState extends ChangeNotifier {
         _scheduleStatusRefresh();
       } else if (payload['kind'] == 'storage-request') {
         await _onOwnerAlert(payload);
+      } else if (payload['kind'] == 'live') {
+        await _onLiveEvent(payload);
+      } else if (payload['kind'] == 'live-full') {
+        liveFull.value = Map<String, dynamic>.from(payload);
+      } else if (payload['kind'] == 'live-offer') {
+        liveVersion++;
+        notifyListeners();
       } else if (payload['kind'] == 'storage') {
         storageVersion++;
         storageFull = false;
@@ -1123,6 +1193,8 @@ class AppState extends ChangeNotifier {
       onOpenOwner?.call();
     } else if (payload == 'storage') {
       onOpenStorage?.call();
+    } else if (payload == 'lives') {
+      tab.value = 1; // onglet Story : Lives en cours
     }
   }
 

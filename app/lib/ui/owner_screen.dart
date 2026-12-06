@@ -39,6 +39,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
   bool _openRegistration = false;
   bool _paymentsOpen = false;
   Map<String, dynamic>? _storage; // espace gratuit, offres, texte de paiement
+  Map<String, dynamic>? _lives; // Lives : LiveKit, prix et remise de l'offre Live, spectateurs
   bool _loading = true;
 
   @override
@@ -71,8 +72,13 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
       try {
         storage = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/storage'));
       } catch (_) {}
+      Map<String, dynamic>? lives;
+      try {
+        lives = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/lives'));
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
+        _lives = lives;
         _invites = inv.cast<Map<String, dynamic>>();
         _users = users.cast<Map<String, dynamic>>();
         _status = status;
@@ -250,6 +256,74 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
     }
     if (plans.isEmpty) return showError(context, 'Garde au moins une offre');
     await _saveStorage({'plans': plans});
+  }
+
+  // ---------- Lives ----------
+  Future<void> _editLiveOffer() async {
+    final l = _lives!;
+    final price = TextEditingController(text: '${l['monthAmount']}');
+    final discount = TextEditingController(text: '${l['yearDiscount']}');
+    final free = TextEditingController(text: '${l['freeViewers']}');
+    final paid = TextEditingController(text: '${l['paidViewers']}');
+    int? n(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'[\s%]'), ''));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final m = n(price), d = n(discount);
+        final year = m == null || d == null ? null : (m * 12 * (1 - d / 100)).round();
+        return AlertDialog(
+          title: const Text('Offre Live'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: price,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setD(() {}),
+                decoration: const InputDecoration(labelText: 'Prix par mois', suffixText: 'FCFA'),
+              ),
+              TextField(
+                controller: discount,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setD(() {}),
+                decoration: const InputDecoration(labelText: 'Remise pour un an payé d’un coup', suffixText: '%'),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(year == null ? 'Prix par an : —' : 'Prix par an (calculé) : ${PaymentsReportMoney.money(year)}',
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              TextField(
+                controller: free,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Spectateurs d’un Live gratuit'),
+              ),
+              TextField(
+                controller: paid,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                    labelText: 'Spectateurs avec l’offre Live', helperText: 'Selon la puissance de ton VPS (300 par défaut)'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+          ],
+        );
+      }),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).ownerCall('PUT', '/api/admin/lives', {
+        if (n(price) != null) 'monthAmount': n(price),
+        if (n(discount) != null) 'yearDiscount': n(discount),
+        if (n(free) != null) 'freeViewers': n(free),
+        if (n(paid) != null) 'paidViewers': n(paid),
+      });
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   Future<void> _editStoragePayment() async {
@@ -579,6 +653,13 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                     okText: 'Configuré',
                     koText: 'Absent : les appels peuvent échouer sur les réseaux mobiles',
                   ),
+                  if (_status!['live'] != null)
+                    _StatusTile(
+                      ok: _status!['live'] == true,
+                      title: 'Lives (LiveKit)',
+                      okText: 'Activé : tes utilisateurs peuvent diffuser en direct',
+                      koText: 'Désactivé : installe LiveKit dans Coolify et ajoute AXIS_LIVEKIT_URL, AXIS_LIVEKIT_KEY, AXIS_LIVEKIT_SECRET (voir docs/LIVES.md)',
+                    ),
                   const Divider(),
                 ],
                 _Header('Comptes Business (${_businesses.length})'),
@@ -650,12 +731,26 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   ),
                   const Divider(),
                 ],
+                if (_lives != null) ...[
+                  _Header('Lives'),
+                  ListTile(
+                    leading: const Icon(Icons.videocam_outlined),
+                    title: const Text('Offre Live (au-delà du Live gratuit)'),
+                    subtitle: Text('Live gratuit : ${_lives!['freeViewers']} spectateurs · avec l’offre : ${_lives!['paidViewers']}\n'
+                        '${_lives!['price']} · ou ${_lives!['yearPrice']} (−${_lives!['yearDiscount']} %)'
+                        '${(_lives!['active'] as List?)?.isNotEmpty == true ? '\n🔴 ${(_lives!['active'] as List).length} Live(s) en cours' : ''}'),
+                    isThreeLine: true,
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: _editLiveOffer,
+                  ),
+                  const Divider(),
+                ],
                 _Header('Paiements'),
                 SwitchListTile(
                   secondary: const Icon(Icons.payments_outlined),
                   title: const Text('Paiements ouverts'),
                   subtitle: Text(_paymentsOpen
-                      ? 'Ouvert : les utilisateurs peuvent demander une offre de stockage et l’activation Business'
+                      ? 'Ouvert : les utilisateurs peuvent demander une offre de stockage, l’offre Live et l’activation Business'
                       : 'Fermé (bêta) : message « Version bêta » affiché, aucune demande de paiement possible, 1 Go gratuit pour tous'),
                   value: _paymentsOpen,
                   onChanged: (v) async {
@@ -770,7 +865,12 @@ class _StatusTile extends StatelessWidget {
       );
 }
 
-/// Rapport des paiements de stockage : qui a payé, quel numéro, quelle offre, combien, quand, et le statut.
+/// Montant lisible (« 21 600 FCFA »).
+class PaymentsReportMoney {
+  static String money(num n) => _PaymentsReportState._money(n);
+}
+
+/// Rapport des paiements de stockage et de l'offre Live : qui a payé, quel numéro, quelle offre, combien, quand, et le statut.
 class PaymentsReport extends StatefulWidget {
   final int version; // change à chaque nouvelle demande : la liste se recharge
   final VoidCallback onChanged;
@@ -844,6 +944,9 @@ class _PaymentsReportState extends State<PaymentsReport> {
       ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To'
       : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
 
+  /// Ce qui est acheté : « 5 Go » (stockage) ou « Offre Live ».
+  static String _what(Map<String, dynamic> p) => p['product'] == 'live' ? 'Offre Live' : _gb(p['gb'] as num);
+
   Future<void> _decide(Map<String, dynamic> p, bool validate) async {
     final who = p['payerName'] ?? p['username'];
     final ok = await showDialog<bool>(
@@ -852,7 +955,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
         title: Text(validate ? 'Valider le paiement ?' : 'Refuser la demande ?'),
         content: Text(validate
             ? 'As-tu bien reçu ${_money(p['amount'] as num?)} de $who (${p['payerPhone'] ?? 'numéro non indiqué'}) ?\n\n'
-                '${_gb(p['gb'] as num)} seront activés aussitôt pour ${_period(p)}.'
+                '${p['product'] == 'live' ? 'L’offre Live sera activée' : '${_gb(p['gb'] as num)} seront activés'} aussitôt pour ${_period(p)}.'
             : 'La demande de $who sera retirée. La personne pourra en refaire une.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
@@ -865,7 +968,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
       await AppScope.read(context).ownerCall('POST', '/api/admin/payments/${p['id']}/${validate ? 'validate' : 'reject'}', {});
       await _load();
       widget.onChanged();
-      if (mounted) showError(context, validate ? 'Validé : $who a maintenant ${_gb(p['gb'] as num)}.' : 'Demande refusée.');
+      if (mounted) showError(context, validate ? 'Validé : $who a maintenant ${p['product'] == 'live' ? 'l’offre Live' : _gb(p['gb'] as num)}.' : 'Demande refusée.');
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -895,7 +998,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
           p['payerName'],
           p['payerPhone'],
           p['username'],
-          _gb(p['gb'] as num),
+          _what(p),
           _period(p),
           p['price'],
           p['amount'],
@@ -987,7 +1090,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
           Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-                'Aucun paiement pour l’instant. Quand quelqu’un choisit une offre de stockage, '
+                'Aucun paiement pour l’instant. Quand quelqu’un choisit une offre de stockage ou l’offre Live, '
                 'tu reçois une notification avec sonnerie et la demande apparaît ici.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: cs.onSurfaceVariant)),
@@ -1039,7 +1142,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
                       Clipboard.setData(ClipboardData(text: phone));
                       showError(context, 'Numéro copié');
                     }),
-          line(Icons.cloud_outlined, 'Offre', '${_gb(p['gb'] as num)} · ${_period(p)}'),
+          line(p['product'] == 'live' ? Icons.videocam_outlined : Icons.cloud_outlined, 'Offre', '${_what(p)} · ${_period(p)}'),
           line(Icons.sell_outlined, 'Prix', '${p['price']}'),
           line(Icons.payments_outlined, 'Montant', _money(p['amount'] as num?)),
           line(Icons.schedule, 'Demandé le', _date(p['requestedAt'] as int?)),

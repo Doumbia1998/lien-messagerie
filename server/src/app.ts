@@ -10,6 +10,7 @@ import type { PushSender } from './push.ts';
 import { businessRoutes } from './business.ts';
 import { storageModule } from './storage.ts';
 import { statusModule } from './status.ts';
+import { livesModule, type LiveKitConfig } from './lives.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -23,6 +24,8 @@ export interface AppOptions {
   stunUrls?: string[];
   push?: PushSender; // réveil des appareils dont l'appli est fermée (Firebase)
   memberInvitesPerDay?: number; // invitations qu'un membre peut créer par jour (0 : réservé au propriétaire)
+  livekit?: LiveKitConfig; // serveur LiveKit pour les Lives (facultatif)
+  fetch?: typeof fetch; // appels vers LiveKit (remplaçable dans les tests)
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -187,8 +190,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       if (!sockets.get(id)?.size) void wake(id, 'owner');
     }
   };
+  const contactIds = (uid: string) =>
+    (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ? AND m2.user_id <> ?').all(uid, uid) as { id: string }[]).map((r) => r.id);
+  const lives = livesModule({
+    db, livekit: opts.livekit, isAdmin: (req) => isAdmin(req), fail, alertOwners, fetch: opts.fetch,
+    deliver: (id, payload) => deliver(id, payload, false),
+    contactsOf: contactIds,
+    displayName: (id) => { const u = q.userById.get(id) as UserRow | undefined; return u?.display_name ?? u?.username ?? ''; },
+    exempt: (id) => ownerAlertUsers().includes(id),
+  });
   const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false), alertOwners,
-    exempt: (id) => ownerAlertUsers().includes(id) });
+    exempt: (id) => ownerAlertUsers().includes(id), live: lives });
   const statuses = statusModule({
     db, blobDir, fail,
     verify: (uid, msg, sig) => { const u = q.userById.get(uid) as UserRow | undefined; return !!u && verifyEd25519(u.identity_key, msg, sig); },
@@ -292,11 +304,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   business.admin(app);
   storage.admin(app);
+  lives.admin(app);
 
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    return { push: !!opts.push, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
+    return { push: !!opts.push, live: !!opts.livekit, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
   });
 
   app.put('/api/admin/users/:id/name', async (req, reply) => {
@@ -428,6 +441,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.addHook('preHandler', auth);
     business.user(api);
     storage.user(api);
+    lives.user(api);
     statuses.routes(api);
 
     api.get('/api/me', async (req) => {
@@ -815,6 +829,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
   });
 
-  app.addHook('onClose', async () => { clearInterval(purgeTimer); db.close(); });
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); lives.close(); db.close(); });
   return app;
 }

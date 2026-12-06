@@ -49,6 +49,8 @@ export interface StorageDeps {
   exempt?: (userId: string) => boolean;
   /** Prévient le propriétaire (notification avec sonnerie) d'une nouvelle demande d'achat. */
   alertOwners?: (payload: Record<string, unknown>) => void;
+  /** Offre Live (produit « live » des demandes de paiement) : activation et retrait de la demande. */
+  live?: { grant: (userId: string, days: number | null) => number; clearRequest: (userId: string) => void };
 }
 
 /** Montant en FCFA lu dans le prix affiché (« 1 000 FCFA / mois » → 1000), null si illisible. */
@@ -66,6 +68,7 @@ interface PaymentRow {
   id: string; user_id: string; username: string | null; plan_id: string; gb: number; price: string; amount: number | null;
   payer_name: string | null; payer_phone: string | null; reference: string | null; status: string;
   requested_at: number; decided_at: number | null; expires_at: number | null; period: string | null; days: number | null;
+  product?: string | null;
 }
 
 interface QuotaRow { quota_bytes: number | null; quota_until: number | null; storage_request: string | null; msg_bytes: number }
@@ -85,7 +88,7 @@ export function storageModule(deps: StorageDeps) {
     imports: db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM blobs WHERE owner_id = ? AND kind = 'import'"),
     media: db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM blobs WHERE owner_id = ? AND kind <> 'import'"),
     addMsg: db.prepare('UPDATE users SET msg_bytes = msg_bytes + ? WHERE id = ?'),
-    cancelPending: db.prepare("UPDATE storage_payments SET status = 'cancelled', decided_at = ? WHERE user_id = ? AND status = 'pending'"),
+    cancelPending: db.prepare("UPDATE storage_payments SET status = 'cancelled', decided_at = ? WHERE user_id = ? AND status = 'pending' AND product = 'storage'"),
     payment: db.prepare('SELECT * FROM storage_payments WHERE id = ?'),
   };
   const setting = (k: string) => (q.setting.get(k) as { value: string } | undefined)?.value ?? null;
@@ -223,7 +226,7 @@ export function storageModule(deps: StorageDeps) {
   const paymentView = (p: PaymentRow & { display_name?: string | null; current_username?: string | null }) => ({
     id: p.id, userId: p.user_id, username: p.current_username ?? p.username, displayName: p.display_name ?? null,
     accountDeleted: p.current_username === null,
-    plan: p.plan_id, gb: p.gb, price: p.price, amount: p.amount, period: p.period ?? 'month', days: p.days ?? 30,
+    product: p.product ?? 'storage', plan: p.plan_id, gb: p.gb, price: p.price, amount: p.amount, period: p.period ?? 'month', days: p.days ?? 30,
     payerName: p.payer_name, payerPhone: p.payer_phone, reference: p.reference,
     status: p.status, requestedAt: p.requested_at, decidedAt: p.decided_at, expiresAt: p.expires_at,
   });
@@ -271,7 +274,7 @@ export function storageModule(deps: StorageDeps) {
       const until = grant(id, gb, days);
       // Activation à la main d'une demande en cours : elle compte comme payée dans le rapport.
       if (gb !== null) {
-        db.prepare("UPDATE storage_payments SET status = 'validated', decided_at = ?, expires_at = ? WHERE user_id = ? AND status = 'pending'")
+        db.prepare("UPDATE storage_payments SET status = 'validated', decided_at = ?, expires_at = ? WHERE user_id = ? AND status = 'pending' AND product = 'storage'")
           .run(Date.now(), until, id);
       }
       deps.notify(id);
@@ -311,9 +314,10 @@ export function storageModule(deps: StorageDeps) {
       const raw = (req.body as any)?.days;
       const days = raw === null ? null : raw === undefined || raw === '' ? (p!.days ?? 30) : Number(raw);
       if (days !== null && (!Number.isFinite(days) || days <= 0 || days > 3660)) fail(400, 'durée invalide');
-      const until = grant(p!.user_id, p!.gb, days, true);
+      if (p!.product === 'live' && !deps.live) fail(503, 'offre Live indisponible sur ce serveur');
+      const until = p!.product === 'live' ? deps.live!.grant(p!.user_id, days) : grant(p!.user_id, p!.gb, days, true);
       db.prepare("UPDATE storage_payments SET status = 'validated', decided_at = ?, expires_at = ? WHERE id = ?").run(Date.now(), until, p!.id);
-      deps.notify(p!.user_id);
+      if (p!.product !== 'live') deps.notify(p!.user_id);
       return paymentView(q.payment.get(p!.id) as unknown as PaymentRow);
     });
 
@@ -324,8 +328,11 @@ export function storageModule(deps: StorageDeps) {
       if (!p) fail(404, 'demande introuvable');
       if (p!.status !== 'pending') fail(409, 'cette demande n’est plus en attente');
       db.prepare("UPDATE storage_payments SET status = 'rejected', decided_at = ? WHERE id = ?").run(Date.now(), p!.id);
-      db.prepare('UPDATE users SET storage_request = NULL WHERE id = ?').run(p!.user_id);
-      deps.notify(p!.user_id);
+      if (p!.product === 'live') deps.live?.clearRequest(p!.user_id);
+      else {
+        db.prepare('UPDATE users SET storage_request = NULL WHERE id = ?').run(p!.user_id);
+        deps.notify(p!.user_id);
+      }
       return paymentView(q.payment.get(p!.id) as unknown as PaymentRow);
     });
   }
