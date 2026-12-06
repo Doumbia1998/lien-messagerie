@@ -44,6 +44,30 @@ before(async () => {
   await app.listen({ port: 0, host: '127.0.0.1' });
   base = `http://127.0.0.1:${(app.server.address() as any).port}`;
 });
+
+test('bêta : paiements fermés par défaut, demande refusée, 1 Go gratuit, puis ouverture par le propriétaire', async () => {
+  const c = await user('beta1');
+  let s = await c.call('GET', '/api/me/storage');
+  assert.equal(s.paymentsOpen, false);
+  assert.equal(s.quota, 1024 ** 3);
+  assert.equal(s.payment, null);
+  assert.match(s.notice, /bêta/);
+  await admin('PUT', '/api/admin/storage', { payment: 'Orange Money au 70 00 00 00' });
+  assert.equal((await c.call('GET', '/api/me/storage')).payment, null); // texte de paiement caché pendant la bêta
+  await assert.rejects(c.call('POST', '/api/me/storage/request', { plan: 'p5' }), /bêta/);
+  assert.match((await c.call('GET', '/api/business/info')).notice, /bêta/);
+  assert.equal((await c.call('GET', '/api/business/info')).payment, null);
+
+  const r = await admin('PUT', '/api/admin/settings', { paymentsOpen: true });
+  assert.equal(r.body.paymentsOpen, true);
+  s = await c.call('GET', '/api/me/storage');
+  assert.equal(s.paymentsOpen, true);
+  assert.equal(s.notice, null);
+  assert.match(s.payment, /Orange Money/);
+  assert.equal((await c.call('GET', '/api/business/info')).paymentsOpen, true);
+  await c.call('DELETE', '/api/me/storage/request');
+  await admin('PUT', '/api/admin/storage', { payment: '' });
+});
 after(() => app.close());
 
 test('1 Go gratuit par défaut, compteur de la sauvegarde, des médias envoyés et importés', async () => {

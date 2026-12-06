@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Db } from './db.ts';
+import { BETA_PAYMENTS_MESSAGE } from './storage.ts';
 
 export interface BusinessDeps {
   db: Db;
@@ -55,6 +56,10 @@ export function businessRoutes(deps: BusinessDeps) {
   const itemView = (i: ItemRow) => ({ id: i.id, name: i.name, description: i.description, price: i.price, imageVer: i.image_ver, position: i.position });
   const catalogOf = (uid: string) => (q.items.all(uid) as unknown as ItemRow[]).map(itemView);
   const setting = (k: string) => (q.setting.get(k) as { value: string } | undefined)?.value ?? null;
+  const paymentsOpen = () => setting('paymentsOpen') === '1';
+  const adminSettings = () => ({
+    businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1', paymentsOpen: paymentsOpen(),
+  });
 
   const ownItem = (req: FastifyRequest) => {
     const { id } = req.params as { id: string };
@@ -89,7 +94,7 @@ export function businessRoutes(deps: BusinessDeps) {
 
     app.get('/api/admin/settings', async (req, reply) => {
       if (!deps.isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-      return { businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1' };
+      return adminSettings();
     });
 
     app.put('/api/admin/settings', async (req, reply) => {
@@ -97,14 +102,20 @@ export function businessRoutes(deps: BusinessDeps) {
       const body = (req.body ?? {}) as Record<string, unknown>;
       if ('businessPayment' in body) q.putSetting.run('businessPayment', text(body.businessPayment, 1000) ?? '');
       if ('openRegistration' in body) q.putSetting.run('openRegistration', body.openRegistration === true ? '1' : '0');
-      return { businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1' };
+      // Bêta : les paiements (stockage, Business) restent fermés tant que le propriétaire ne les ouvre pas.
+      if ('paymentsOpen' in body) q.putSetting.run('paymentsOpen', body.paymentsOpen === true ? '1' : '0');
+      return adminSettings();
     });
   }
 
   /** Routes des utilisateurs connectés. */
   function user(api: FastifyInstance) {
     // Comment payer l'activation (texte écrit par le propriétaire).
-    api.get('/api/business/info', async () => ({ payment: setting('businessPayment') || null }));
+    api.get('/api/business/info', async () => ({
+      paymentsOpen: paymentsOpen(),
+      payment: paymentsOpen() ? setting('businessPayment') || null : null,
+      notice: paymentsOpen() ? null : BETA_PAYMENTS_MESSAGE,
+    }));
 
     api.get('/api/business/me', async (req) => {
       const b = q.biz.get(req.userId!) as unknown as BizRow | undefined;

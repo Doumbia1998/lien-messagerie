@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/image_utils.dart';
+import 'beta_notice.dart';
 import 'chat_screen.dart';
 import 'scope.dart';
 
@@ -64,6 +65,7 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
   Map<String, dynamic>? _profile;
   List<Map<String, dynamic>> _catalog = [];
   String? _payment;
+  bool _paymentsOpen = false;
 
   @override
   void initState() {
@@ -81,6 +83,8 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
         _profile = r['profile'] == null ? null : Map<String, dynamic>.from(r['profile']);
         _catalog = [for (final i in r['catalog'] as List) Map<String, dynamic>.from(i)];
         _payment = info['payment'] as String?;
+        // Serveur plus ancien (sans le champ) : on garde l'ancien fonctionnement.
+        _paymentsOpen = info['paymentsOpen'] != false;
         _loading = false;
       });
     } catch (e) {
@@ -140,6 +144,8 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
                   onRefresh: _load,
                   child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
                     _statusCard(cs, p),
+                    if (!_paymentsOpen && p['status'] != 'active')
+                      const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: BetaNotice()),
                     ListTile(
                       leading: Avatar(p['name'] as String, userId: AppScope.of(context).myId),
                       title: NameWithBadge(p['name'] as String,
@@ -193,6 +199,11 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
         const _Benefit(Icons.grid_view_rounded, 'Catalogue de produits avec photos et prix, visible par tes clients'),
         const _Benefit(Icons.search, 'Présence dans la liste des entreprises d’Axis Free'),
         const _Benefit(Icons.lock_outline, 'Tes discussions restent chiffrées de bout en bout'),
+        if (!_paymentsOpen) ...[
+          const SizedBox(height: 12),
+          const BetaNotice(
+              extra: 'Tu peux déjà préparer ton profil et ton catalogue. L’activation du badge sera proposée après la bêta.'),
+        ],
         const SizedBox(height: 20),
         FilledButton.icon(onPressed: _editProfile, icon: const Icon(Icons.arrow_forward), label: const Text('Créer mon profil Business')),
       ]);
@@ -206,7 +217,9 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
           Icons.hourglass_top,
           Colors.orange,
           'En attente d’activation',
-          _payment == null || _payment!.isEmpty
+          !_paymentsOpen
+              ? 'Ton profil est enregistré. L’activation payante sera proposée à la fin de la bêta : aucun paiement n’est demandé pour l’instant.'
+              : _payment == null || _payment!.isEmpty
               ? 'Le propriétaire du serveur activera ton compte après le paiement. Contacte-le pour les modalités.'
               : 'Pour activer ton compte :\n$_payment\n\nLe propriétaire l’active dès réception du paiement.',
         ),

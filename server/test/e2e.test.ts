@@ -285,7 +285,7 @@ test('compte Business : demande, activation par le propriétaire, badge et catal
   const client = await user('cliente');
   const adm = (path: string, init: RequestInit = {}) =>
     fetch(base + path, { ...init, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
-  await adm('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ businessPayment: '5 000 FCFA par Orange Money au 70 00 00 00' }) });
+  await adm('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ businessPayment: '5 000 FCFA par Orange Money au 70 00 00 00', paymentsOpen: true }) });
   assert.match((await client.call('GET', '/api/business/info')).payment, /Orange Money/);
 
   const p = await shop.call('PUT', '/api/business/me', { name: 'Boutique Awa', category: 'Mode', hours: '8h-20h' });
