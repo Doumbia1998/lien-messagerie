@@ -97,6 +97,39 @@ class ChatMessage {
       };
 }
 
+/// Statut (texte, photo ou vidéo) visible 24 h par les contacts. Contenu déchiffré sur l'appareil.
+class StatusItem {
+  final String id;
+  final String ownerId;
+  final int createdAt;
+  final int expiresAt;
+  bool seen;
+  int views;
+  int reactions; // pour mes stories : nombre de réactions
+  int comments; // pour mes stories : nombre de commentaires
+  String? myReaction; // pour les stories des autres : ma réaction (❤️, 👍…)
+  final Map<String, dynamic> content;
+  StatusItem(
+      {required this.id,
+      required this.ownerId,
+      required this.createdAt,
+      required this.expiresAt,
+      required this.seen,
+      required this.views,
+      this.reactions = 0,
+      this.comments = 0,
+      this.myReaction,
+      required this.content});
+
+  String get type => content['type'] as String? ?? 'text';
+  bool get isMedia => content['blob'] != null;
+  String get preview => switch (type) {
+        'image' => '📷 ${(content['caption'] as String?)?.isNotEmpty == true ? content['caption'] : 'Photo'}',
+        'video' => '🎬 ${(content['caption'] as String?)?.isNotEmpty == true ? content['caption'] : 'Vidéo'}',
+        _ => content['text'] as String? ?? '',
+      };
+}
+
 enum ConnectionStatus { offline, connecting, online }
 
 /// État global de l'application : compte, conversations, messages, connexion temps réel.
@@ -133,7 +166,7 @@ class AppState extends ChangeNotifier {
   void Function(String convId)? onOpenConversation;
   void Function()? onOpenOwner; // notification « demande d'achat » touchée : ouvre l'Espace propriétaire
 
-  /// Onglet affiché en bas de l'écran d'accueil : 0 discussions, 1 appels, 2 outils.
+  /// Onglet affiché en bas de l'écran d'accueil : 0 discussions, 1 story, 2 appels, 3 outils.
   final tab = ValueNotifier<int>(0);
 
   List<CallLogEntry> callLog = [];
@@ -680,6 +713,9 @@ class AppState extends ChangeNotifier {
     conversations = [];
     messages.clear();
     unread.clear();
+    statuses = [];
+    favorites.clear();
+    chatLists.clear();
     notifyListeners();
   }
 
@@ -710,6 +746,8 @@ class AppState extends ChangeNotifier {
         await _loadHistory(c.id);
       }
       unawaited(refreshStorageStatus());
+      unawaited(refreshStatuses());
+      await loadChatFilters();
       final ws = api!.openSocket();
       _ws = ws;
       _wsSub = ws.stream.listen(_onFrame, onDone: _scheduleReconnect, onError: (_) => _scheduleReconnect());
@@ -751,6 +789,8 @@ class AppState extends ChangeNotifier {
         await _receive(Map<String, dynamic>.from(payload['envelope']), payload['serverTs'] as int);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+      } else if (payload['kind'] == 'status') {
+        _scheduleStatusRefresh();
       } else if (payload['kind'] == 'storage-request') {
         await _onOwnerAlert(payload);
       } else if (payload['kind'] == 'storage') {
@@ -1078,7 +1118,7 @@ class AppState extends ChangeNotifier {
       tab.value = 0;
       onOpenConversation?.call(payload.substring(5));
     } else if (payload == 'calls') {
-      tab.value = 1;
+      tab.value = 2;
     } else if (payload == 'owner' && ownerSecret != null) {
       onOpenOwner?.call();
     } else if (payload == 'storage') {
@@ -1202,6 +1242,223 @@ class AppState extends ChangeNotifier {
     avatarVers[myId!] = null;
     _avatarCache.remove(myId!);
     notifyListeners();
+  }
+
+  // ---------- statuts (24 h, chiffrés de bout en bout) ----------
+  List<StatusItem> statuses = [];
+  Timer? _statusTimer;
+
+  void _scheduleStatusRefresh() {
+    _statusTimer?.cancel();
+    _statusTimer = Timer(const Duration(milliseconds: 400), () => unawaited(refreshStatuses()));
+  }
+
+  /// Mes statuts en ligne, du plus ancien au plus récent.
+  List<StatusItem> get myStatuses => statuses.where((s) => s.ownerId == myId).toList();
+
+  /// Statuts des contacts, regroupés par personne (le plus récent d'abord).
+  List<(String ownerId, List<StatusItem> items)> get contactStatuses {
+    final by = <String, List<StatusItem>>{};
+    for (final s in statuses.where((s) => s.ownerId != myId)) {
+      by.putIfAbsent(s.ownerId, () => []).add(s);
+    }
+    final out = [for (final e in by.entries) (e.key, e.value..sort((a, b) => a.createdAt.compareTo(b.createdAt)))];
+    out.sort((a, b) => b.$2.last.createdAt.compareTo(a.$2.last.createdAt));
+    return out;
+  }
+
+  /// Nom d'un contact (d'après les discussions), pour l'onglet Story.
+  String nameOf(String userId) {
+    if (userId == myId) return 'Ma story';
+    for (final c in conversations) {
+      for (final m in c.members) {
+        if (m.id == userId) return m.business ?? m.name;
+      }
+    }
+    return _peers[userId]?.name ?? 'Contact';
+  }
+
+  Future<void> refreshStatuses() async {
+    if (api == null || identity == null) return;
+    try {
+      final list = await api!.get('/api/statuses') as List;
+      final out = <StatusItem>[];
+      for (final raw in list) {
+        final j = Map<String, dynamic>.from(raw);
+        try {
+          final env = Map<String, dynamic>.from(j['envelope']);
+          final sender = await peer(j['owner'] as String);
+          final content = await decryptMessage(identity!, myId!, env, sender);
+          out.add(StatusItem(
+              id: j['id'],
+              ownerId: j['owner'],
+              createdAt: j['createdAt'],
+              expiresAt: j['expiresAt'],
+              seen: j['seen'] == true,
+              views: (j['views'] as int?) ?? 0,
+              reactions: (j['reactions'] as int?) ?? 0,
+              comments: (j['comments'] as int?) ?? 0,
+              myReaction: j['myReaction'] as String?,
+              content: content));
+        } catch (e) {
+          debugPrint('Statut ignoré : $e');
+        }
+      }
+      statuses = out;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Statuts indisponibles : $e');
+    }
+  }
+
+  /// Destinataires d'un statut : moi et les personnes avec qui j'ai une discussion privée.
+  Future<List<PeerKeys>> _statusAudience() async {
+    final ids = <String>{myId!};
+    for (final c in conversations.where((c) => !c.isGroup)) {
+      for (final m in c.members) {
+        ids.add(m.id);
+      }
+    }
+    final out = <PeerKeys>[];
+    for (final id in ids) {
+      out.add(await peer(id));
+    }
+    return out;
+  }
+
+  Future<void> _postStatus(Map<String, dynamic> content, {String? blobId}) async {
+    content['ts'] = DateTime.now().millisecondsSinceEpoch;
+    final env = await encryptMessage(identity!, myId!, 'status', await _statusAudience(), content);
+    try {
+      await api!.post('/api/statuses', {'envelope': env, if (blobId != null) 'blob': blobId});
+    } on ApiException catch (e) {
+      if (e.status == 402) unawaited(refreshStorageStatus());
+      rethrow;
+    }
+    await refreshStatuses();
+  }
+
+  /// Statut texte sur fond coloré.
+  Future<void> postTextStatus(String text, int background) => _postStatus({'type': 'text', 'text': text.trim(), 'bg': background});
+
+  /// Statut photo ou vidéo, chiffré sur l'appareil avant l'envoi.
+  Future<void> postMediaStatus(String name, Uint8List bytes, {String caption = ''}) async {
+    final ext = name.split('.').last.toLowerCase();
+    final type = const {'mp4', 'mov', 'webm', 'mkv', '3gp'}.contains(ext) ? 'video' : 'image';
+    final enc = await encryptFile(bytes);
+    final blobId = await api!.uploadBlob(enc.blob);
+    _fileCache[blobId] = bytes;
+    await _postStatus({
+      'type': type,
+      'name': name,
+      'size': bytes.length,
+      'blob': blobId,
+      'key': enc.key,
+      'nonce': enc.nonce,
+      if (caption.trim().isNotEmpty) 'caption': caption.trim(),
+    }, blobId: blobId);
+    unawaited(refreshStorageStatus());
+  }
+
+  Future<void> markStatusSeen(StatusItem s) async {
+    if (s.seen || s.ownerId == myId) return;
+    s.seen = true;
+    notifyListeners();
+    try {
+      await api!.post('/api/statuses/${s.id}/view');
+    } catch (_) {}
+  }
+
+  /// Qui a vu mon statut (le plus récent d'abord).
+  Future<List<Map<String, dynamic>>> statusViewers(String id) async =>
+      [for (final v in await api!.get('/api/statuses/$id/views') as List) Map<String, dynamic>.from(v)];
+
+  Future<void> deleteStatus(String id) async {
+    await api!.delete('/api/statuses/$id');
+    statuses.removeWhere((s) => s.id == id);
+    notifyListeners();
+    unawaited(refreshStorageStatus());
+  }
+
+  /// Réagir à une story (❤️, 👍…) ; null pour retirer sa réaction.
+  Future<void> reactToStatus(StatusItem s, String? emoji) async {
+    final before = s.myReaction;
+    s.myReaction = emoji;
+    s.seen = true;
+    notifyListeners();
+    try {
+      await api!.putJson('/api/statuses/${s.id}/reaction', {'emoji': emoji ?? ''});
+    } catch (e) {
+      s.myReaction = before;
+      notifyListeners();
+      rethrow;
+    }
+  }
+
+  /// Commentaire chiffré pour l'auteur de la story (le serveur ne peut pas le lire).
+  Future<void> commentOnStatus(StatusItem s, String text) async {
+    final recipients = [await peer(s.ownerId), if (s.ownerId != myId) await peer(myId!)];
+    final env = await encryptMessage(identity!, myId!, 'story-comment:${s.id}', recipients,
+        {'type': 'text', 'text': text.trim(), 'ts': DateTime.now().millisecondsSinceEpoch});
+    await api!.post('/api/statuses/${s.id}/comments', {'envelope': env});
+  }
+
+  /// Commentaires d'une story, déchiffrés : tous pour l'auteur, les miens pour les autres.
+  Future<List<({String authorId, String name, String text, int at})>> statusComments(String id) async {
+    final out = <({String authorId, String name, String text, int at})>[];
+    for (final raw in await api!.get('/api/statuses/$id/comments') as List) {
+      final j = Map<String, dynamic>.from(raw);
+      try {
+        final sender = await peer(j['author'] as String);
+        final c = await decryptMessage(identity!, myId!, Map<String, dynamic>.from(j['envelope']), sender);
+        out.add((authorId: sender.id, name: sender.id == myId ? 'Moi' : sender.name, text: c['text'] as String? ?? '', at: j['at'] as int));
+      } catch (e) {
+        debugPrint('Commentaire ignoré : $e');
+      }
+    }
+    return out;
+  }
+
+  // ---------- filtres des discussions : favoris et listes personnalisées (gardés sur cet appareil) ----------
+  final Set<String> favorites = {};
+  final Map<String, List<String>> chatLists = {}; // nom de la liste -> discussions
+
+  String get _filtersKey => 'axis_chat_filters_${myId ?? ''}';
+
+  Future<void> loadChatFilters() async {
+    final prefs = await SharedPreferences.getInstance();
+    favorites.clear();
+    chatLists.clear();
+    try {
+      final j = jsonDecode(prefs.getString(_filtersKey) ?? '{}') as Map<String, dynamic>;
+      favorites.addAll((j['favorites'] as List? ?? const []).cast<String>());
+      for (final e in (j['lists'] as Map? ?? const {}).entries) {
+        chatLists[e.key as String] = (e.value as List).cast<String>();
+      }
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> _saveChatFilters() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_filtersKey, jsonEncode({'favorites': favorites.toList(), 'lists': chatLists}));
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite(String convId) async {
+    if (!favorites.remove(convId)) favorites.add(convId);
+    await _saveChatFilters();
+  }
+
+  Future<void> saveChatList(String name, List<String> convIds, {String? previousName}) async {
+    if (previousName != null) chatLists.remove(previousName);
+    chatLists[name.trim()] = convIds;
+    await _saveChatFilters();
+  }
+
+  Future<void> deleteChatList(String name) async {
+    chatLists.remove(name);
+    await _saveChatFilters();
   }
 
   void _reconnectNow() {

@@ -18,6 +18,8 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [x] Groupes : créer, ajouter et retirer des membres, code d'invitation, rejoindre, quitter
 - [x] Photos, vidéos, documents et fichiers audio chiffrés (50 Mo max par défaut)
 - [x] Numéro de sécurité pour vérifier un contact
+- [x] Story : photo, vidéo ou texte visible 24 h par les contacts, réactions (❤️ 👍 …), commentaires, liste des vues
+- [x] Filtres des discussions : Tout, Non lues, Favoris, Groupes et listes personnalisées, recherche
 - [x] Livraison instantanée (WebSocket) et file d'attente hors ligne, supprimée après réception
 - [x] Traduction des messages sur le téléphone Android, gratuite et hors ligne (français, anglais, arabe…), sans rien envoyer en ligne
 - [ ] Notes vocales enregistrées dans l'app (phase 2)

@@ -69,4 +69,6 @@ dependencies {
     // Traduction des messages sur le téléphone, sans envoyer le texte en ligne.
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
+    // Thème AppCompat de l’écran de démarrage : requis par la boîte de dialogue d’empreinte (Android 8 et moins).
+    implementation("androidx.appcompat:appcompat:1.7.1")
 }
