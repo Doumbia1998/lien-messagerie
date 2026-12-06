@@ -70,6 +70,10 @@ interface PaymentRow {
 
 interface QuotaRow { quota_bytes: number | null; quota_until: number | null; storage_request: string | null; msg_bytes: number }
 
+/** Message affiché pendant la bêta, tant que les paiements ne sont pas ouverts par le propriétaire. */
+export const BETA_PAYMENTS_MESSAGE = 'Axis Free est en version bêta : les offres payantes seront proposées une fois les démarches officielles terminées '
+  + '(enregistrement de la société, déclaration auprès de l’APDP, dépôt de la marque). Aucun paiement n’est demandé pour l’instant.';
+
 const sizeText = (b: number) => b >= 1024 * GB ? `${+(b / 1024 / GB).toFixed(1)} To` : b >= GB ? `${+(b / GB).toFixed(1)} Go` : `${Math.ceil(b / 1024 / 1024)} Mo`;
 
 export function storageModule(deps: StorageDeps) {
@@ -85,6 +89,8 @@ export function storageModule(deps: StorageDeps) {
     payment: db.prepare('SELECT * FROM storage_payments WHERE id = ?'),
   };
   const setting = (k: string) => (q.setting.get(k) as { value: string } | undefined)?.value ?? null;
+  // Bêta : paiements fermés tant que le propriétaire ne les ouvre pas (Espace propriétaire > Paiements).
+  const paymentsOpen = () => setting('paymentsOpen') === '1';
 
   const freeBytes = () => {
     const gb = Number(setting('storageFreeGb') ?? 1);
@@ -140,7 +146,9 @@ export function storageModule(deps: StorageDeps) {
     if (s.exempt) return;
     if (s.used - replaced + add > s.quota) {
       fail(402, `Espace de stockage plein (${sizeText(s.used)} utilisés sur ${sizeText(s.quota)}). ` +
-        'Pour continuer à envoyer, choisis une offre dans Outils > Espace de stockage. Tes discussions restent lisibles.');
+        (paymentsOpen()
+          ? 'Pour continuer à envoyer, choisis une offre dans Outils > Espace de stockage. Tes discussions restent lisibles.'
+          : 'Pendant la bêta, contacte le propriétaire du serveur pour obtenir plus de place. Tes discussions restent lisibles.'));
     }
   }
 
@@ -151,11 +159,18 @@ export function storageModule(deps: StorageDeps) {
   }
 
   function user(api: FastifyInstance) {
-    api.get('/api/me/storage', async (req) => ({ ...info(req.userId!), plans: plans(), payment: setting('storagePayment') || null }));
+    const view = (uid: string) => ({
+      ...info(uid), plans: plans(),
+      paymentsOpen: paymentsOpen(),
+      payment: paymentsOpen() ? setting('storagePayment') || null : null,
+      notice: paymentsOpen() ? null : BETA_PAYMENTS_MESSAGE,
+    });
+    api.get('/api/me/storage', async (req) => view(req.userId!));
 
     // Demande d'une offre : le propriétaire reçoit une notification avec sonnerie,
     // puis l'active d'un geste après avoir reçu le paiement Mobile Money.
     api.post('/api/me/storage/request', async (req) => {
+      if (!paymentsOpen()) fail(403, BETA_PAYMENTS_MESSAGE);
       const b = (req.body ?? {}) as Record<string, unknown>;
       const plan = plans().find((p) => p.id === String(b.plan ?? ''));
       if (!plan) fail(400, 'offre inconnue');
@@ -182,7 +197,7 @@ export function storageModule(deps: StorageDeps) {
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
       deps.alertOwners?.({ kind: 'storage-request', id, name: payerName, phone: payerPhone, gb: plan!.gb, price, period: year ? 'year' : 'month', at });
-      return { ...info(req.userId!), plans: plans(), payment: setting('storagePayment') || null };
+      return view(req.userId!);
     });
 
     api.delete('/api/me/storage/request', async (req) => {

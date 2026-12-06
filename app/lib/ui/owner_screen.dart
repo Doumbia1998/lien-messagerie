@@ -37,6 +37,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
   List<Map<String, dynamic>> _businesses = [];
   String? _payment;
   bool _openRegistration = false;
+  bool _paymentsOpen = false;
   Map<String, dynamic>? _storage; // espace gratuit, offres, texte de paiement
   bool _loading = true;
 
@@ -58,11 +59,13 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
       List biz = const [];
       String? payment;
       var open = false;
+      var paymentsOpen = false;
       try {
         biz = await state.ownerCall('GET', '/api/admin/businesses') as List;
         final st = await state.ownerCall('GET', '/api/admin/settings');
         payment = st['businessPayment'] as String?;
         open = st['openRegistration'] == true;
+        paymentsOpen = st['paymentsOpen'] == true;
       } catch (_) {} // serveur pas encore à jour
       Map<String, dynamic>? storage;
       try {
@@ -76,6 +79,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
         _businesses = biz.cast<Map<String, dynamic>>();
         _payment = payment;
         _openRegistration = open;
+        _paymentsOpen = paymentsOpen;
         _storage = storage;
         _loading = false;
       });
@@ -646,6 +650,24 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   ),
                   const Divider(),
                 ],
+                _Header('Paiements'),
+                SwitchListTile(
+                  secondary: const Icon(Icons.payments_outlined),
+                  title: const Text('Paiements ouverts'),
+                  subtitle: Text(_paymentsOpen
+                      ? 'Ouvert : les utilisateurs peuvent demander une offre de stockage et l’activation Business'
+                      : 'Fermé (bêta) : message « Version bêta » affiché, aucune demande de paiement possible, 1 Go gratuit pour tous'),
+                  value: _paymentsOpen,
+                  onChanged: (v) async {
+                    try {
+                      await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'paymentsOpen': v});
+                      setState(() => _paymentsOpen = v);
+                    } catch (e) {
+                      if (context.mounted) showError(context, e);
+                    }
+                  },
+                ),
+                const Divider(),
                 _Header('Inscriptions'),
                 SwitchListTile(
                   secondary: const Icon(Icons.how_to_reg_outlined),

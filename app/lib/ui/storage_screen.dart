@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/api.dart';
+import 'beta_notice.dart';
 import 'scope.dart';
 
 /// Taille lisible : « 230 Mo », « 1,5 Go ».
@@ -325,7 +326,14 @@ class _StorageScreenState extends State<StorageScreen> {
                     'tu continues de recevoir les messages et tes anciennes discussions restent lisibles.',
                     style: text.bodySmall),
                 const SizedBox(height: 24),
-                Text('Besoin de plus de place ?', style: text.titleMedium),
+                // Bêta : aucun paiement tant que le propriétaire n'a pas ouvert les offres.
+                if (s['paymentsOpen'] == false) ...[
+                  BetaNotice(extra: 'Ton espace gratuit de ${storageSize(s['free'] as num)} reste disponible. '
+                      'Besoin de plus de place pendant la bêta ? Contacte le propriétaire du serveur.'),
+                  const SizedBox(height: 16),
+                  Text('Offres prévues après la bêta', style: text.titleMedium),
+                ] else
+                  Text('Besoin de plus de place ?', style: text.titleMedium),
                 const SizedBox(height: 8),
                 for (final p in (s['plans'] as List).cast<Map>().map(Map<String, dynamic>.from)) _plan(context, s, p),
                 const SizedBox(height: 12),
@@ -338,13 +346,14 @@ class _StorageScreenState extends State<StorageScreen> {
                       subtitle: Text(s['payment'] as String),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                      'Comment ça marche : choisis une offre, paie par Mobile Money au numéro indiqué, puis envoie ta demande. '
-                      'Le propriétaire est prévenu aussitôt et active ton espace dès qu’il voit ton paiement.',
-                      style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                ),
+                if (s['paymentsOpen'] != false)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                        'Comment ça marche : choisis une offre, paie par Mobile Money au numéro indiqué, puis envoie ta demande. '
+                        'Le propriétaire est prévenu aussitôt et active ton espace dès qu’il voit ton paiement.',
+                        style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
               ]),
             ),
     );
@@ -386,7 +395,9 @@ class _StorageScreenState extends State<StorageScreen> {
           if (ratio >= 0.999)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('Espace plein : l’envoi de messages, photos, vidéos et vocaux est bloqué. Choisis une offre ci-dessous.',
+              child: Text(
+                  'Espace plein : l’envoi de messages, photos, vidéos et vocaux est bloqué. '
+                  '${s['paymentsOpen'] != false ? 'Choisis une offre ci-dessous.' : 'Contacte le propriétaire du serveur.'}',
                   style: TextStyle(color: cs.error)),
             ),
         ]),
@@ -422,7 +433,9 @@ class _StorageScreenState extends State<StorageScreen> {
         isThreeLine: pending || p['yearPrice'] != null,
         trailing: pending
             ? TextButton(onPressed: _cancel, child: const Text('Annuler'))
-            : FilledButton(onPressed: () => _choose(p), child: const Text('Choisir')),
+            : s['paymentsOpen'] != false
+                ? FilledButton(onPressed: () => _choose(p), child: const Text('Choisir'))
+                : const Text('Bientôt'),
       ),
     );
   }

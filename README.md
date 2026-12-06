@@ -24,7 +24,8 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [x] Appels audio et vidéo à deux, chiffrés (WebRTC + relais TURN coturn) : voir [docs/APPELS.md](docs/APPELS.md)
 - [ ] Appels de groupe (LiveKit)
 - [ ] Confidentialité persistante (MLS ou Signal), plusieurs appareils, sauvegarde chiffrée (phase 4)
-- [ ] Notifications push (phase 5)
+- [x] Notifications push (Android, via Firebase)
+- [x] Version bêta : paiements (stockage, Business) fermés par défaut, 1 Go gratuit pour tous ; le propriétaire les ouvre dans Espace propriétaire > Paiements
 
 Le fonctionnement du chiffrement est décrit dans [docs/PROTOCOLE.md](docs/PROTOCOLE.md).
 
