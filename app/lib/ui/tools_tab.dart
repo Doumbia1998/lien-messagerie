@@ -10,6 +10,7 @@ import 'home_screen.dart' show formatTime;
 import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'scope.dart';
+import 'storage_screen.dart';
 
 /// Onglet Outils : profil, notifications, connexion, appareil.
 class ToolsTab extends StatefulWidget {
@@ -25,7 +26,12 @@ class _ToolsTabState extends State<ToolsTab> {
 
   // Infos de sauvegarde rechargées à chaque ouverture de l'onglet Outils.
   void _onTab() {
-    if (_tab?.value == 2 && mounted) setState(() => _backupInfo = null);
+    if (_tab?.value == 2 && mounted) {
+      setState(() {
+        _backupInfo = null;
+        _storageTick++;
+      });
+    }
   }
 
   @override
@@ -56,15 +62,26 @@ class _ToolsTabState extends State<ToolsTab> {
   }
 
   Future<Map<String, dynamic>>? _backupInfo;
+  int _storageTick = 0;
 
   Future<void> _backup() async {
     try {
       final n = await AppScope.read(context).backupHistory();
       if (mounted) showError(context, 'Sauvegarde terminée : $n messages.');
     } catch (e) {
-      if (mounted) showError(context, 'Sauvegarde impossible : $e');
+      if (!mounted) return;
+      if (isStorageFull(e)) {
+        await showStorageFullDialog(context, e);
+      } else {
+        showError(context, 'Sauvegarde impossible : $e');
+      }
     } finally {
-      if (mounted) setState(() => _backupInfo = null);
+      if (mounted) {
+        setState(() {
+          _backupInfo = null;
+          _storageTick++;
+        });
+      }
     }
   }
 
@@ -304,6 +321,7 @@ class _ToolsTabState extends State<ToolsTab> {
           ),
         const Divider(),
         _Section('Sauvegarde des discussions'),
+        StorageTile(refresh: _storageTick + state.storageVersion * 1000),
         FutureBuilder<Map<String, dynamic>>(
           future: _backupInfo ??= state.historyBackupInfo(),
           builder: (_, snap) {

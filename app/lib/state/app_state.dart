@@ -273,7 +273,13 @@ class AppState extends ChangeNotifier {
         'calls': [for (final c in callLog) c.toJson()],
       }));
       final sealed = await sealHistory(identity!, myId!, GZipEncoder().encode(data));
-      await api!.putBytes('/api/me/history', sealed, 'application/octet-stream');
+      try {
+        await api!.putBytes('/api/me/history', sealed, 'application/octet-stream');
+      } on ApiException catch (e) {
+        if (e.status == 402) storageFull = true;
+        rethrow;
+      }
+      storageFull = false;
       (await SharedPreferences.getInstance()).setInt('axis_last_backup', DateTime.now().millisecondsSinceEpoch);
       return count;
     } finally {
@@ -343,68 +349,86 @@ class AppState extends ChangeNotifier {
     final list = messages[convId]!;
     final known = list.map((m) => m.id).toSet();
     var added = 0, done = 0;
-    for (final w in ex.messages) {
-      progress?.call(done++, ex.messages.length);
-      final mine = w.sender == meName;
-      final senderId = mine ? myId! : (other?.id ?? 'wa:${w.sender}');
-      final senderName = mine ? myName : (other != null ? other.name : w.sender);
-      final digest = await Sha256().hash(utf8.encode('$convId|${w.time.millisecondsSinceEpoch}|${w.sender}|${w.text}|${w.attachment}'));
-      final id = 'wa-${digest.bytes.take(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
-      if (w.system) {
-        // Événement WhatsApp : ligne grise au centre (corrige aussi un import précédent).
-        final sys = <String, dynamic>{'type': 'system', 'text': w.text, 'imported': 'whatsapp'};
-        final i = list.indexWhere((m) => m.id == id);
-        if (i >= 0) {
-          if (list[i].type != 'system') list[i] = ChatMessage(id: id, convId: convId, senderId: list[i].senderId, senderName: list[i].senderName, ts: list[i].ts, content: sys);
+    try {
+      for (final w in ex.messages) {
+        progress?.call(done++, ex.messages.length);
+        final mine = w.sender == meName;
+        final senderId = mine ? myId! : (other?.id ?? 'wa:${w.sender}');
+        final senderName = mine ? myName : (other != null ? other.name : w.sender);
+        final digest = await Sha256().hash(utf8.encode('$convId|${w.time.millisecondsSinceEpoch}|${w.sender}|${w.text}|${w.attachment}'));
+        final id = 'wa-${digest.bytes.take(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
+        if (w.system) {
+          // Événement WhatsApp : ligne grise au centre (corrige aussi un import précédent).
+          final sys = <String, dynamic>{'type': 'system', 'text': w.text, 'imported': 'whatsapp'};
+          final i = list.indexWhere((m) => m.id == id);
+          if (i >= 0) {
+            if (list[i].type != 'system') list[i] = ChatMessage(id: id, convId: convId, senderId: list[i].senderId, senderName: list[i].senderName, ts: list[i].ts, content: sys);
+            continue;
+          }
+          list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: sys));
+          known.add(id);
+          added++;
           continue;
         }
-        list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: sys));
+        if (known.contains(id)) continue;
+        Map<String, dynamic> content;
+        final file = w.attachment == null ? null : ex.files[w.attachment];
+        if (file != null) {
+          final enc = await encryptFile(file);
+          final blobId = await api!.uploadBlob(enc.blob, imported: true);
+          final ext = w.attachment!.split('.').last.toLowerCase();
+          final type = const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
+              ? 'image'
+              : const {'mp4', 'mov', '3gp', 'webm', 'mkv'}.contains(ext)
+                  ? 'video'
+                  : const {'opus', 'ogg', 'm4a', 'aac', 'mp3', 'amr', 'wav'}.contains(ext)
+                      ? 'audio'
+                      : 'file';
+          _fileCache[blobId] = file;
+          content = {
+            'type': type,
+            'name': w.attachment,
+            'size': file.length,
+            'blob': blobId,
+            'key': enc.key,
+            'nonce': enc.nonce,
+            if (type == 'audio' && (ext == 'opus' || w.attachment!.startsWith('PTT') || w.attachment!.contains('AUDIO'))) 'voice': true,
+            if (ext == 'opus') 'mime': 'audio/ogg',
+            if (type == 'audio' && audioDurationMs(file) != null) 'duration': audioDurationMs(file),
+            if (w.text.trim().isNotEmpty) 'caption': w.text.trim(),
+          };
+        } else if (w.attachment != null || w.mediaOmitted) {
+          content = {'type': 'text', 'text': '📎 ${w.attachment ?? 'Média'} (non inclus dans l’export)${w.text.isNotEmpty ? '\n${w.text}' : ''}'};
+        } else {
+          content = {'type': 'text', 'text': w.text};
+        }
+        content['imported'] = 'whatsapp';
+        list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: content));
         known.add(id);
         added++;
-        continue;
       }
-      if (known.contains(id)) continue;
-      Map<String, dynamic> content;
-      final file = w.attachment == null ? null : ex.files[w.attachment];
-      if (file != null) {
-        final enc = await encryptFile(file);
-        final blobId = await api!.uploadBlob(enc.blob);
-        final ext = w.attachment!.split('.').last.toLowerCase();
-        final type = const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
-            ? 'image'
-            : const {'mp4', 'mov', '3gp', 'webm', 'mkv'}.contains(ext)
-                ? 'video'
-                : const {'opus', 'ogg', 'm4a', 'aac', 'mp3', 'amr', 'wav'}.contains(ext)
-                    ? 'audio'
-                    : 'file';
-        _fileCache[blobId] = file;
-        content = {
-          'type': type,
-          'name': w.attachment,
-          'size': file.length,
-          'blob': blobId,
-          'key': enc.key,
-          'nonce': enc.nonce,
-          if (type == 'audio' && (ext == 'opus' || w.attachment!.startsWith('PTT') || w.attachment!.contains('AUDIO'))) 'voice': true,
-          if (ext == 'opus') 'mime': 'audio/ogg',
-          if (type == 'audio' && audioDurationMs(file) != null) 'duration': audioDurationMs(file),
-          if (w.text.trim().isNotEmpty) 'caption': w.text.trim(),
-        };
-      } else if (w.attachment != null || w.mediaOmitted) {
-        content = {'type': 'text', 'text': '📎 ${w.attachment ?? 'Média'} (non inclus dans l’export)${w.text.isNotEmpty ? '\n${w.text}' : ''}'};
-      } else {
-        content = {'type': 'text', 'text': w.text};
-      }
-      content['imported'] = 'whatsapp';
-      list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: content));
-      known.add(id);
-      added++;
+    } finally {
+      // Import interrompu (espace plein, réseau) : ce qui est déjà importé est gardé ; relancer l'import complète le reste.
+      list.sort((a, b) => a.ts.compareTo(b.ts));
+      await store.saveHistory(convId, list.map((x) => x.toJson()).toList());
+      await refreshConversations();
     }
-    list.sort((a, b) => a.ts.compareTo(b.ts));
-    await store.saveHistory(convId, list.map((x) => x.toJson()).toList());
-    await refreshConversations();
     return added;
   }
+
+  // ---------- espace de stockage (1 Go gratuit, offres au-delà) ----------
+  /// Augmente quand le propriétaire change l'espace de l'utilisateur : l'écran se recharge.
+  int storageVersion = 0;
+
+  /// Vrai quand la dernière sauvegarde automatique a été refusée faute de place.
+  bool storageFull = false;
+
+  Future<Map<String, dynamic>> storageInfo() async => Map<String, dynamic>.from(await api!.get('/api/me/storage'));
+
+  Future<Map<String, dynamic>> requestStoragePlan(String planId) async =>
+      Map<String, dynamic>.from(await api!.post('/api/me/storage/request', {'plan': planId}));
+
+  Future<void> cancelStorageRequest() async => api!.delete('/api/me/storage/request');
 
   Future<void> setBackupPassword(String password) async {
     final b = await createKeyBackup(identity!, myId!, myUsername!, password);
@@ -575,6 +599,10 @@ class AppState extends ChangeNotifier {
         await _receive(Map<String, dynamic>.from(payload['envelope']), payload['serverTs'] as int);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+      } else if (payload['kind'] == 'storage') {
+        storageVersion++;
+        storageFull = false;
+        notifyListeners();
       } else if (payload['kind'] == 'profile') {
         if (payload['business'] == true || payload['refresh'] == true) {
           final uid = payload['userId'] as String;

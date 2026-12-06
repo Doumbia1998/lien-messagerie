@@ -7,6 +7,7 @@ import '../services/whatsapp_import.dart';
 import '../services/translator.dart';
 import 'business_screens.dart';
 import 'scope.dart';
+import 'storage_screen.dart';
 import 'translate_ui.dart';
 
 class ConversationInfoScreen extends StatelessWidget {
@@ -239,7 +240,11 @@ Future<bool> runWhatsAppImport(BuildContext context, String convId, WaExport ex,
   } catch (e) {
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
-      showError(context, 'Import interrompu : $e');
+      if (isStorageFull(e)) {
+        await showStorageFullDialog(context, '$e\n\nLes messages déjà importés sont gardés : relance l’import après avoir agrandi ton espace, il reprendra là où il s’est arrêté.');
+      } else {
+        showError(context, 'Import interrompu : $e');
+      }
     }
     return false;
   }

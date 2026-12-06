@@ -6,6 +6,7 @@ import '../config.dart' show androidApkUrl;
 
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
+import 'storage_screen.dart' show storageSize;
 
 /// Espace propriétaire : invitations et comptes du serveur, sans passer par le terminal.
 class OwnerScreen extends StatefulWidget {
@@ -21,6 +22,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
   List<Map<String, dynamic>> _businesses = [];
   String? _payment;
   bool _openRegistration = false;
+  Map<String, dynamic>? _storage; // espace gratuit, offres, texte de paiement
   bool _loading = true;
 
   @override
@@ -47,6 +49,10 @@ class _OwnerScreenState extends State<OwnerScreen> {
         payment = st['businessPayment'] as String?;
         open = st['openRegistration'] == true;
       } catch (_) {} // serveur pas encore à jour
+      Map<String, dynamic>? storage;
+      try {
+        storage = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/storage'));
+      } catch (_) {}
       if (!mounted) return;
       setState(() {
         _invites = inv.cast<Map<String, dynamic>>();
@@ -55,6 +61,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
         _businesses = biz.cast<Map<String, dynamic>>();
         _payment = payment;
         _openRegistration = open;
+        _storage = storage;
         _loading = false;
       });
     } catch (e) {
@@ -109,6 +116,219 @@ class _OwnerScreenState extends State<OwnerScreen> {
     } catch (e) {
       if (mounted) showError(context, e);
     }
+  }
+
+  // ---------- espace de stockage ----------
+  List<Map<String, dynamic>> get _plans => [for (final p in (_storage?['plans'] as List? ?? const [])) Map<String, dynamic>.from(p)];
+
+  String _planLabel(String? id) {
+    final p = _plans.where((p) => p['id'] == id).firstOrNull;
+    return p == null ? 'une offre' : '${_gbText(p['gb'] as num)} (${p['price']})';
+  }
+
+  static String _plainNumber(num v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
+
+  static String _gbText(num gb) =>
+      gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+
+  Future<void> _saveStorage(Map<String, dynamic> body) async {
+    try {
+      await AppScope.read(context).ownerCall('PUT', '/api/admin/storage', body);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _editFreeSpace() async {
+    final c = TextEditingController(text: '${_storage?['freeGb'] ?? 1}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Espace gratuit par personne'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Taille en Go', suffixText: 'Go'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    final gb = double.tryParse(c.text.replaceAll(',', '.').trim());
+    if (ok != true || !mounted) return;
+    if (gb == null || gb <= 0) return showError(context, 'Taille invalide');
+    await _saveStorage({'freeGb': gb});
+  }
+
+  Future<void> _editPlans() async {
+    final rows = [
+      for (final p in _plans) (TextEditingController(text: '${p['gb']}'), TextEditingController(text: '${p['price']}')),
+    ];
+    while (rows.length < 6) {
+      rows.add((TextEditingController(), TextEditingController()));
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Offres de stockage'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Taille en Go (1 To = 1024 Go) et prix de chaque offre. Laisse une ligne vide pour la retirer.'),
+            for (final (gb, price) in rows)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Row(children: [
+                  SizedBox(
+                    width: 72,
+                    child: TextField(
+                      controller: gb,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(labelText: 'Go'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextField(controller: price, decoration: const InputDecoration(labelText: 'Prix', hintText: '500 FCFA / mois')),
+                  ),
+                ]),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final plans = <Map<String, dynamic>>[];
+    for (final (gb, price) in rows) {
+      final g = double.tryParse(gb.text.replaceAll(',', '.').trim());
+      if (g == null || g <= 0 || price.text.trim().isEmpty) continue;
+      plans.add({'id': 'p${g.toString().replaceAll('.', '')}', 'gb': g, 'price': price.text.trim()});
+    }
+    if (plans.isEmpty) return showError(context, 'Garde au moins une offre');
+    await _saveStorage({'plans': plans});
+  }
+
+  Future<void> _editStoragePayment() async {
+    final c = TextEditingController(text: _storage?['payment'] as String? ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paiement du stockage'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Ce texte est montré à ceux qui choisissent une offre de stockage.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: c,
+            minLines: 3,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'Ex. : Orange Money, Moov ou Wave au 70 00 00 00 (nom : …). Envoie-moi la capture du paiement dans Axis Free.',
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _saveStorage({'payment': c.text.trim()});
+  }
+
+  Future<void> _setUserStorage(Map<String, dynamic> u, num? gb, int? days) async {
+    try {
+      await AppScope.read(context).ownerCall('PUT', '/api/admin/users/${u['id']}/storage', {'gb': gb, 'days': days});
+      await _load();
+      if (mounted) {
+        final who = (u['displayName'] ?? u['username']) as String;
+        showError(context, gb == null ? '$who revient à l’offre gratuite.' : '$who a maintenant ${_gbText(gb)}${days != null ? ' pour $days jours' : ''}.');
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _activateRequest(Map<String, dynamic> u) async {
+    final plan = _plans.where((p) => p['id'] == (u['storage']['request'] as Map)['plan']).firstOrNull;
+    if (plan == null) return _editUserStorage(u);
+    await _setUserStorage(u, plan['gb'] as num, 30);
+  }
+
+  Future<void> _editUserStorage(Map<String, dynamic> u) async {
+    final st = Map<String, dynamic>.from(u['storage'] as Map);
+    final extra = st['extra'] as Map?;
+    const gbUnit = 1024 * 1024 * 1024;
+    final c = TextEditingController(text: extra == null ? '' : _plainNumber((extra['bytes'] as num) / gbUnit));
+    var days = 30;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Espace de ${(u['displayName'] ?? u['username'])}'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Utilisé : ${storageSize(st['used'] as num)} sur ${storageSize(st['quota'] as num)}'),
+            const SizedBox(height: 12),
+            Wrap(spacing: 8, children: [
+              for (final p in _plans)
+                ActionChip(label: Text(_gbText(p['gb'] as num)), onPressed: () => setD(() => c.text = '${p['gb']}')),
+            ]),
+            TextField(
+              controller: c,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Nouvel espace', suffixText: 'Go'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: days,
+              decoration: const InputDecoration(labelText: 'Durée'),
+              items: const [
+                DropdownMenuItem(value: 30, child: Text('1 mois (30 jours)')),
+                DropdownMenuItem(value: 90, child: Text('3 mois')),
+                DropdownMenuItem(value: 365, child: Text('1 an')),
+                DropdownMenuItem(value: 0, child: Text('Sans limite')),
+              ],
+              onChanged: (v) => days = v ?? 30,
+            ),
+          ]),
+          actions: [
+            if (extra != null)
+              TextButton(
+                onPressed: () {
+                  c.text = '';
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Retour au gratuit'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final text = c.text.replaceAll(',', '.').trim();
+    if (text.isEmpty) return _setUserStorage(u, null, null);
+    final gb = double.tryParse(text);
+    if (gb == null || gb <= 0) return showError(context, 'Taille invalide');
+    await _setUserStorage(u, gb, days == 0 ? null : days);
+  }
+
+  String _storageLine(Map<String, dynamic> u) {
+    final st = u['storage'] as Map?;
+    if (st == null) return '';
+    final extra = st['extra'] as Map?;
+    final until = extra?['until'] as int?;
+    return '💾 ${storageSize(st['used'] as num)} / ${storageSize(st['quota'] as num)}'
+        '${extra != null ? ' (offre${until != null ? ' jusqu’au ${formatTime(until)}' : ''})' : ''}';
   }
 
   Future<void> _renameUser(Map<String, dynamic> u) async {
@@ -334,6 +554,45 @@ class _OwnerScreenState extends State<OwnerScreen> {
                           : FilledButton(onPressed: () => _setBusinessStatus(b, 'active'), child: const Text('Activer')),
                     ),
                   const Divider(),
+                  if (_storage != null) ...[
+                    _Header('Espace de stockage'),
+                    ListTile(
+                      leading: const Icon(Icons.card_giftcard_outlined),
+                      title: const Text('Espace gratuit par personne'),
+                      subtitle: Text('${_gbText(_storage!['freeGb'] as num)} : sauvegarde des discussions et médias importés de WhatsApp'),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: _editFreeSpace,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.sell_outlined),
+                      title: const Text('Offres et prix'),
+                      subtitle: Text(_plans.map((p) => '${_gbText(p['gb'] as num)} : ${p['price']}').join('\n')),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: _editPlans,
+                    ),
+                    ListTile(
+                      leading: const Icon(Icons.payments_outlined),
+                      title: const Text('Comment te payer (stockage)'),
+                      subtitle: Text(
+                          (_storage!['payment'] as String?)?.isNotEmpty == true
+                              ? _storage!['payment'] as String
+                              : 'Non renseigné : touche pour écrire ton numéro Mobile Money',
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: _editStoragePayment,
+                    ),
+                    for (final u in _users.where((u) => (u['storage'] as Map?)?['request'] != null))
+                      ListTile(
+                        leading: const Icon(Icons.hourglass_top_rounded),
+                        title: Text('${u['displayName'] ?? u['username']} demande ${_planLabel((u['storage']['request'] as Map)['plan'] as String?)}'),
+                        subtitle: Text('Demande ${formatTime((u['storage']['request'] as Map)['at'] as int)} · '
+                            'active après avoir reçu le paiement'),
+                        trailing: FilledButton(onPressed: () => _activateRequest(u), child: const Text('Activer')),
+                        onLongPress: () => _editUserStorage(u),
+                      ),
+                    const Divider(),
+                  ],
                   _Header('Inscriptions'),
                   SwitchListTile(
                     secondary: const Icon(Icons.how_to_reg_outlined),
@@ -384,14 +643,17 @@ class _OwnerScreenState extends State<OwnerScreen> {
                         if (u['pushDevices'] != null)
                           (u['pushDevices'] as int) > 0 ? '🔔 réveil activé' : '🔕 pas de réveil (appli 1.3+ à ouvrir une fois)',
                         'inscrit ${formatTime(u['createdAt'] as int)}',
+                        if (u['storage'] != null) _storageLine(u),
                       ].join(' · ')),
                       trailing: PopupMenuButton<String>(
                         onSelected: (v) {
                           if (v == 'rename') _renameUser(u);
+                          if (v == 'storage') _editUserStorage(u);
                           if (v == 'delete') _deleteUser(u);
                         },
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'rename', child: Text('Renommer')),
+                          if (u['storage'] != null) const PopupMenuItem(value: 'storage', child: Text('Espace de stockage…')),
                           if (u['id'] != state.myId)
                             PopupMenuItem(value: 'delete', child: Text('Supprimer le compte', style: TextStyle(color: cs.error))),
                         ],
