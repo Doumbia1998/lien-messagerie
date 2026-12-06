@@ -83,8 +83,8 @@ class _MyBusinessScreenState extends State<MyBusinessScreen> {
         _profile = r['profile'] == null ? null : Map<String, dynamic>.from(r['profile']);
         _catalog = [for (final i in r['catalog'] as List) Map<String, dynamic>.from(i)];
         _payment = info['payment'] as String?;
-        // Serveur plus ancien (sans le champ) : on garde l'ancien fonctionnement.
-        _paymentsOpen = info['paymentsOpen'] != false;
+        // Fermé tant que le serveur ne dit pas explicitement que les paiements sont ouverts.
+        _paymentsOpen = info['paymentsOpen'] == true;
         _loading = false;
       });
     } catch (e) {

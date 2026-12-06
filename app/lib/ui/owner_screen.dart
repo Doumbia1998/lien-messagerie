@@ -660,8 +660,16 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   value: _paymentsOpen,
                   onChanged: (v) async {
                     try {
-                      await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'paymentsOpen': v});
-                      setState(() => _paymentsOpen = v);
+                      final r = await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'paymentsOpen': v});
+                      // Un serveur pas encore mis à jour ignore ce réglage : on le dit au lieu de faire semblant.
+                      if (r is! Map || r['paymentsOpen'] == null) {
+                        if (context.mounted) {
+                          showError(context, 'Le serveur n’est pas encore à jour (version 1.11.1 ou plus récente nécessaire). '
+                              'Fais « Redeploy » dans Coolify, puis réessaie.');
+                        }
+                        return;
+                      }
+                      setState(() => _paymentsOpen = r['paymentsOpen'] == true);
                     } catch (e) {
                       if (context.mounted) showError(context, e);
                     }

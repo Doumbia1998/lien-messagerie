@@ -327,7 +327,7 @@ class _StorageScreenState extends State<StorageScreen> {
                     style: text.bodySmall),
                 const SizedBox(height: 24),
                 // Bêta : aucun paiement tant que le propriétaire n'a pas ouvert les offres.
-                if (s['paymentsOpen'] == false) ...[
+                if (s['paymentsOpen'] != true) ...[
                   BetaNotice(extra: 'Ton espace gratuit de ${storageSize(s['free'] as num)} reste disponible. '
                       'Besoin de plus de place pendant la bêta ? Contacte le propriétaire du serveur.'),
                   const SizedBox(height: 16),
@@ -337,7 +337,7 @@ class _StorageScreenState extends State<StorageScreen> {
                 const SizedBox(height: 8),
                 for (final p in (s['plans'] as List).cast<Map>().map(Map<String, dynamic>.from)) _plan(context, s, p),
                 const SizedBox(height: 12),
-                if ((s['payment'] as String?)?.isNotEmpty == true)
+                if (s['paymentsOpen'] == true && (s['payment'] as String?)?.isNotEmpty == true)
                   Card(
                     color: cs.surfaceContainerHighest,
                     child: ListTile(
@@ -346,7 +346,7 @@ class _StorageScreenState extends State<StorageScreen> {
                       subtitle: Text(s['payment'] as String),
                     ),
                   ),
-                if (s['paymentsOpen'] != false)
+                if (s['paymentsOpen'] == true)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(
@@ -397,7 +397,7 @@ class _StorageScreenState extends State<StorageScreen> {
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                   'Espace plein : l’envoi de messages, photos, vidéos et vocaux est bloqué. '
-                  '${s['paymentsOpen'] != false ? 'Choisis une offre ci-dessous.' : 'Contacte le propriétaire du serveur.'}',
+                  '${s['paymentsOpen'] == true ? 'Choisis une offre ci-dessous.' : 'Contacte le propriétaire du serveur.'}',
                   style: TextStyle(color: cs.error)),
             ),
         ]),
@@ -433,9 +433,10 @@ class _StorageScreenState extends State<StorageScreen> {
         isThreeLine: pending || p['yearPrice'] != null,
         trailing: pending
             ? TextButton(onPressed: _cancel, child: const Text('Annuler'))
-            : s['paymentsOpen'] != false
+            : s['paymentsOpen'] == true
                 ? FilledButton(onPressed: () => _choose(p), child: const Text('Choisir'))
-                : const Text('Bientôt'),
+                : Text('Pas disponible\npour le moment',
+                    textAlign: TextAlign.end, style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
       ),
     );
   }
