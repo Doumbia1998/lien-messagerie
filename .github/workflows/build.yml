@@ -169,29 +169,46 @@ jobs:
 
   release:
     name: Publier la version
-    # Chaque envoi sur main publie (ou met à jour) la version indiquée dans app/pubspec.yaml.
+    # Chaque envoi sur main publie la version indiquée dans app/pubspec.yaml, UNE seule fois :
+    # une version déjà publiée n'est jamais remplacée (sinon les téléphones en train de la télécharger
+    # reçoivent un fichier dont l'empreinte ne correspond plus : « fichier corrompu »).
+    # Pour publier un changement, monter la version dans app/pubspec.yaml.
     if: always() && needs.android.result == 'success' && needs.web.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: [server, android, windows, macos, ios, linux, web]
     runs-on: ubuntu-latest
+    # Une publication à la fois : deux fusions rapprochées ne se marchent pas dessus.
+    concurrency: { group: release, cancel-in-progress: false }
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with: { sparse-checkout: "app/pubspec.yaml\ndocs/NOUVEAUTES.md" }
       - id: v
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          echo "tag=v$(grep -m1 '^version:' app/pubspec.yaml | sed 's/^version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+          tag=${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          [ -n "$tag" ] || tag="v$(grep -m1 '^version:' app/pubspec.yaml | sed 's/^version: *//; s/+.*//')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La version $tag est déjà publiée : rien n'est remplacé. Monte la version pour publier ce changement."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       # Description de la version (montrée dans la fenêtre de mise à jour de l'appli) : section « ## x.y.z » de docs/NOUVEAUTES.md.
       - name: Nouveautés de la version
+        if: steps.v.outputs.exists == 'false'
         run: |
           v=$(grep -m1 '^version:' app/pubspec.yaml | sed 's/^version: *//; s/+.*//')
           awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' docs/NOUVEAUTES.md > release-notes.md || true
           cat release-notes.md
       - uses: actions/download-artifact@v4
+        if: steps.v.outputs.exists == 'false'
         with: { merge-multiple: true }
       - uses: softprops/action-gh-release@v2
+        if: steps.v.outputs.exists == 'false'
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.v.outputs.tag }}
+          tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           body_path: release-notes.md

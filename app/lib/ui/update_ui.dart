@@ -206,12 +206,39 @@ class _DownloadDialogState extends State<_DownloadDialog> {
   double? _progress;
   String _status = 'Téléchargement…';
   bool _done = false;
+  late AppRelease _rel = widget.rel;
+  bool _retried = false;
 
   @override
   void initState() {
     super.initState();
+    _start();
+  }
+
+  void _start() {
     try {
-      _sub = Updater.downloadAndInstall(widget.rel).listen(_onEvent, onError: (Object e) => _fail('$e'));
+      _sub = Updater.downloadAndInstall(_rel).listen(_onEvent, onError: (Object e) => _fail('$e'));
+    } catch (e) {
+      _fail('$e');
+    }
+  }
+
+  /// Empreinte différente : la version a sans doute été republiée (ou une plus récente est sortie)
+  /// entre la vérification et le téléchargement. On relit la dernière version et on réessaie une fois.
+  Future<void> _retryAfterChecksum() async {
+    if (_retried) return _fail('Le fichier téléchargé est corrompu. Vérifie ta connexion et réessaie.');
+    _retried = true;
+    await _sub?.cancel();
+    setState(() {
+      _progress = null;
+      _status = 'Nouvelle version détectée, nouvel essai…';
+    });
+    try {
+      final fresh = await Updater.check();
+      if (!mounted) return;
+      if (fresh == null || fresh.apkUrl == null) return _fail('Le fichier téléchargé est corrompu. Réessaie plus tard.');
+      setState(() => _rel = fresh);
+      _start();
     } catch (e) {
       _fail('$e');
     }
@@ -233,7 +260,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
       case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
         _fail('Autorise Axis Free à installer des applis (Paramètres > Applis > Axis Free > Installer des applis inconnues), puis réessaie.');
       case OtaStatus.CHECKSUM_ERROR:
-        _fail('Le fichier téléchargé est corrompu. Réessaie plus tard.');
+        _retryAfterChecksum();
       case OtaStatus.ALREADY_RUNNING_ERROR:
         setState(() => _status = 'Téléchargement déjà en cours…');
       default:
@@ -258,7 +285,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('Mise à jour ${widget.rel.version}'),
+      title: Text('Mise à jour ${_rel.version}'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         LinearProgressIndicator(value: _progress),
         const SizedBox(height: 8),
