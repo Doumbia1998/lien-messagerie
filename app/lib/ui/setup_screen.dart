@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show Clipboard;
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -24,6 +25,7 @@ class _SetupScreenState extends State<SetupScreen> {
   bool _busy = false;
   bool _login = false; // false : créer un compte ; true : j'ai déjà un compte
   bool _reserved = false; // nom imposé par l'invitation
+  bool _open = false; // inscriptions libres : code facultatif
 
   @override
   void initState() {
@@ -34,7 +36,33 @@ class _SetupScreenState extends State<SetupScreen> {
     if (code != null && code.isNotEmpty) {
       _invite.text = code;
       _checkInvite(code);
+    } else if (!kIsWeb) {
+      _pasteCode(silent: true); // code copié depuis le message d'invitation
     }
+    _checkOpen();
+  }
+
+  Future<void> _checkOpen() async {
+    try {
+      final r = await Api(_server.text.trim()).get('/api/registration');
+      if (mounted) setState(() => _open = r['open'] == true);
+    } catch (_) {}
+  }
+
+  /// Retrouve un code XXXX-XXXX-XXXX dans le presse-papiers (code seul ou message d'invitation entier).
+  Future<void> _pasteCode({bool silent = false}) async {
+    final text = (await Clipboard.getData('text/plain'))?.text ?? '';
+    // Message entier : code avec tirets. Code seul : 12 caractères, tirets facultatifs.
+    final m = RegExp(r'\b([A-Z2-9]{4})-([A-Z2-9]{4})-([A-Z2-9]{4})\b').firstMatch(text) ??
+        RegExp(r'^\s*([A-Za-z2-9]{4})-?([A-Za-z2-9]{4})-?([A-Za-z2-9]{4})\s*$').firstMatch(text);
+    if (m == null) {
+      if (!silent && mounted) showError(context, 'Aucun code d’invitation copié. Copie le message reçu puis réessaie.');
+      return;
+    }
+    final code = '${m[1]}-${m[2]}-${m[3]}'.toUpperCase();
+    if (!mounted) return;
+    setState(() => _invite.text = code);
+    _checkInvite(code);
   }
 
   Future<void> _checkInvite(String code) async {
@@ -113,8 +141,14 @@ class _SetupScreenState extends State<SetupScreen> {
                     TextFormField(
                       controller: _invite,
                       textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(labelText: 'Code d’invitation', hintText: 'XXXX-XXXX-XXXX', prefixIcon: Icon(Icons.vpn_key_outlined)),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Demande un code au propriétaire du serveur' : null,
+                      decoration: InputDecoration(
+                        labelText: _open ? 'Code d’invitation (facultatif)' : 'Code d’invitation',
+                        hintText: 'XXXX-XXXX-XXXX',
+                        prefixIcon: const Icon(Icons.vpn_key_outlined),
+                        suffixIcon: IconButton(tooltip: 'Coller le code reçu', icon: const Icon(Icons.content_paste), onPressed: _pasteCode),
+                        helperText: _open ? null : 'Copie le message d’invitation reçu, puis touche l’icône pour coller',
+                      ),
+                      validator: (v) => (!_open && (v == null || v.trim().isEmpty)) ? 'Demande un code au propriétaire du serveur' : null,
                       onChanged: (v) {
                         if (v.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').length == 12) _checkInvite(v);
                       },

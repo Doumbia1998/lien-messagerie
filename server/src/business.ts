@@ -89,14 +89,15 @@ export function businessRoutes(deps: BusinessDeps) {
 
     app.get('/api/admin/settings', async (req, reply) => {
       if (!deps.isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-      return { businessPayment: setting('businessPayment') };
+      return { businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1' };
     });
 
     app.put('/api/admin/settings', async (req, reply) => {
       if (!deps.isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-      const v = text((req.body as any)?.businessPayment, 1000);
-      q.putSetting.run('businessPayment', v ?? '');
-      return { businessPayment: v };
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if ('businessPayment' in body) q.putSetting.run('businessPayment', text(body.businessPayment, 1000) ?? '');
+      if ('openRegistration' in body) q.putSetting.run('openRegistration', body.openRegistration === true ? '1' : '0');
+      return { businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1' };
     });
   }
 

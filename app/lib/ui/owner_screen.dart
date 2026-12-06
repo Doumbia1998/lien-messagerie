@@ -1,5 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../config.dart' show androidApkUrl;
 
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
@@ -17,6 +20,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
   Map<String, dynamic>? _status;
   List<Map<String, dynamic>> _businesses = [];
   String? _payment;
+  bool _openRegistration = false;
   bool _loading = true;
 
   @override
@@ -36,9 +40,12 @@ class _OwnerScreenState extends State<OwnerScreen> {
       } catch (_) {}
       List biz = const [];
       String? payment;
+      var open = false;
       try {
         biz = await state.ownerCall('GET', '/api/admin/businesses') as List;
-        payment = (await state.ownerCall('GET', '/api/admin/settings'))['businessPayment'] as String?;
+        final st = await state.ownerCall('GET', '/api/admin/settings');
+        payment = st['businessPayment'] as String?;
+        open = st['openRegistration'] == true;
       } catch (_) {} // serveur pas encore à jour
       if (!mounted) return;
       setState(() {
@@ -47,6 +54,7 @@ class _OwnerScreenState extends State<OwnerScreen> {
         _status = status;
         _businesses = biz.cast<Map<String, dynamic>>();
         _payment = payment;
+        _openRegistration = open;
         _loading = false;
       });
     } catch (e) {
@@ -106,8 +114,10 @@ class _OwnerScreenState extends State<OwnerScreen> {
   String _message(String code, String? username) {
     final server = AppScope.read(context).api!.baseUrl;
     return 'Rejoins-moi sur Axis Free, la messagerie chiffrée.\n'
-        '1. Installe l’appli ou ouvre $server/?invite=$code\n'
-        '2. Code d’invitation : $code${username != null ? '\n3. Nom d’utilisateur : $username' : ''}';
+        '📱 Android : $androidApkUrl\n'
+        '💻 iPhone / PC : $server/?invite=$code\n'
+        '🔑 Code d’invitation : $code${username != null ? '\n👤 Nom d’utilisateur : $username' : ''}\n'
+        'Copie ce message avant d’ouvrir l’appli : le code se colle tout seul.';
   }
 
   Future<void> _create() async {
@@ -165,15 +175,22 @@ class _OwnerScreenState extends State<OwnerScreen> {
               },
               child: const Text('Copier le code'),
             ),
-            FilledButton.icon(
-              icon: const Icon(Icons.copy),
+            TextButton(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: _message(code, username)));
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context)
                     .showSnackBar(const SnackBar(content: Text('Message d’invitation copié : colle-le où tu veux')));
               },
-              label: const Text('Copier le message'),
+              child: const Text('Copier le message'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.share),
+              onPressed: () {
+                Navigator.pop(ctx);
+                SharePlus.instance.share(ShareParams(text: _message(code, username), subject: 'Invitation Axis Free'));
+              },
+              label: const Text('Partager'),
             ),
           ],
         ),
@@ -281,6 +298,24 @@ class _OwnerScreenState extends State<OwnerScreen> {
                           ? TextButton(onPressed: () => _setBusinessStatus(b, 'suspended'), child: const Text('Suspendre'))
                           : FilledButton(onPressed: () => _setBusinessStatus(b, 'active'), child: const Text('Activer')),
                     ),
+                  const Divider(),
+                  _Header('Inscriptions'),
+                  SwitchListTile(
+                    secondary: const Icon(Icons.how_to_reg_outlined),
+                    title: const Text('Inscriptions libres'),
+                    subtitle: Text(_openRegistration
+                        ? 'Ouvert : n’importe qui avec l’appli peut créer un compte sans code'
+                        : 'Fermé : il faut un code d’invitation pour créer un compte'),
+                    value: _openRegistration,
+                    onChanged: (v) async {
+                      try {
+                        await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'openRegistration': v});
+                        setState(() => _openRegistration = v);
+                      } catch (e) {
+                        if (context.mounted) showError(context, e);
+                      }
+                    },
+                  ),
                   const Divider(),
                   _Header('Invitations en attente (${_invites.length})'),
                   if (_invites.isEmpty)

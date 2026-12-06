@@ -309,3 +309,17 @@ test('compte Business : demande, activation par le propriétaire, badge et catal
   // Un client ne peut pas modifier le catalogue d'un autre.
   await assert.rejects(client.call('DELETE', `/api/business/me/catalog/${item.id}`), /introuvable/);
 });
+
+test('inscriptions libres : interrupteur du propriétaire', async () => {
+  const set = (open: boolean) => fetch(base + '/api/admin/settings', { method: 'PUT', headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json' }, body: JSON.stringify({ openRegistration: open }) });
+  assert.equal((await (await fetch(base + '/api/registration')).json()).open, false);
+  await assert.rejects(new AxisClient(base).register('', 'libre1'), /invitation/);
+  await set(true);
+  assert.equal((await (await fetch(base + '/api/registration')).json()).open, true);
+  const c = new AxisClient(base);
+  await c.register('', 'libre1');
+  await c.login();
+  await assert.rejects(new AxisClient(base).register('FAUX-CODE-XXXX', 'libre2'), /invitation/); // un code donné doit être valide
+  await set(false);
+  await assert.rejects(new AxisClient(base).register('', 'libre3'), /invitation/);
+});

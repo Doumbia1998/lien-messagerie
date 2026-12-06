@@ -275,7 +275,8 @@ class AppState extends ChangeNotifier {
         '📱 Android : $androidApkUrl\n'
         '💻 iPhone / PC : $server/?invite=$code\n'
         '🔑 Code d’invitation : $code\n'
-        'Mon nom sur Axis Free : $myUsername';
+        'Mon nom sur Axis Free : $myUsername\n'
+        'Copie ce message avant d’ouvrir l’appli : le code se colle tout seul.';
   }
 
   // ---------- espace propriétaire du serveur ----------

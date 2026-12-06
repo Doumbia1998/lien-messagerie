@@ -266,6 +266,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   // ---------- inscription et connexion ----------
+  const registrationOpen = () => (db.prepare("SELECT value FROM settings WHERE key = 'openRegistration'").get() as { value: string } | undefined)?.value === '1';
+  app.get('/api/registration', async () => ({ open: registrationOpen() }));
+
   app.post('/api/register', async (req) => {
     const b = (req.body ?? {}) as Record<string, string>;
     if (!USERNAME_RE.test(b.username ?? '')) fail(400, 'nom d’utilisateur invalide (3 à 32 caractères : lettres, chiffres, . _ -)');
@@ -274,7 +277,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!verifyEd25519(b.identityKey, Buffer.concat([Buffer.from(ENC_KEY_CONTEXT), encKey]), b.encSig)) fail(400, 'signature de la clé de chiffrement invalide');
 
     let code = String(b.invite ?? '').trim();
-    let invite = db.prepare('SELECT used_by, username, created_by FROM invites WHERE code = ?').get(code) as { used_by: string | null; username: string | null; created_by: string | null } | undefined;
+    // Inscriptions libres (interrupteur du propriétaire) : le code devient facultatif.
+    const open = !code && registrationOpen();
+    let invite = open ? { used_by: null, username: null, created_by: null }
+      : db.prepare('SELECT used_by, username, created_by FROM invites WHERE code = ?').get(code) as { used_by: string | null; username: string | null; created_by: string | null } | undefined;
     if (!invite) { code = normalizeCode(code); invite = db.prepare('SELECT used_by, username, created_by FROM invites WHERE code = ?').get(code) as any; }
     if (!invite || invite.used_by) fail(403, 'code d’invitation invalide ou déjà utilisé');
     if (invite!.username && invite!.username.toLowerCase() !== b.username.toLowerCase()) fail(403, `cette invitation est réservée au nom « ${invite!.username} »`);
@@ -288,7 +294,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     try {
       db.prepare('INSERT INTO users (id, username, identity_key, enc_key, enc_sig, created_at, phone_hash) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(id, b.username, b.identityKey, b.encKey, b.encSig, now(), phoneHash);
-      db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), code);
+      if (!open) db.prepare('UPDATE invites SET used_by = ?, used_at = ? WHERE code = ?').run(id, now(), code);
       // Invité par un membre : la discussion avec lui est créée d'office.
       const inviter = invite!.created_by ? q.userById.get(invite!.created_by) as UserRow | undefined : undefined;
       if (inviter) {
