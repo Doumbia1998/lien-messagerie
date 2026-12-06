@@ -60,6 +60,7 @@ dependencies:
   video_player: ^2.14.1
   local_auth: ^3.0.2
   livekit_client: ^2.15.0
+  image: ^4.13.1
 
 dev_dependencies:
   flutter_test:

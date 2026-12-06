@@ -15,6 +15,8 @@ import '../services/notifier.dart';
 import '../services/phone.dart';
 import '../services/push.dart';
 import '../services/ringer.dart';
+import '../services/image_utils.dart';
+import '../services/media_cache.dart';
 import '../services/storage.dart';
 import '../services/translator.dart';
 import 'call_controller.dart';
@@ -148,7 +150,8 @@ class AppState extends ChangeNotifier {
   final Map<String, List<ChatMessage>> messages = {};
   final Map<String, int> unread = {};
   final Map<String, PeerKeys> _peers = {};
-  final Map<String, Uint8List> _fileCache = {};
+  final MediaCache _media = MediaCache();
+  final Map<String, Future<Uint8List>> _downloads = {}; // un seul téléchargement par pièce jointe
   String? openConversation;
 
   late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers)
@@ -479,7 +482,7 @@ class AppState extends ChangeNotifier {
                   : const {'opus', 'ogg', 'm4a', 'aac', 'mp3', 'amr', 'wav'}.contains(ext)
                       ? 'audio'
                       : 'file';
-          _fileCache[blobId] = file;
+          unawaited(_media.put(blobId, file));
           content = {
             'type': type,
             'name': w.attachment,
@@ -761,6 +764,7 @@ class AppState extends ChangeNotifier {
     await notifier.setBackgroundService(false);
     if (eraseHistory) {
       await store.wipe();
+      await _media.clear();
     } else {
       await store.signOut(myId!);
     }
@@ -957,6 +961,8 @@ class AppState extends ChangeNotifier {
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
     await _append(
         ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.name, ts: serverTs, content: content));
+    // Photo reçue : on la télécharge tout de suite, elle sera prête à l'ouverture de la discussion.
+    if (content['type'] == 'image' && content['blob'] != null) unawaited(fetchAttachment(content).then((_) {}, onError: (_) {}));
     final visible = inForeground && openConversation == convId;
     if (!visible) unread[convId] = (unread[convId] ?? 0) + 1;
     notifyListeners();
@@ -1147,32 +1153,53 @@ class AppState extends ChangeNotifier {
   Future<void> sendVoice(String convId, VoiceClip clip, {ChatMessage? replyTo}) => sendFile(convId, clip.name, clip.bytes,
       extra: {'voice': true, 'duration': clip.durationMs, 'mime': clip.mime, if (replyTo != null) 'reply': replyRef(replyTo)});
 
+  static const _imageExt = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'};
+
   Future<void> sendFile(String convId, String name, Uint8List bytes, {Map<String, dynamic>? extra, ChatMessage? replyTo}) async {
     if (replyTo != null) extra = {...?extra, 'reply': replyRef(replyTo)};
+    if (extra?['voice'] != true && _imageExt.contains(name.split('.').last.toLowerCase())) {
+      // Photo allégée (≤ 1600 px) + mini-aperçu flou glissé dans le message chiffré.
+      final p = await prepareImageForSending(bytes, name);
+      bytes = p.bytes;
+      name = p.name;
+      extra = {...?extra, if (p.width != null) 'w': p.width, if (p.height != null) 'h': p.height, if (p.thumb != null) 'thumb': p.thumb};
+    }
     final enc = await encryptFile(bytes);
     final blobId = await api!.uploadBlob(enc.blob);
     final ext = name.split('.').last.toLowerCase();
     final type = extra?['voice'] == true
         ? 'audio'
-        : const {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'}.contains(ext)
+        : _imageExt.contains(ext)
             ? 'image'
             : const {'mp4', 'mov', 'webm', 'mkv'}.contains(ext)
                 ? 'video'
                 : const {'m4a', 'aac', 'mp3', 'ogg', 'opus', 'wav'}.contains(ext)
                     ? 'audio'
                     : 'file';
-    _fileCache[blobId] = bytes;
+    unawaited(_media.put(blobId, bytes));
     await _send(convId, {'type': type, 'name': name, 'size': bytes.length, 'blob': blobId, 'key': enc.key, 'nonce': enc.nonce, ...?extra});
     unawaited(refreshStorageStatus()); // alerte dès que l'espace approche de la limite
   }
 
-  Future<Uint8List> fetchAttachment(Map<String, dynamic> content) async {
+  /// Pièce jointe déjà en mémoire (affichage immédiat, sans attente).
+  Uint8List? cachedAttachment(Map<String, dynamic> content) => _media.peek(content['blob'] as String);
+
+  /// Mémoire, puis disque, puis téléchargement + déchiffrement (hors du fil principal).
+  Future<Uint8List> fetchAttachment(Map<String, dynamic> content) {
     final id = content['blob'] as String;
-    final cached = _fileCache[id];
-    if (cached != null) return cached;
-    final data = await decryptFile(await api!.downloadBlob(id), content['key'], content['nonce']);
-    _fileCache[id] = data;
-    return data;
+    final hit = _media.peek(id);
+    if (hit != null) return SynchronousFuture(hit);
+    return _downloads[id] ??= () async {
+      try {
+        final disk = await _media.get(id);
+        if (disk != null) return disk;
+        final data = await decryptFile(await api!.downloadBlob(id), content['key'], content['nonce']);
+        unawaited(_media.put(id, data));
+        return data;
+      } finally {
+        _downloads.remove(id);
+      }
+    }();
   }
 
   Future<String> safetyNumberWith(String userId) async {
@@ -1461,7 +1488,7 @@ class AppState extends ChangeNotifier {
     final type = const {'mp4', 'mov', 'webm', 'mkv', '3gp'}.contains(ext) ? 'video' : 'image';
     final enc = await encryptFile(bytes);
     final blobId = await api!.uploadBlob(enc.blob);
-    _fileCache[blobId] = bytes;
+    unawaited(_media.put(blobId, bytes));
     await _postStatus({
       'type': type,
       'name': name,

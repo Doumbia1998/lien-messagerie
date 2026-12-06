@@ -171,13 +171,27 @@ Future<Map<String, dynamic>> decryptMessage(Identity me, String myId, Map<String
 }
 
 /// Chiffre une pièce jointe avec une clé à usage unique (envoyée ensuite dans le message chiffré).
+/// Le chiffrement se fait dans un fil séparé (isolate) : l'écran ne se fige pas pendant une grosse photo.
 Future<({Uint8List blob, String key, String nonce})> encryptFile(List<int> data) async {
   final key = randomBytes(32);
-  final (nonce, ct) = await _seal(key, data);
+  final nonce = randomBytes(12);
+  final ct = await compute(_sealFileJob, <Object>[key, nonce, data]);
   return (blob: ct, key: b64(key), nonce: b64(nonce));
 }
 
-Future<Uint8List> decryptFile(List<int> blob, String key, String nonce) => _open(unb64(key), unb64(nonce), blob);
+Future<Uint8List> _sealFileJob(List<Object> a) async {
+  final box = await _aead.encrypt(a[2] as List<int>, secretKey: SecretKey(a[0] as List<int>), nonce: a[1] as List<int>);
+  final out = Uint8List(box.cipherText.length + 16)
+    ..setAll(0, box.cipherText)
+    ..setAll(box.cipherText.length, box.mac.bytes);
+  return out;
+}
+
+/// Déchiffrement d'une pièce jointe, lui aussi hors du fil principal.
+Future<Uint8List> decryptFile(List<int> blob, String key, String nonce) =>
+    compute(_openFileJob, <Object>[unb64(key), unb64(nonce), blob]);
+
+Future<Uint8List> _openFileJob(List<Object> a) => _open(a[0] as List<int>, a[1] as List<int>, a[2] as List<int>);
 
 // ---------- sauvegarde des clés protégée par mot de passe ----------
 // Mot de passe → PBKDF2-HMAC-SHA256 (512 bits) → 32 octets pour chiffrer la sauvegarde

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert' show base64;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:file_picker/file_picker.dart';
@@ -879,11 +881,95 @@ class _Attachment extends StatefulWidget {
 
 class _AttachmentState extends State<_Attachment> {
   Future<Uint8List>? _data;
+  Uint8List? _thumb;
 
   @override
   void initState() {
     super.initState();
-    if (widget.message.type == 'image') _data = AppScope.read(context).fetchAttachment(widget.message.content);
+    if (widget.message.type == 'image') {
+      _data = AppScope.read(context).fetchAttachment(widget.message.content);
+      final t = widget.message.content['thumb'];
+      if (t is String) {
+        try {
+          _thumb = base64.decode(t);
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// Bulle photo : taille fixée dès le départ (pas de saut à l'arrivée de la photo),
+  /// aperçu flou immédiat, roue de chargement visible, puis la photo apparaît en fondu.
+  Widget _image(BuildContext context) {
+    const width = 240.0;
+    final c = widget.message.content;
+    final w = c['w'], h = c['h'];
+    // Anciennes photos (sans dimensions) : carré en attendant, puis leur format réel.
+    final known = w is num && h is num && w > 0 && h > 0;
+    final height = width / (known ? (w / h).clamp(0.5, 2.0).toDouble() : 1.0);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final placeholder = Stack(fit: StackFit.expand, children: [
+      if (_thumb != null)
+        ImageFiltered(
+          imageFilter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8, tileMode: TileMode.decal),
+          child: Image.memory(_thumb!, fit: BoxFit.cover, gaplessPlayback: true),
+        )
+      else
+        ColoredBox(color: widget.fg.withValues(alpha: 0.12)),
+    ]);
+    return GestureDetector(
+      onTap: _view,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: FutureBuilder<Uint8List>(
+          future: _data,
+          builder: (context, snap) {
+            if (snap.hasData && !known) {
+              return Image.memory(snap.data!,
+                  width: width,
+                  fit: BoxFit.cover,
+                  cacheWidth: (width * dpr).round(),
+                  gaplessPlayback: true,
+                  errorBuilder: (_, __, ___) => SizedBox(height: height, child: Center(child: Icon(Icons.broken_image, color: widget.fg))));
+            }
+            if (snap.hasData) {
+              return SizedBox(
+                  width: width,
+                  height: height,
+                  child: Stack(fit: StackFit.expand, children: [
+                    placeholder,
+                    Image.memory(
+                      snap.data!,
+                      fit: BoxFit.cover,
+                      // Décodée à la taille de la bulle, pas en 12 mégapixels : bien plus rapide et léger.
+                      cacheWidth: (width * dpr).round(),
+                      gaplessPlayback: true,
+                      frameBuilder: (context, child, frame, sync) => sync
+                          ? child
+                          : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 200), child: child),
+                      errorBuilder: (_, __, ___) => Center(child: Icon(Icons.broken_image, color: widget.fg)),
+                    ),
+                  ]));
+            }
+            return SizedBox(
+                width: width,
+                height: height,
+                child: Stack(fit: StackFit.expand, children: [
+                  placeholder,
+                  Center(
+                    child: snap.hasError
+                        ? Icon(Icons.broken_image, color: widget.fg)
+                        : Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: const BoxDecoration(color: Colors.black38, shape: BoxShape.circle),
+                            child: const SizedBox(
+                                width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white)),
+                          ),
+                  ),
+                ]));
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _save() => saveAttachment(context, widget.message);
@@ -918,21 +1004,7 @@ class _AttachmentState extends State<_Attachment> {
         ),
       );
     }
-    if (widget.message.type == 'image') {
-      return GestureDetector(
-        onTap: _view,
-        child: FutureBuilder<Uint8List>(
-          future: _data,
-          builder: (context, snap) => snap.hasData
-              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(snap.data!, width: 240, fit: BoxFit.cover))
-              : SizedBox(
-                  width: 240,
-                  height: 160,
-                  child: Center(child: snap.hasError ? Icon(Icons.broken_image, color: widget.fg) : const CircularProgressIndicator()),
-                ),
-        ),
-      );
-    }
+    if (widget.message.type == 'image') return _image(context);
     if (widget.message.type == 'audio') {
       return _VoiceBubble(message: widget.message, fg: widget.fg);
     }
