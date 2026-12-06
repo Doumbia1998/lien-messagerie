@@ -24,7 +24,20 @@ String _date(int ms) {
   return '${two(d.day)}/${two(d.month)}/${d.year}';
 }
 
-String _gb(num gb) => gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+String _gb(num gb) =>
+    gb >= 1024 ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To' : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
+
+String _pct(num v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1).replaceAll('.', ',');
+
+String _money(num n) {
+  final s = n.round().toString();
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(' ');
+    b.write(s[i]);
+  }
+  return '$b FCFA';
+}
 
 /// Vrai si l'erreur vient d'un espace de stockage plein.
 bool isStorageFull(Object e) => e is ApiException && e.status == 402;
@@ -35,8 +48,8 @@ Future<void> showStorageFullDialog(BuildContext context, Object error) => showDi
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.cloud_off_outlined),
         title: const Text('Espace de stockage plein'),
-        content: Text('$error\n\nTes messages continuent d’arriver et de partir normalement : seules la sauvegarde '
-            'et l’importation depuis WhatsApp sont en pause.'),
+        content: Text('$error\n\nTu reçois toujours les messages et tes anciennes discussions restent lisibles. '
+            'Pour envoyer de nouveau, choisis une offre : elle est activée dès que le propriétaire reçoit ton paiement.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Plus tard')),
           FilledButton(
@@ -49,6 +62,47 @@ Future<void> showStorageFullDialog(BuildContext context, Object error) => showDi
         ],
       ),
     );
+
+/// Bandeau d'alerte (discussions, conversation) : espace presque plein ou plein, avec accès aux offres.
+class StorageBanner extends StatelessWidget {
+  const StorageBanner({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final level = state.storageLevel;
+    if (level == 'ok') return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    final full = level == 'full';
+    final pct = (state.storageRatio * 100).clamp(0, 100).round();
+    final bg = full || level == 'critical' ? cs.errorContainer : Colors.orange.withValues(alpha: 0.18);
+    final fg = full || level == 'critical' ? cs.onErrorContainer : cs.onSurface;
+    return Material(
+      color: bg,
+      child: InkWell(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StorageScreen())),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+          child: Row(children: [
+            Icon(full ? Icons.block_rounded : Icons.warning_amber_rounded, color: fg),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                full
+                    ? 'Espace plein : tu ne peux plus envoyer de messages, photos, vidéos ni vocaux. Tes discussions restent lisibles.'
+                    : 'Ton espace de stockage est rempli à $pct %. Choisis une offre avant d’être bloqué.',
+                style: TextStyle(color: fg),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const StorageScreen())),
+              child: Text(full ? 'Acheter' : 'Offres'),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 /// Ligne « Espace de stockage » de l'onglet Outils : compteur et barre.
 class StorageTile extends StatefulWidget {
@@ -140,25 +194,92 @@ class _StorageScreenState extends State<StorageScreen> {
   Future<void> _choose(Map<String, dynamic> plan) async {
     final state = AppScope.read(context);
     final payment = _s?['payment'] as String?;
+    final name = TextEditingController(text: state.myName);
+    final phone = TextEditingController(text: state.myPhone ?? '');
+    final ref = TextEditingController();
+    final form = GlobalKey<FormState>();
+    final hasYear = plan['yearPrice'] != null;
+    var year = false;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Offre ${_gb(plan['gb'] as num)}'),
-        content: Text('Prix : ${plan['price']}\n\n'
-            '${payment == null || payment.isEmpty ? 'Le propriétaire du serveur t’indiquera comment payer (Orange Money, Moov, Wave…).' : 'Comment payer :\n$payment'}\n\n'
-            'Dès que le paiement est reçu, ton espace est agrandi : tu n’as rien d’autre à faire.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Envoyer ma demande')),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: Text('Offre ${_gb(plan['gb'] as num)}'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: form,
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (hasYear) ...[
+                  SegmentedButton<bool>(
+                    segments: [
+                      ButtonSegment(value: false, label: Text('1 mois\n${plan['price']}', textAlign: TextAlign.center)),
+                      ButtonSegment(
+                          value: true,
+                          label: Text('1 an (−${_pct(plan['yearDiscount'] as num)} %)\n${plan['yearPrice']}', textAlign: TextAlign.center)),
+                    ],
+                    selected: {year},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (v) => setDialog(() => year = v.first),
+                  ),
+                  if (year && plan['yearFull'] != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Tu économises ${_money((plan['yearFull'] as num) - (plan['yearAmount'] as num))} sur l’année.',
+                          style: const TextStyle(color: Colors.green, fontWeight: FontWeight.w600)),
+                    ),
+                  const SizedBox(height: 12),
+                ] else
+                  Text('Prix : ${plan['price']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(payment == null || payment.isEmpty
+                    ? '1. Paie par Mobile Money (Orange Money, Moov, Wave…) au numéro du propriétaire.'
+                    : '1. Paie par Mobile Money :\n$payment'),
+                const SizedBox(height: 8),
+                const Text('2. Indique ci-dessous le nom et le numéro qui ont payé, puis envoie ta demande. '
+                    'Ton espace est activé dès que le propriétaire valide.'),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: name,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Nom', prefixIcon: Icon(Icons.person_outline)),
+                  validator: (v) => (v ?? '').trim().length >= 2 ? null : 'Écris ton nom',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                      labelText: 'Numéro qui a payé', hintText: '74 74 57 58', prefixIcon: Icon(Icons.phone_outlined)),
+                  validator: (v) => RegExp(r'^\+?[0-9][0-9 ().-]{5,24}$').hasMatch((v ?? '').trim()) ? null : 'Numéro invalide',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: ref,
+                  decoration: const InputDecoration(
+                      labelText: 'Référence du paiement (facultatif)',
+                      hintText: 'Ex. : ID de transaction du SMS',
+                      prefixIcon: Icon(Icons.receipt_long_outlined)),
+                ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(
+                onPressed: () {
+                  if (form.currentState!.validate()) Navigator.pop(ctx, true);
+                },
+                child: const Text('Envoyer ma demande')),
+          ],
+        ),
       ),
     );
     if (ok != true || !mounted) return;
     try {
-      final s = await state.requestStoragePlan(plan['id'] as String);
+      final s = await state.requestStoragePlan(plan['id'] as String,
+          payerName: name.text, payerPhone: phone.text, reference: ref.text, year: year);
       if (!mounted) return;
       setState(() => _s = s);
-      showError(context, 'Demande envoyée au propriétaire. Pense à faire le paiement.');
+      showError(context, 'Demande envoyée : le propriétaire est prévenu et va valider ton paiement.');
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -198,8 +319,10 @@ class _StorageScreenState extends State<StorageScreen> {
                 const SizedBox(height: 16),
                 Text('Ce qui compte dans ton espace', style: text.titleSmall),
                 const SizedBox(height: 4),
-                Text('La sauvegarde chiffrée de tes discussions et les photos, vidéos et vocaux importés depuis WhatsApp ou une autre messagerie. '
-                    'Les messages, photos et vocaux que tu envoies normalement ne comptent pas et ne sont jamais bloqués.',
+                Text(
+                    'Tout ce que tu envoies (messages, photos, vidéos, vocaux, documents), la sauvegarde chiffrée de tes discussions '
+                    'et les médias importés depuis WhatsApp. Quand l’espace est plein, l’envoi est bloqué jusqu’à l’achat d’une offre ; '
+                    'tu continues de recevoir les messages et tes anciennes discussions restent lisibles.',
                     style: text.bodySmall),
                 const SizedBox(height: 24),
                 Text('Besoin de plus de place ?', style: text.titleMedium),
@@ -217,8 +340,9 @@ class _StorageScreenState extends State<StorageScreen> {
                   ),
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('Le paiement Mobile Money directement dans l’appli arrive bientôt. '
-                      'En attendant, le propriétaire active ton offre dès qu’il reçoit ton paiement.',
+                  child: Text(
+                      'Comment ça marche : choisis une offre, paie par Mobile Money au numéro indiqué, puis envoie ta demande. '
+                      'Le propriétaire est prévenu aussitôt et active ton espace dès qu’il voit ton paiement.',
                       style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                 ),
               ]),
@@ -244,6 +368,8 @@ class _StorageScreenState extends State<StorageScreen> {
                 value: ratio, minHeight: 10, color: ratio > 0.9 ? cs.error : (ratio > 0.75 ? Colors.orange : cs.primary)),
           ),
           const SizedBox(height: 12),
+          if (s['media'] != null) _row(Icons.perm_media_outlined, 'Photos, vidéos, vocaux envoyés', storageSize(s['media'] as num)),
+          if (s['messages'] != null) _row(Icons.chat_outlined, 'Messages envoyés', storageSize(s['messages'] as num)),
           _row(Icons.cloud_upload_outlined, 'Sauvegarde des discussions', storageSize(s['backup'] as num)),
           _row(Icons.download_outlined, 'Médias importés (WhatsApp…)', storageSize(s['imports'] as num)),
           const Divider(),
@@ -260,7 +386,8 @@ class _StorageScreenState extends State<StorageScreen> {
           if (ratio >= 0.999)
             Padding(
               padding: const EdgeInsets.only(top: 4),
-              child: Text('Espace plein : la sauvegarde et l’import WhatsApp sont en pause.', style: TextStyle(color: cs.error)),
+              child: Text('Espace plein : l’envoi de messages, photos, vidéos et vocaux est bloqué. Choisis une offre ci-dessous.',
+                  style: TextStyle(color: cs.error)),
             ),
         ]),
       ),
@@ -282,12 +409,17 @@ class _StorageScreenState extends State<StorageScreen> {
     final req = s['request'] as Map?;
     final pending = req != null && req['plan'] == p['id'];
     return Card(
-      shape: pending ? RoundedRectangleBorder(side: BorderSide(color: cs.primary, width: 2), borderRadius: BorderRadius.circular(12)) : null,
+      shape:
+          pending ? RoundedRectangleBorder(side: BorderSide(color: cs.primary, width: 2), borderRadius: BorderRadius.circular(12)) : null,
       child: ListTile(
         leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(Icons.cloud_rounded, color: cs.onPrimaryContainer)),
         title: Text(_gb(p['gb'] as num), style: const TextStyle(fontWeight: FontWeight.w700)),
-        subtitle: Text(pending ? '${p['price']}\n⏳ Demande envoyée, en attente du paiement' : p['price'] as String),
-        isThreeLine: pending,
+        subtitle: Text([
+          p['price'] as String,
+          if (p['yearPrice'] != null) 'ou ${p['yearPrice']} (−${_pct(p['yearDiscount'] as num)} %)',
+          if (pending) '⏳ Demande envoyée${req['period'] == 'year' ? ' (1 an)' : ''}, en attente de validation',
+        ].join('\n')),
+        isThreeLine: pending || p['yearPrice'] != null,
         trailing: pending
             ? TextButton(onPressed: _cancel, child: const Text('Annuler'))
             : FilledButton(onPressed: () => _choose(p), child: const Text('Choisir')),

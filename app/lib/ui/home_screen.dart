@@ -9,6 +9,7 @@ import 'tools_tab.dart';
 import 'share_gate.dart';
 import 'update_ui.dart';
 import 'scope.dart';
+import 'storage_screen.dart' show StorageBanner;
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -102,7 +103,10 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
         body: IndexedStack(index: tab, children: [
-          _ChatsTab(onOpen: (c) => _open(context, c)),
+          Column(children: [
+            const StorageBanner(),
+            Expanded(child: _ChatsTab(onOpen: (c) => _open(context, c))),
+          ]),
           CallsTab(onOpen: (c) => _open(context, c)),
           ToolsTab(onLogout: () => _logout(context)),
         ]),

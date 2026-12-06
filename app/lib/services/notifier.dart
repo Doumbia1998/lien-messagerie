@@ -21,6 +21,13 @@ class Notifier {
       category: AndroidNotificationCategory.call, fullScreenIntent: true, ongoing: true, autoCancel: false,
       audioAttributesUsage: AudioAttributesUsage.notificationRingtone, icon: 'ic_stat_axis', color: brandAccent,
       timeoutAfter: 45000);
+  /// Demandes d'achat de stockage (propriétaire) : sonnerie Axis Free.
+  static const owner = AndroidNotificationDetails('owner_alerts', 'Demandes d’achat (propriétaire)',
+      channelDescription: 'Un utilisateur demande un espace de stockage : à valider après paiement',
+      importance: Importance.max, priority: Priority.max, category: AndroidNotificationCategory.reminder,
+      playSound: true, sound: RawResourceAndroidNotificationSound('axis_ringtone'),
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone, icon: 'ic_stat_axis', color: brandAccent,
+      timeoutAfter: 3600000);
   static const _service = AndroidNotificationDetails('service', 'Connexion en arrière-plan',
       channelDescription: 'Garde Axis Free connecté pour recevoir messages et appels',
       importance: Importance.min, priority: Priority.min, ongoing: true, showWhen: false, icon: 'ic_stat_axis');
@@ -107,6 +114,48 @@ class Notifier {
       );
     } catch (e) {
       debugPrint('Notification non affichée : $e');
+    }
+  }
+
+  /// Propriétaire : nouvelle demande d'achat de stockage (notification avec sonnerie).
+  Future<void> showOwnerAlert({required String title, required String body}) async {
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: 4,
+        title: title,
+        body: body,
+        payload: 'owner',
+        notificationDetails: const NotificationDetails(
+          android: owner,
+          iOS: DarwinNotificationDetails(presentSound: true, interruptionLevel: InterruptionLevel.timeSensitive),
+          macOS: DarwinNotificationDetails(presentSound: true),
+          web: WebNotificationDetails(requireInteraction: true),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Alerte propriétaire non affichée : $e');
+    }
+  }
+
+  /// Espace de stockage presque plein ou plein.
+  Future<void> showStorageAlert({required String title, required String body}) async {
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: 5,
+        title: title,
+        body: body,
+        payload: 'storage',
+        notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails('storage', 'Espace de stockage',
+                channelDescription: 'Alerte quand ton espace de stockage est presque plein',
+                importance: Importance.high, priority: Priority.high, icon: 'ic_stat_axis', color: brandAccent),
+            iOS: DarwinNotificationDetails(),
+            macOS: DarwinNotificationDetails()),
+      );
+    } catch (e) {
+      debugPrint('Alerte de stockage non affichée : $e');
     }
   }
 

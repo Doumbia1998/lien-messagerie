@@ -5,8 +5,10 @@ import 'state/app_state.dart';
 import 'ui/call_screen.dart';
 import 'ui/chat_screen.dart';
 import 'ui/home_screen.dart';
+import 'ui/owner_screen.dart';
 import 'ui/scope.dart';
 import 'ui/setup_screen.dart';
+import 'ui/storage_screen.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
@@ -19,6 +21,17 @@ void main() {
       if (nav == null) return;
       nav.popUntil((r) => r.isFirst);
       nav.push(MaterialPageRoute(builder: (_) => ChatScreen(convId: convId)));
+    }
+    ..onOpenOwner = () {
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      nav.push(MaterialPageRoute(builder: (_) => const OwnerScreen(initialTab: 1)));
+    }
+    ..onOpenStorage = () {
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(builder: (_) => const StorageScreen()));
     }
     ..init();
   runApp(AppScope(notifier: state, child: const AxisApp()));

@@ -89,6 +89,8 @@ export function openDb(path: string): Db {
   if (!cols.includes('quota_bytes')) db.exec('ALTER TABLE users ADD COLUMN quota_bytes INTEGER');
   if (!cols.includes('quota_until')) db.exec('ALTER TABLE users ADD COLUMN quota_until INTEGER');
   if (!cols.includes('storage_request')) db.exec('ALTER TABLE users ADD COLUMN storage_request TEXT');
+  // Taille des messages texte envoyés (chiffrés), comptée dans l'espace de stockage.
+  if (!cols.includes('msg_bytes')) db.exec('ALTER TABLE users ADD COLUMN msg_bytes INTEGER NOT NULL DEFAULT 0');
   // Pièces jointes : « import » (médias importés de WhatsApp, comptés dans l'espace) ou « msg ».
   const bcols = (db.prepare('PRAGMA table_info(blobs)').all() as { name: string }[]).map((c) => c.name);
   if (!bcols.includes('kind')) db.exec("ALTER TABLE blobs ADD COLUMN kind TEXT NOT NULL DEFAULT 'msg'");
@@ -131,5 +133,26 @@ export function openDb(path: string): Db {
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS catalog_user ON catalog_items(user_id, position)');
   db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
+  // Demandes d'achat de stockage et leur suivi (rapport des paiements de l'Espace propriétaire).
+  db.exec(`CREATE TABLE IF NOT EXISTS storage_payments (
+    id           TEXT PRIMARY KEY,
+    user_id      TEXT NOT NULL, -- gardé même si le compte est supprimé (historique des paiements)
+    username     TEXT,
+    plan_id      TEXT NOT NULL,
+    gb           REAL NOT NULL,
+    price        TEXT NOT NULL,
+    amount       INTEGER,
+    payer_name   TEXT,
+    payer_phone  TEXT,
+    reference    TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    requested_at INTEGER NOT NULL,
+    decided_at   INTEGER,
+    expires_at   INTEGER
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS storage_payments_user ON storage_payments(user_id, status)');
+  const pcols = (db.prepare('PRAGMA table_info(storage_payments)').all() as { name: string }[]).map((c) => c.name);
+  if (!pcols.includes('period')) db.exec("ALTER TABLE storage_payments ADD COLUMN period TEXT NOT NULL DEFAULT 'month'");
+  if (!pcols.includes('days')) db.exec('ALTER TABLE storage_payments ADD COLUMN days INTEGER');
   return db;
 }
