@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/phone.dart';
 import '../state/app_state.dart';
+import 'business_screens.dart';
 import 'scope.dart';
 
 /// Nouvelle discussion : par nom d'utilisateur, par numéro, ou depuis le répertoire du téléphone.
@@ -33,7 +34,10 @@ class _NewChatScreenState extends State<NewChatScreen> {
   int _scanned = 0;
 
   static bool get _hasAddressBook =>
-      !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS);
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   Future<void> _go(Future<Conversation> Function() f) async {
     setState(() => _busy = true);
@@ -95,9 +99,15 @@ class _NewChatScreenState extends State<NewChatScreen> {
       context: context,
       builder: (ctx) => SafeArea(
         child: Wrap(children: [
-          ListTile(title: Text(name == null ? 'Inviter quelqu’un' : 'Inviter $name'), subtitle: const Text('Il pourra s’inscrire seul avec ce message.')),
-          if (phone != null) ListTile(leading: const Icon(Icons.sms_outlined), title: const Text('Par SMS'), onTap: () => Navigator.pop(ctx, 'sms')),
-          ListTile(leading: const Icon(Icons.share_outlined), title: const Text('WhatsApp, e-mail, autre…'), onTap: () => Navigator.pop(ctx, 'share')),
+          ListTile(
+              title: Text(name == null ? 'Inviter quelqu’un' : 'Inviter $name'),
+              subtitle: const Text('Il pourra s’inscrire seul avec ce message.')),
+          if (phone != null)
+            ListTile(leading: const Icon(Icons.sms_outlined), title: const Text('Par SMS'), onTap: () => Navigator.pop(ctx, 'sms')),
+          ListTile(
+              leading: const Icon(Icons.share_outlined),
+              title: const Text('WhatsApp, e-mail, autre…'),
+              onTap: () => Navigator.pop(ctx, 'share')),
         ]),
       ),
     );
@@ -138,7 +148,9 @@ class _NewChatScreenState extends State<NewChatScreen> {
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _busy ? null : () => _ctrl.text.trim().isEmpty ? null : _go(() => state.startDirectByNameOrPhone(_ctrl.text)),
-            icon: _busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chat_outlined),
+            icon: _busy
+                ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.chat_outlined),
             label: const Text('Démarrer la discussion'),
           ),
           const SizedBox(height: 8),
@@ -146,6 +158,12 @@ class _NewChatScreenState extends State<NewChatScreen> {
             onPressed: () => _invite(),
             icon: const Icon(Icons.person_add_alt_1_outlined),
             label: const Text('Inviter quelqu’un sur Axis Free'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BusinessDirectoryScreen())),
+            icon: const Icon(Icons.storefront_outlined),
+            label: const Text('Entreprises sur Axis Free'),
           ),
           if (_hasAddressBook) ...[
             const SizedBox(height: 24),

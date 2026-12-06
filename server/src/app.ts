@@ -7,6 +7,7 @@ import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync, rmSyn
 import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
 import type { PushSender } from './push.ts';
+import { businessRoutes } from './business.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -106,20 +107,25 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     userById: db.prepare('SELECT * FROM users WHERE id = ?'),
     conv: db.prepare('SELECT * FROM conversations WHERE id = ?'),
     member: db.prepare('SELECT role FROM members WHERE conv_id = ? AND user_id = ?'),
-    members: db.prepare('SELECT m.user_id AS id, u.username, u.avatar_ver, m.role, m.joined_at FROM members m JOIN users u ON u.id = m.user_id WHERE m.conv_id = ? ORDER BY m.joined_at'),
+    members: db.prepare(`SELECT m.user_id AS id, u.username, u.avatar_ver, m.role, m.joined_at, b.name AS biz_name FROM members m JOIN users u ON u.id = m.user_id
+      LEFT JOIN businesses b ON b.user_id = u.id AND b.status = 'active' WHERE m.conv_id = ? ORDER BY m.joined_at`),
+    activeBiz: db.prepare("SELECT name FROM businesses WHERE user_id = ? AND status = 'active'"),
     addMember: db.prepare('INSERT OR IGNORE INTO members (conv_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'),
     removeMember: db.prepare('DELETE FROM members WHERE conv_id = ? AND user_id = ?'),
     enqueue: db.prepare('INSERT INTO queue (recipient_id, payload, created_at) VALUES (?, ?, ?)'),
   };
 
-  const publicUser = (u: UserRow) => ({ id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig, avatarVer: u.avatar_ver ?? null });
+  const publicUser = (u: UserRow) => {
+    const biz = q.activeBiz.get(u.id) as { name: string } | undefined;
+    return { id: u.id, username: u.username, identityKey: u.identity_key, encKey: u.enc_key, encSig: u.enc_sig, avatarVer: u.avatar_ver ?? null, business: biz?.name ?? null };
+  };
 
   function convView(c: ConvRow, viewerId: string) {
     const members = q.members.all(c.id) as any[];
     const me = members.find((m) => m.id === viewerId);
     return {
       id: c.id, type: c.type, name: c.name, createdBy: c.created_by, createdAt: c.created_at,
-      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, avatarVer: m.avatar_ver ?? null })),
+      members: members.map((m) => ({ id: m.id, username: m.username, role: m.role, avatarVer: m.avatar_ver ?? null, business: m.biz_name ?? null })),
       inviteCode: me?.role === 'admin' ? c.invite_code : undefined,
     };
   }
@@ -159,6 +165,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     for (const ws of live ?? []) ws.send(frame);
     if (wakeUp && !live?.size && (payload as any).kind === 'message') void wake(recipientId, 'message');
   }
+
+  // Comptes Business : un changement de badge ou de nom est signalé à l'utilisateur et à ses contacts.
+  const business = businessRoutes({
+    db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail,
+    notifyProfile: (userId) => {
+      const ids = (db.prepare('SELECT DISTINCT m2.user_id AS id FROM members m1 JOIN members m2 ON m2.conv_id = m1.conv_id WHERE m1.user_id = ?').all(userId) as { id: string }[]).map((r) => r.id);
+      for (const id of new Set([userId, ...ids])) deliver(id, { kind: 'profile', userId, business: true });
+    },
+  });
 
   // Signaux d'appel destinés à quelqu'un dont l'appli est fermée : gardés 45 s, le temps qu'elle se réveille.
   const heldSignals = new Map<string, { frames: string[]; expires: number }>();
@@ -233,6 +248,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const rows = db.prepare('SELECT u.id, u.username, u.created_at AS createdAt, (SELECT COUNT(*) FROM push_tokens p WHERE p.user_id = u.id) AS pushDevices FROM users u ORDER BY u.created_at').all() as any[];
     return rows.map((r) => ({ ...r, online: (sockets.get(r.id)?.size ?? 0) > 0 }));
   });
+
+  business.admin(app);
 
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
@@ -343,6 +360,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // ---------- routes authentifiées ----------
   app.register(async (api) => {
     api.addHook('preHandler', auth);
+    business.user(api);
 
     api.get('/api/me', async (req) => {
       const u = q.userById.get(req.userId!) as unknown as UserRow;

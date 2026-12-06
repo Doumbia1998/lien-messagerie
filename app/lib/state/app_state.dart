@@ -21,7 +21,9 @@ class Member {
   final String username;
   final String role;
   final int? avatarVer;
-  Member(this.id, this.username, this.role, [this.avatarVer]);
+  final String? business; // nom de l'entreprise si compte Business vérifié
+  Member(this.id, this.username, this.role, [this.avatarVer, this.business]);
+  bool get verified => business != null;
 }
 
 class Conversation {
@@ -37,11 +39,18 @@ class Conversation {
         type: j['type'],
         name: j['name'],
         inviteCode: j['inviteCode'],
-        members: [for (final m in j['members']) Member(m['id'], m['username'], m['role'], m['avatarVer'] as int?)],
+        members: [
+          for (final m in j['members']) Member(m['id'], m['username'], m['role'], m['avatarVer'] as int?, m['business'] as String?)
+        ],
       );
 
   bool get isGroup => type == 'group';
-  String title(String myId) => isGroup ? (name ?? 'Groupe') : members.firstWhere((m) => m.id != myId, orElse: () => members.first).username;
+  String title(String myId) {
+    if (isGroup) return name ?? 'Groupe';
+    final o = members.firstWhere((m) => m.id != myId, orElse: () => members.first);
+    return o.business ?? o.username;
+  }
+
   bool isAdmin(String userId) => members.any((m) => m.id == userId && m.role == 'admin');
 
   /// Pour une discussion 1:1 : l'autre personne.
@@ -381,8 +390,12 @@ class AppState extends ChangeNotifier {
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
       } else if (payload['kind'] == 'profile') {
-        avatarVers[payload['userId'] as String] = payload['avatarVer'] as int?;
-        notifyListeners();
+        if (payload['business'] == true) {
+          await refreshConversations(); // badge ✓ ou nom d'entreprise modifié
+        } else {
+          avatarVers[payload['userId'] as String] = payload['avatarVer'] as int?;
+          notifyListeners();
+        }
       }
     } catch (e) {
       debugPrint('Événement ignoré : $e');

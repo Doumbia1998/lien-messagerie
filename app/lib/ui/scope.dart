@@ -57,3 +57,30 @@ class Avatar extends StatelessWidget {
     );
   }
 }
+
+/// Badge ✓ des comptes Business vérifiés par le propriétaire.
+class VerifiedBadge extends StatelessWidget {
+  final double size;
+  const VerifiedBadge({super.key, this.size = 16});
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Compte Business vérifié',
+          child: Icon(Icons.verified, size: size, color: const Color(0xFF1DA1F2)),
+        ),
+      );
+}
+
+/// Nom suivi du badge ✓ si l'entreprise est vérifiée.
+class NameWithBadge extends StatelessWidget {
+  final String text;
+  final bool verified;
+  final TextStyle? style;
+  const NameWithBadge(this.text, {super.key, required this.verified, this.style});
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Flexible(child: Text(text, style: style, overflow: TextOverflow.ellipsis)),
+        if (verified) VerifiedBadge(size: (style?.fontSize ?? 16) * 0.95),
+      ]);
+}

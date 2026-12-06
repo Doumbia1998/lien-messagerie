@@ -15,6 +15,8 @@ class _OwnerScreenState extends State<OwnerScreen> {
   List<Map<String, dynamic>> _invites = [];
   List<Map<String, dynamic>> _users = [];
   Map<String, dynamic>? _status;
+  List<Map<String, dynamic>> _businesses = [];
+  String? _payment;
   bool _loading = true;
 
   @override
@@ -32,11 +34,19 @@ class _OwnerScreenState extends State<OwnerScreen> {
       try {
         status = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/status'));
       } catch (_) {}
+      List biz = const [];
+      String? payment;
+      try {
+        biz = await state.ownerCall('GET', '/api/admin/businesses') as List;
+        payment = (await state.ownerCall('GET', '/api/admin/settings'))['businessPayment'] as String?;
+      } catch (_) {} // serveur pas encore à jour
       if (!mounted) return;
       setState(() {
         _invites = inv.cast<Map<String, dynamic>>();
         _users = users.cast<Map<String, dynamic>>();
         _status = status;
+        _businesses = biz.cast<Map<String, dynamic>>();
+        _payment = payment;
         _loading = false;
       });
     } catch (e) {
@@ -44,6 +54,52 @@ class _OwnerScreenState extends State<OwnerScreen> {
         setState(() => _loading = false);
         showError(context, e);
       }
+    }
+  }
+
+  Future<void> _setBusinessStatus(Map<String, dynamic> b, String status) async {
+    try {
+      await AppScope.read(context).ownerCall('POST', '/api/admin/businesses/${b['userId']}/status', {'status': status});
+      await _load();
+      if (mounted) {
+        showError(context, status == 'active' ? '${b['name']} est activé : badge ✓ visible.' : '${b['name']} est suspendu.');
+      }
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _editPayment() async {
+    final c = TextEditingController(text: _payment ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Paiement du compte Business'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Ce texte est montré aux commerçants qui demandent un compte Business.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: c,
+            minLines: 3,
+            maxLines: 6,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'Ex. : 5 000 FCFA par mois. Orange Money, Moov ou Wave au 70 00 00 00 (nom : …). Envoie la capture du paiement.',
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'businessPayment': c.text.trim()});
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
     }
   }
 
@@ -82,7 +138,8 @@ class _OwnerScreenState extends State<OwnerScreen> {
     );
     if (ok != true || !mounted) return;
     try {
-      final r = await AppScope.read(context).ownerCall('POST', '/api/admin/invites', {'username': user.text.trim(), 'note': note.text.trim()});
+      final r =
+          await AppScope.read(context).ownerCall('POST', '/api/admin/invites', {'username': user.text.trim(), 'note': note.text.trim()});
       await _load();
       if (mounted) await _show(r['code'] as String, r['username'] as String?);
     } catch (e) {
@@ -113,7 +170,8 @@ class _OwnerScreenState extends State<OwnerScreen> {
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: _message(code, username)));
                 Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message d’invitation copié : colle-le où tu veux')));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Message d’invitation copié : colle-le où tu veux')));
               },
               label: const Text('Copier le message'),
             ),
@@ -198,11 +256,38 @@ class _OwnerScreenState extends State<OwnerScreen> {
                     ),
                     const Divider(),
                   ],
+                  _Header('Comptes Business (${_businesses.length})'),
+                  ListTile(
+                    leading: const Icon(Icons.payments_outlined),
+                    title: const Text('Comment te payer'),
+                    subtitle: Text(
+                        _payment == null || _payment!.isEmpty ? 'Non renseigné : touche pour écrire ton numéro et le prix' : _payment!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis),
+                    trailing: const Icon(Icons.edit_outlined),
+                    onTap: _editPayment,
+                  ),
+                  for (final b in _businesses)
+                    ListTile(
+                      leading: Avatar(b['name'] as String, userId: b['userId'] as String),
+                      title: NameWithBadge(b['name'] as String, verified: b['status'] == 'active'),
+                      subtitle: Text([
+                        switch (b['status']) { 'active' => '✅ actif', 'suspended' => '⏸ suspendu', _ => '⏳ en attente de paiement' },
+                        'compte ${b['username']}',
+                        if (b['category'] != null) b['category'],
+                        '${b['items']} article(s)',
+                      ].join(' · ')),
+                      trailing: b['status'] == 'active'
+                          ? TextButton(onPressed: () => _setBusinessStatus(b, 'suspended'), child: const Text('Suspendre'))
+                          : FilledButton(onPressed: () => _setBusinessStatus(b, 'active'), child: const Text('Activer')),
+                    ),
+                  const Divider(),
                   _Header('Invitations en attente (${_invites.length})'),
                   if (_invites.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      child: Text('Aucune. Touche « Créer une invitation » pour ajouter quelqu’un.', style: TextStyle(color: cs.onSurfaceVariant)),
+                      child: Text('Aucune. Touche « Créer une invitation » pour ajouter quelqu’un.',
+                          style: TextStyle(color: cs.onSurfaceVariant)),
                     ),
                   for (final i in _invites)
                     ListTile(
@@ -214,7 +299,8 @@ class _OwnerScreenState extends State<OwnerScreen> {
                         'créée ${formatTime(i['createdAt'] as int)}',
                       ].join(' · ')),
                       onTap: () => _show(i['code'] as String, i['username'] as String?),
-                      trailing: IconButton(tooltip: 'Annuler l’invitation', icon: const Icon(Icons.close), onPressed: () => _revoke(i['code'] as String)),
+                      trailing: IconButton(
+                          tooltip: 'Annuler l’invitation', icon: const Icon(Icons.close), onPressed: () => _revoke(i['code'] as String)),
                     ),
                   const Divider(),
                   _Header('Comptes (${_users.length})'),
@@ -230,7 +316,10 @@ class _OwnerScreenState extends State<OwnerScreen> {
                       ].join(' · ')),
                       trailing: u['id'] == state.myId
                           ? const Text('toi')
-                          : IconButton(tooltip: 'Supprimer le compte', icon: Icon(Icons.delete_outline, color: cs.error), onPressed: () => _deleteUser(u)),
+                          : IconButton(
+                              tooltip: 'Supprimer le compte',
+                              icon: Icon(Icons.delete_outline, color: cs.error),
+                              onPressed: () => _deleteUser(u)),
                     ),
                 ],
               ),

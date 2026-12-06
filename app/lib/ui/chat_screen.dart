@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/voice.dart';
 import '../state/app_state.dart';
+import 'business_screens.dart';
 import 'conversation_info_screen.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
@@ -464,14 +465,32 @@ class _ChatScreenState extends State<ChatScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(conv.title(state.myId!), overflow: TextOverflow.ellipsis),
-                          Text(conv.isGroup ? '${conv.members.length} membres' : 'Chiffré de bout en bout',
+                          NameWithBadge(conv.title(state.myId!), verified: conv.other(state.myId!)?.verified == true),
+                          Text(
+                              conv.isGroup
+                                  ? '${conv.members.length} membres'
+                                  : (conv.other(state.myId!)?.verified == true ? 'Compte Business · chiffré' : 'Chiffré de bout en bout'),
                               style: Theme.of(context).textTheme.bodySmall),
                         ]),
                       ),
                     ]),
                   ),
                   actions: [
+                    if (conv.other(state.myId!)?.verified == true)
+                      IconButton(
+                        tooltip: 'Catalogue et profil',
+                        icon: const Icon(Icons.storefront_outlined),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BusinessProfileScreen(
+                              userId: conv.other(state.myId!)!.id,
+                              username: conv.other(state.myId!)!.username,
+                              fromChatId: conv.id,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (!conv.isGroup) ...[
                       IconButton(
                           tooltip: 'Appel vidéo', icon: const Icon(Icons.videocam_outlined), onPressed: () => _call(conv, video: true)),

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'business_screens.dart';
 import 'scope.dart';
 
 class ConversationInfoScreen extends StatelessWidget {
@@ -45,8 +46,22 @@ class ConversationInfoScreen extends StatelessWidget {
         const SizedBox(height: 16),
         Center(child: Avatar(c.title(state.myId!), userId: c.other(state.myId!)?.id, group: c.isGroup, radius: 40)),
         const SizedBox(height: 8),
-        Center(child: Text(c.title(state.myId!), style: Theme.of(context).textTheme.titleLarge)),
+        Center(
+            child: NameWithBadge(c.title(state.myId!),
+                verified: c.other(state.myId!)?.verified == true, style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 16),
+        if (c.other(state.myId!)?.verified == true)
+          ListTile(
+            leading: const Icon(Icons.storefront_outlined),
+            title: const Text('Profil Business et catalogue'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => BusinessProfileScreen(userId: c.other(state.myId!)!.id, username: c.other(state.myId!)!.username),
+              ),
+            ),
+          ),
         if (c.isGroup && admin && c.inviteCode != null)
           ListTile(
             leading: const Icon(Icons.link),
@@ -61,7 +76,10 @@ class ConversationInfoScreen extends StatelessWidget {
                   ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Code copié')));
                 },
               ),
-              IconButton(tooltip: 'Générer un nouveau code', icon: const Icon(Icons.refresh), onPressed: () => _guard(context, () => state.resetInvite(c.id))),
+              IconButton(
+                  tooltip: 'Générer un nouveau code',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => _guard(context, () => state.resetInvite(c.id))),
             ]),
           ),
         if (c.isGroup && admin)

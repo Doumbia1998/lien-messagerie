@@ -271,3 +271,41 @@ test('un membre invite un proche : inscription autonome et discussion créée', 
   for (let i = 0; i < 19; i++) await k.call('POST', '/api/invites', {});
   await assert.rejects(k.call('POST', '/api/invites', {}), /limite/);
 });
+
+test('compte Business : demande, activation par le propriétaire, badge et catalogue visibles', async () => {
+  const shop = await user('boutique');
+  const client = await user('cliente');
+  const adm = (path: string, init: RequestInit = {}) =>
+    fetch(base + path, { ...init, headers: { authorization: `Bearer ${ADMIN}`, 'content-type': 'application/json', ...(init.headers ?? {}) } });
+  await adm('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ businessPayment: '5 000 FCFA par Orange Money au 70 00 00 00' }) });
+  assert.match((await client.call('GET', '/api/business/info')).payment, /Orange Money/);
+
+  const p = await shop.call('PUT', '/api/business/me', { name: 'Boutique Awa', category: 'Mode', hours: '8h-20h' });
+  assert.equal(p.status, 'pending');
+  const item = await shop.call('POST', '/api/business/me/catalog', { name: 'Robe wax', price: '15 000 FCFA' });
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+  const r = await fetch(`${base}/api/business/me/catalog/${item.id}/image`, { method: 'PUT', headers: { authorization: `Bearer ${shop.token}`, 'content-type': 'image/png' }, body: new Uint8Array(png) });
+  assert.equal(r.status, 200);
+
+  // Pas encore visible : en attente de paiement.
+  await assert.rejects(client.call('GET', `/api/business/${shop.userId}`), /Business/);
+  assert.equal((await client.call('GET', '/api/businesses')).length, 0);
+  assert.equal((await fetch(base + '/api/admin/businesses', { headers: { authorization: 'Bearer mauvais-secret-xxxxxx' } })).status, 403);
+
+  const list = await (await adm('/api/admin/businesses')).json();
+  assert.equal(list[0].username, 'boutique');
+  assert.equal(list[0].status, 'pending');
+  assert.equal((await adm(`/api/admin/businesses/${shop.userId}/status`, { method: 'POST', body: JSON.stringify({ status: 'active' }) })).status, 200);
+
+  const pub = await client.call('GET', `/api/business/${shop.userId}`);
+  assert.equal(pub.profile.verified, true);
+  assert.equal(pub.catalog[0].price, '15 000 FCFA');
+  const img = await fetch(`${base}/api/business/catalog/${item.id}/image`, { headers: { authorization: `Bearer ${client.token}` } });
+  assert.equal(img.status, 200);
+  assert.deepEqual((await client.call('GET', '/api/businesses?q=awa')).map((b: any) => b.name), ['Boutique Awa']);
+  const conv = await client.call('POST', '/api/conversations', { type: 'direct', peer: 'boutique' });
+  assert.equal(conv.members.find((m: any) => m.username === 'boutique').business, 'Boutique Awa');
+  assert.equal((await client.call('GET', `/api/users/id/${shop.userId}`)).business, 'Boutique Awa');
+  // Un client ne peut pas modifier le catalogue d'un autre.
+  await assert.rejects(client.call('DELETE', `/api/business/me/catalog/${item.id}`), /introuvable/);
+});

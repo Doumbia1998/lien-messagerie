@@ -15,14 +15,13 @@ class HomeScreen extends StatelessWidget {
   Future<void> _open(BuildContext context, Conversation c) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(convId: c.id)));
 
-  Future<void> _newDirect(BuildContext context) => Navigator.push(
-      context, MaterialPageRoute(builder: (_) => NewChatScreen(onOpen: (c) => _open(context, c))));
+  Future<void> _newDirect(BuildContext context) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => NewChatScreen(onOpen: (c) => _open(context, c))));
 
   Future<void> _newGroup(BuildContext context) async {
     final name = await askText(context, title: 'Nouveau groupe', label: 'Nom du groupe', action: 'Suivant');
     if (name == null || name.trim().isEmpty || !context.mounted) return;
-    final members = await askText(context,
-        title: 'Membres', label: 'Noms d’utilisateur', hint: 'alice, bob (facultatif)', action: 'Créer');
+    final members = await askText(context, title: 'Membres', label: 'Noms d’utilisateur', hint: 'alice, bob (facultatif)', action: 'Créer');
     if (members == null || !context.mounted) return;
     try {
       final list = members.split(RegExp(r'[,\s]+')).where((s) => s.isNotEmpty).toList();
@@ -71,7 +70,8 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final totalUnread = state.unread.values.fold(0, (a, b) => a + b);
-    return UpdateGate(child: ValueListenableBuilder<int>(
+    return UpdateGate(
+        child: ValueListenableBuilder<int>(
       valueListenable: state.tab,
       builder: (context, tab, _) => Scaffold(
         appBar: AppBar(
@@ -111,9 +111,27 @@ class HomeScreen extends StatelessWidget {
                   context: context,
                   builder: (ctx) => SafeArea(
                     child: Wrap(children: [
-                      ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Nouvelle discussion'), onTap: () { Navigator.pop(ctx); _newDirect(context); }),
-                      ListTile(leading: const Icon(Icons.group_add), title: const Text('Nouveau groupe'), onTap: () { Navigator.pop(ctx); _newGroup(context); }),
-                      ListTile(leading: const Icon(Icons.login), title: const Text('Rejoindre un groupe'), onTap: () { Navigator.pop(ctx); _join(context); }),
+                      ListTile(
+                          leading: const Icon(Icons.person_add_alt_1),
+                          title: const Text('Nouvelle discussion'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _newDirect(context);
+                          }),
+                      ListTile(
+                          leading: const Icon(Icons.group_add),
+                          title: const Text('Nouveau groupe'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _newGroup(context);
+                          }),
+                      ListTile(
+                          leading: const Icon(Icons.login),
+                          title: const Text('Rejoindre un groupe'),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _join(context);
+                          }),
                     ]),
                   ),
                 ),
@@ -124,8 +142,10 @@ class HomeScreen extends StatelessWidget {
           onDestinationSelected: (i) => state.tab.value = i,
           destinations: [
             NavigationDestination(
-              icon: Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_outline_rounded)),
-              selectedIcon: Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_rounded)),
+              icon:
+                  Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_outline_rounded)),
+              selectedIcon:
+                  Badge(isLabelVisible: totalUnread > 0, label: Text('$totalUnread'), child: const Icon(Icons.chat_bubble_rounded)),
               label: 'Discussions',
             ),
             const NavigationDestination(icon: Icon(Icons.call_outlined), selectedIcon: Icon(Icons.call), label: 'Appels'),
@@ -166,7 +186,8 @@ class _ChatsTab extends StatelessWidget {
           final unread = state.unread[c.id] ?? 0;
           return ListTile(
             leading: Avatar(c.title(state.myId!), userId: c.other(state.myId!)?.id, group: c.isGroup, radius: 26),
-            title: Text(c.title(state.myId!), style: const TextStyle(fontWeight: FontWeight.w600)),
+            title: NameWithBadge(c.title(state.myId!),
+                verified: c.other(state.myId!)?.verified == true, style: const TextStyle(fontWeight: FontWeight.w600)),
             subtitle: Text(
               last == null
                   ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
@@ -179,8 +200,7 @@ class _ChatsTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 if (last != null)
-                  Text(formatTime(last.ts),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: unread > 0 ? brandAccent : null)),
+                  Text(formatTime(last.ts), style: Theme.of(context).textTheme.bodySmall?.copyWith(color: unread > 0 ? brandAccent : null)),
                 if (unread > 0)
                   Container(
                     margin: const EdgeInsets.only(top: 4),

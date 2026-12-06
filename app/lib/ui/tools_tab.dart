@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../services/image_utils.dart';
 import '../services/updater.dart';
+import 'business_screens.dart';
 import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'scope.dart';
@@ -46,7 +47,8 @@ class _ToolsTabState extends State<ToolsTab> {
   Future<void> _askNotifications() async {
     final ok = await AppScope.read(context).notifier.requestPermission();
     if (mounted) {
-      showError(context, ok ? 'Notifications activées' : 'Notifications refusées : autorise-les dans les réglages de l’appareil ou du navigateur.');
+      showError(context,
+          ok ? 'Notifications activées' : 'Notifications refusées : autorise-les dans les réglages de l’appareil ou du navigateur.');
       setState(() {});
     }
   }
@@ -61,7 +63,11 @@ class _ToolsTabState extends State<ToolsTab> {
           const Text('Il permet de retrouver ton compte sur un autre appareil ou après une déconnexion. '
               'Personne ne peut le récupérer pour toi : note-le bien.'),
           const SizedBox(height: 12),
-          TextField(controller: p1, obscureText: true, autofocus: true, decoration: const InputDecoration(labelText: 'Mot de passe (8 caractères minimum)')),
+          TextField(
+              controller: p1,
+              obscureText: true,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Mot de passe (8 caractères minimum)')),
           const SizedBox(height: 12),
           TextField(controller: p2, obscureText: true, decoration: const InputDecoration(labelText: 'Confirme le mot de passe')),
         ]),
@@ -166,6 +172,13 @@ class _ToolsTabState extends State<ToolsTab> {
           onTap: _setPhone,
         ),
         ListTile(
+          leading: const Icon(Icons.storefront_outlined),
+          title: const Text('Compte Business'),
+          subtitle: const Text('Badge ✓, profil pro et catalogue pour ton commerce'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBusinessScreen())),
+        ),
+        ListTile(
           leading: const Icon(Icons.admin_panel_settings_outlined),
           title: const Text('Espace propriétaire'),
           subtitle: Text(state.ownerSecret != null ? 'Invitations et comptes du serveur' : 'Réservé au propriétaire du serveur'),
@@ -240,7 +253,7 @@ class _ToolsTabState extends State<ToolsTab> {
         const SizedBox(height: 16),
         Center(
           child: FutureBuilder<String>(
-            future: kIsWeb ? Future.value('1.7') : Updater.installedVersion(),
+            future: kIsWeb ? Future.value('1.8') : Updater.installedVersion(),
             builder: (_, v) => Text('$appName · ${v.data ?? ''}', style: Theme.of(context).textTheme.bodySmall),
           ),
         ),

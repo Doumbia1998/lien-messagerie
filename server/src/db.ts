@@ -94,5 +94,32 @@ export function openDb(path: string): Db {
   if (!icols.includes('username')) db.exec('ALTER TABLE invites ADD COLUMN username TEXT');
   if (!icols.includes('note')) db.exec('ALTER TABLE invites ADD COLUMN note TEXT');
   if (!icols.includes('created_by')) db.exec('ALTER TABLE invites ADD COLUMN created_by TEXT');
+  // Comptes Business : profil public, catalogue, activation manuelle par le propriétaire.
+  db.exec(`CREATE TABLE IF NOT EXISTS businesses (
+    user_id      TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,
+    category     TEXT,
+    description  TEXT,
+    address      TEXT,
+    hours        TEXT,
+    phone        TEXT,
+    website      TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending',
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    activated_at INTEGER
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS catalog_items (
+    id          TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    description TEXT,
+    price       TEXT,
+    image_ver   INTEGER,
+    position    INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS catalog_user ON catalog_items(user_id, position)');
+  db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)');
   return db;
 }
