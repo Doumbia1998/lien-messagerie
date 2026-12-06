@@ -9,6 +9,7 @@ import { openDb, type Db } from './db.ts';
 import type { PushSender } from './push.ts';
 import { businessRoutes } from './business.ts';
 import { storageModule } from './storage.ts';
+import { statusModule } from './status.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -188,6 +189,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   };
   const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false), alertOwners,
     exempt: (id) => ownerAlertUsers().includes(id) });
+  const statuses = statusModule({
+    db, blobDir, fail,
+    verify: (uid, msg, sig) => { const u = q.userById.get(uid) as UserRow | undefined; return !!u && verifyEd25519(u.identity_key, msg, sig); },
+    deliver: (id, payload) => deliver(id, payload, false),
+    ensureRoom: (id, bytes) => storage.ensureRoom(id, bytes),
+  });
+  // Statuts expirés (24 h) effacés du serveur, avec leurs photos et vidéos.
+  const purgeTimer = setInterval(() => { try { statuses.purge(); } catch { /* base fermée */ } }, 10 * 60_000);
+  purgeTimer.unref();
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
@@ -418,6 +428,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.addHook('preHandler', auth);
     business.user(api);
     storage.user(api);
+    statuses.routes(api);
 
     api.get('/api/me', async (req) => {
       const u = q.userById.get(req.userId!) as unknown as UserRow;
@@ -804,6 +815,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
   });
 
-  app.addHook('onClose', async () => db.close());
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); db.close(); });
   return app;
 }

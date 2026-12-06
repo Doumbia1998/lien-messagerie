@@ -26,7 +26,7 @@ class _ToolsTabState extends State<ToolsTab> {
 
   // Infos de sauvegarde rechargées à chaque ouverture de l'onglet Outils.
   void _onTab() {
-    if (_tab?.value == 2 && mounted) {
+    if (_tab?.value == 3 && mounted) {
       setState(() {
         _backupInfo = null;
         _storageTick++;

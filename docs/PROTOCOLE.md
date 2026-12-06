@@ -72,6 +72,25 @@ Le destinataire vérifie `sig` avec la clé d'identité de l'expéditeur, recalc
 Les pièces jointes sont chiffrées sur l'appareil avec une clé à usage unique (`AEAD(key, nonce, fichier)`),
 envoyées à `POST /api/blobs`, et la clé ne voyage que dans le message chiffré.
 
+## Story (statuts 24 h)
+
+Une story est chiffrée comme un message, avec `conv = "status"` et une clé enveloppée pour l'auteur et chacun
+de ses contacts (personnes avec qui il a une discussion privée). La photo ou la vidéo est chiffrée comme une
+pièce jointe ; son identifiant est envoyé à part pour que le serveur puisse l'effacer.
+
+```json
+{ "type": "text", "text": "Bonjour", "bg": 4278882256, "ts": ... }
+{ "type": "image" | "video", "name": "photo.jpg", "size": 123456, "blob": "<id>", "key": "...", "nonce": "...", "caption": "...", "ts": ... }
+```
+
+- `POST /api/statuses { envelope, blob? }` : le serveur vérifie la signature et retire les clés destinées à des non-contacts.
+- `GET /api/statuses` : stories en ligne (les miennes avec `views`, `reactions`, `comments` ; celles des contacts avec `seen`, `myReaction`).
+- `POST /api/statuses/:id/view`, `GET /api/statuses/:id/views` (auteur seulement, avec la réaction de chacun).
+- `PUT /api/statuses/:id/reaction { emoji }` parmi ❤️ 👍 😂 😮 😢 🔥 👏 🙏 (vide pour retirer). La réaction est visible par le serveur.
+- `POST /api/statuses/:id/comments { envelope }` : commentaire chiffré (`conv = "story-comment:<id>"`) pour l'auteur et le
+  commentateur ; `GET` les rend à l'auteur (tous) ou au commentateur (les siens).
+- `DELETE /api/statuses/:id`. Au bout de 24 h, la story, sa pièce jointe, ses vues, réactions et commentaires sont effacés.
+
 ## Espace de stockage
 
 Chaque utilisateur a un espace (1 Go gratuit, réglable dans l'Espace propriétaire) qui compte tout ce qu'il
@@ -106,6 +125,7 @@ Deux personnes qui comparent ce numéro détectent une éventuelle substitution 
 | Qui est membre de quel groupe, noms des groupes | Les photos, vidéos, documents, vocaux |
 | Qui envoie un message à quelle conversation, et quand | Les clés privées |
 | Taille des messages et des fichiers | |
+| Qui a publié une story, qui l'a vue, les réactions (❤️ 👍…) | Le contenu des stories et des commentaires |
 
 ## Limites connues (prévues dans les phases suivantes)
 
