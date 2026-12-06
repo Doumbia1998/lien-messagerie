@@ -2,6 +2,11 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.1
+
+- **Photos qui s'affichent tout de suite** : un aperçu flou apparaît dès l'arrivée du message, puis la photo nette en quelques instants. Les photos déjà vues restent sur le téléphone et s'ouvrent sans attendre.
+- **Photos plus légères** : les photos envoyées sont allégées (souvent 10 fois moins lourdes) tout en restant nettes : envoi plus rapide et moins de données mobiles.
+
 ## 1.14.0
 
 - **Appels qui sonnent appli fermée** : si l'appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l'appel sonne chez lui. Ton écran affiche « Ça sonne… » et continue d'essayer pendant une minute au lieu d'abandonner tout de suite.

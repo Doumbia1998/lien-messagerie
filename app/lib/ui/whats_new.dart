@@ -21,6 +21,14 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.1', [
+    NewsItem(Icons.photo_rounded, 'Photos qui s’affichent tout de suite',
+        'Un aperçu flou apparaît dès l’arrivée du message, puis la photo nette en quelques instants. '
+            'Les photos déjà vues restent sur le téléphone et s’ouvrent sans attendre.'),
+    NewsItem(Icons.compress_rounded, 'Photos plus légères',
+        'Les photos envoyées sont allégées (souvent 10 fois moins lourdes) tout en restant nettes : '
+            'envoi plus rapide et moins de données mobiles.'),
+  ]),
   NewsRelease('1.14.0', [
     NewsItem(Icons.ring_volume_rounded, 'Appels qui sonnent appli fermée',
         'Si l’appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l’appel sonne chez lui. '
