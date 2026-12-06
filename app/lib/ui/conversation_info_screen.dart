@@ -141,7 +141,6 @@ class ConversationInfoScreen extends StatelessWidget {
 
 /// Import d'un export WhatsApp dans une discussion : choix du fichier, de « qui est moi », puis import.
 Future<void> importWhatsAppFlow(BuildContext context, String convId) async {
-  final state = AppScope.read(context);
   final help = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -167,6 +166,12 @@ Future<void> importWhatsAppFlow(BuildContext context, String convId) async {
     return;
   }
   if (!context.mounted) return;
+  await runWhatsAppImport(context, convId, ex);
+}
+
+/// Fin de l'import : « lequel c'est toi ? », progression, résultat.
+Future<void> runWhatsAppImport(BuildContext context, String convId, WaExport ex) async {
+  final state = AppScope.read(context);
   final senders = ex.senders;
   final me = await showDialog<String>(
     context: context,

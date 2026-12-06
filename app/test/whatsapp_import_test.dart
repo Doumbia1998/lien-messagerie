@@ -50,4 +50,13 @@ void main() {
     expect(e.files['IMG-1.jpg'], [1, 2, 3]);
     expect(e.senders, ['Sira']);
   });
+
+  test('partage Android en plusieurs fichiers (.txt + médias)', () {
+    final e = parseWhatsAppFiles([
+      ('IMG-1.jpg', Uint8List.fromList([4, 5])),
+      ('Discussion WhatsApp avec Sira.txt', Uint8List.fromList(utf8.encode('06/12/2026 14:31 - Sira: IMG-1.jpg (fichier joint)\n'))),
+    ]);
+    expect(e.messages.single.attachment, 'IMG-1.jpg');
+    expect(e.files['IMG-1.jpg'], [4, 5]);
+  });
 }

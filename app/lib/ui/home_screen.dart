@@ -6,6 +6,7 @@ import 'calls_tab.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
 import 'tools_tab.dart';
+import 'share_gate.dart';
 import 'update_ui.dart';
 import 'scope.dart';
 
@@ -71,7 +72,8 @@ class HomeScreen extends StatelessWidget {
     final state = AppScope.of(context);
     final totalUnread = state.unread.values.fold(0, (a, b) => a + b);
     return UpdateGate(
-        child: ValueListenableBuilder<int>(
+        child: ShareGate(
+            child: ValueListenableBuilder<int>(
       valueListenable: state.tab,
       builder: (context, tab, _) => Scaffold(
         appBar: AppBar(
@@ -153,7 +155,7 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
       ),
-    ));
+    )));
   }
 }
 

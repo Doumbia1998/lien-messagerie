@@ -54,6 +54,20 @@ WaExport parseWhatsAppExport(String fileName, Uint8List bytes) {
   return WaExport(messages, files);
 }
 
+/// Export partagé en plusieurs fichiers (Android : le .txt et chaque média séparément).
+WaExport parseWhatsAppFiles(List<(String, Uint8List)> shared) {
+  if (shared.length == 1) return parseWhatsAppExport(shared.first.$1, shared.first.$2);
+  final zip = shared.where((f) => f.$1.toLowerCase().endsWith('.zip')).firstOrNull;
+  if (zip != null) return parseWhatsAppExport(zip.$1, zip.$2);
+  final txt = shared.where((f) => f.$1.toLowerCase().endsWith('.txt')).firstOrNull;
+  if (txt == null) throw const FormatException('Aucun fichier de discussion (.txt) dans ce partage');
+  final ex = parseWhatsAppExport(txt.$1, txt.$2);
+  for (final f in shared) {
+    if (!identical(f, txt)) ex.files[f.$1] = f.$2;
+  }
+  return ex;
+}
+
 // [06/12/2026 14:30:15] Nom: texte   (iPhone)
 // 06/12/2026 14:30 - Nom: texte      (Android, français)
 // 12/6/26, 2:30 PM - Nom: texte      (Android, anglais)
