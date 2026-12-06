@@ -146,8 +146,8 @@ Future<void> importWhatsAppFlow(BuildContext context, String convId) async {
     builder: (ctx) => AlertDialog(
       title: const Text('Importer depuis WhatsApp'),
       content: const Text('1. Dans WhatsApp, ouvre la discussion > ⋮ > Plus > Exporter la discussion > « Inclure les médias ».\n'
-          '2. Enregistre le fichier (.zip) dans ton téléphone (Fichiers ou Téléchargements).\n'
-          '3. Touche « Choisir le fichier » et sélectionne-le.\n\n'
+          '2. Sur Android, choisis simplement « Axis Free » dans la liste de partage.\n'
+          '   Sinon, enregistre le fichier (.zip) dans ton téléphone, puis touche « Choisir le fichier ».\n\n'
           'Les messages sont ajoutés seulement sur ton appareil (et dans ta sauvegarde) : rien n’est envoyé à l’autre personne.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),

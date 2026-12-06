@@ -10,7 +10,8 @@ class WaMessage {
   String text;
   final String? attachment; // nom du fichier joint (dans le .zip)
   final bool mediaOmitted; // export « sans médias »
-  WaMessage(this.time, this.sender, this.text, {this.attachment, this.mediaOmitted = false});
+  final bool system; // événement WhatsApp (messages éphémères, code de sécurité…), pas un vrai message
+  WaMessage(this.time, this.sender, this.text, {this.attachment, this.mediaOmitted = false, this.system = false});
 }
 
 class WaExport {
@@ -21,7 +22,7 @@ class WaExport {
   /// Participants, du plus bavard au moins bavard.
   List<String> get senders {
     final count = <String, int>{};
-    for (final m in messages) {
+    for (final m in messages.where((m) => !m.system && m.sender.isNotEmpty)) {
       count[m.sender] = (count[m.sender] ?? 0) + 1;
     }
     return count.keys.toList()..sort((a, b) => count[b]!.compareTo(count[a]!));
@@ -78,6 +79,20 @@ final _attachAndroid = RegExp(r'^[‎]*(.+?\.\w{2,5}) \((?:fichier joint|file at
 final _attachIos = RegExp(r'<(?:pièce jointe|attached|adjunto|anexo)\s*:\s*([^>]+)>', caseSensitive: false);
 final _omitted = RegExp(r'^[‎]*<?(?:Médias? omis|Media omitted|image absente|vidéo absente|audio omis|<Media omitted>|Multimedia omitido)>?', caseSensitive: false);
 
+// Événements WhatsApp écrits comme des messages dans l'export.
+final _systemText = RegExp(
+  r'messages éphémères|délai avant disparition|Modifier le délai|disappearing messages|message timer'
+  r'|code de sécurité .*a changé|security code .*changed|a changé de numéro|changed (?:their|his|her) phone number'
+  r'|^Ce message a été supprimé$|^This message was deleted$|^Vous avez supprimé ce message|^You deleted this message'
+  r'|^Message supprimé$',
+  caseSensitive: false,
+);
+/// Vrai si ce texte est un événement WhatsApp (pour corriger l'affichage d'anciens imports).
+bool isWhatsAppSystemText(String t) => _systemText.hasMatch(t.replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim());
+
+// Avis de chiffrement de WhatsApp en tête d'export : inutile dans Axis Free.
+final _e2eNotice = RegExp(r'chiffrés de bout en bout|end-to-end encrypted', caseSensitive: false);
+
 List<WaMessage> parseWhatsAppText(String text) {
   final lines = const LineSplitter().convert(text);
   // Ordre jour/mois : si un premier nombre dépasse 12, c'est le jour ; si le second dépasse 12, c'est le mois en premier.
@@ -112,9 +127,19 @@ List<WaMessage> parseWhatsAppText(String text) {
     final time = DateTime(year, dayFirst ? b : a, dayFirst ? a : b, hour, int.parse(m[5]!), int.tryParse(m[6] ?? '') ?? 0);
     final rest = m[8]!;
     final sep = rest.indexOf(': ');
-    if (sep <= 0) continue; // message système (chiffrement, création du groupe…)
+    if (sep <= 0) {
+      // Événement sans auteur (création du groupe, messages éphémères…).
+      final t = rest.replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim();
+      if (t.isNotEmpty && !_e2eNotice.hasMatch(t)) out.add(WaMessage(time, '', t, system: true));
+      continue;
+    }
     final sender = rest.substring(0, sep).replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim();
     var body = rest.substring(sep + 2);
+    final plain = body.replaceAll(RegExp('[\u200e\u200f\u202a-\u202e]'), '').trim();
+    if (_systemText.hasMatch(plain) && !_attachAndroid.hasMatch(body) && !_attachIos.hasMatch(body)) {
+      out.add(WaMessage(time, sender, plain, system: true));
+      continue;
+    }
     String? attachment;
     final ai = _attachIos.firstMatch(body);
     final aa = _attachAndroid.firstMatch(body);

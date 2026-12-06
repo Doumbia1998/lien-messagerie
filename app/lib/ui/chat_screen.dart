@@ -10,10 +10,12 @@ import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/voice.dart';
+import '../services/whatsapp_import.dart' show isWhatsAppSystemText;
 import '../state/app_state.dart';
 import 'business_screens.dart';
 import 'conversation_info_screen.dart';
 import 'home_screen.dart' show formatTime;
+import 'media_viewer.dart';
 import 'scope.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -512,6 +514,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 itemBuilder: (context, i) {
                   if (i == msgs.length) return const _E2eeBanner();
                   final m = msgs[msgs.length - 1 - i];
+                  if (m.type == 'system' ||
+                      (m.content['imported'] == 'whatsapp' && m.type == 'text' && isWhatsAppSystemText(m.content['text'] ?? ''))) {
+                    return _SystemLine(m);
+                  }
                   return _Bubble(
                     message: m,
                     mine: m.senderId == state.myId,
@@ -708,8 +714,14 @@ class _Bubble extends StatelessWidget {
                     ])
                   else if (message.type == 'text')
                     Text(c['text'] ?? '', style: TextStyle(color: fg, fontSize: 15))
-                  else
+                  else ...[
                     _Attachment(message: message, fg: fg),
+                    if ((c['caption'] as String?)?.isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text((c['caption'] as String).trim(), style: TextStyle(color: fg, fontSize: 15)),
+                      ),
+                  ],
                   const SizedBox(height: 2),
                   Text(
                     '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${formatTime(message.ts)}',
@@ -770,12 +782,39 @@ class _AttachmentState extends State<_Attachment> {
 
   Future<void> _save() => saveAttachment(context, widget.message);
 
+  void _view() => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => MediaViewerScreen(message: widget.message, onSave: _save)));
+
   @override
   Widget build(BuildContext context) {
     final c = widget.message.content;
+    if (widget.message.type == 'video') {
+      final size = (c['size'] as int? ?? 0);
+      return GestureDetector(
+        onTap: _view,
+        child: Container(
+          width: 240,
+          height: 150,
+          decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(12)),
+          child: Stack(children: [
+            const Center(child: Icon(Icons.play_circle_fill, color: Colors.white, size: 56)),
+            Positioned(
+              left: 10,
+              bottom: 8,
+              child: Row(children: [
+                const Icon(Icons.videocam, color: Colors.white70, size: 16),
+                const SizedBox(width: 4),
+                Text(size > 1024 * 1024 ? '${(size / 1024 / 1024).toStringAsFixed(1)} Mo' : '${(size / 1024).ceil()} Ko',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+    }
     if (widget.message.type == 'image') {
       return GestureDetector(
-        onTap: _save,
+        onTap: _view,
         child: FutureBuilder<Uint8List>(
           future: _data,
           builder: (context, snap) => snap.hasData
@@ -970,6 +1009,29 @@ Future<void> saveAttachment(BuildContext context, ChatMessage m) async {
     await FilePicker.saveFile(fileName: m.content['name'] ?? 'fichier', bytes: bytes);
   } catch (e) {
     if (context.mounted) showError(context, e);
+  }
+}
+
+/// Événement (ex. importé de WhatsApp) : ligne grise centrée, sans bulle.
+class _SystemLine extends StatelessWidget {
+  final ChatMessage message;
+  const _SystemLine(this.message);
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: Container(
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.85),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
+        child: Text(
+          '${message.content['text'] ?? ''} · ${formatTime(message.ts)}',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+        ),
+      ),
+    );
   }
 }
 

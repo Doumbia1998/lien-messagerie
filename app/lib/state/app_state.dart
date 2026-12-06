@@ -346,6 +346,19 @@ class AppState extends ChangeNotifier {
       final senderName = mine ? myName : (other != null ? other.name : w.sender);
       final digest = await Sha256().hash(utf8.encode('$convId|${w.time.millisecondsSinceEpoch}|${w.sender}|${w.text}|${w.attachment}'));
       final id = 'wa-${digest.bytes.take(12).map((b) => b.toRadixString(16).padLeft(2, '0')).join()}';
+      if (w.system) {
+        // Événement WhatsApp : ligne grise au centre (corrige aussi un import précédent).
+        final sys = <String, dynamic>{'type': 'system', 'text': w.text, 'imported': 'whatsapp'};
+        final i = list.indexWhere((m) => m.id == id);
+        if (i >= 0) {
+          if (list[i].type != 'system') list[i] = ChatMessage(id: id, convId: convId, senderId: list[i].senderId, senderName: list[i].senderName, ts: list[i].ts, content: sys);
+          continue;
+        }
+        list.add(ChatMessage(id: id, convId: convId, senderId: senderId, senderName: senderName, ts: w.time.millisecondsSinceEpoch, content: sys));
+        known.add(id);
+        added++;
+        continue;
+      }
       if (known.contains(id)) continue;
       Map<String, dynamic> content;
       final file = w.attachment == null ? null : ex.files[w.attachment];
@@ -370,7 +383,7 @@ class AppState extends ChangeNotifier {
           'nonce': enc.nonce,
           if (type == 'audio' && (ext == 'opus' || w.attachment!.startsWith('PTT') || w.attachment!.contains('AUDIO'))) 'voice': true,
           if (ext == 'opus') 'mime': 'audio/ogg',
-          if (w.text.isNotEmpty) 'caption': w.text,
+          if (w.text.trim().isNotEmpty) 'caption': w.text.trim(),
         };
       } else if (w.attachment != null || w.mediaOmitted) {
         content = {'type': 'text', 'text': '📎 ${w.attachment ?? 'Média'} (non inclus dans l’export)${w.text.isNotEmpty ? '\n${w.text}' : ''}'};

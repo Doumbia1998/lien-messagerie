@@ -59,4 +59,18 @@ void main() {
     expect(e.messages.single.attachment, 'IMG-1.jpg');
     expect(e.files['IMG-1.jpg'], [4, 5]);
   });
+
+  test('événements WhatsApp (messages éphémères, sans auteur) marqués système', () {
+    const txt = '21/07/2026 10:00 - Les messages et les appels sont chiffrés de bout en bout.\n'
+        '21/07/2026 10:01 - Mld: \u200eTiguida Cousine Sira a mis à jour le délai avant disparition. Modifier le délai\n'
+        '21/07/2026 10:02 - Vous avez désactivé les messages éphémères. Modifier le délai\n'
+        '21/07/2026 10:03 - Tiguida: Bonjour';
+    final m = parseWhatsAppText(txt);
+    expect(m.length, 3);
+    expect(m[0].system, isTrue);
+    expect(m[1].system, isTrue);
+    expect(m[1].sender, '');
+    expect(m[2].system, isFalse);
+    expect(WaExport(m, {}).senders, ['Tiguida']);
+  });
 }
