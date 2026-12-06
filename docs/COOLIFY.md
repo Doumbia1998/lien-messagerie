@@ -34,8 +34,16 @@ Mises à jour : bouton *Redeploy* dans Coolify (ou active *Auto Deploy* avec un 
 ## Notifications quand l'appli est fermée (Firebase, facultatif)
 
 1. Console Firebase → ⚙️ Paramètres du projet → **Comptes de service** → **Générer une nouvelle clé privée** (fichier JSON, secret).
-2. Coolify → Axis Free → **Environment Variables** → ajoute `AXIS_FCM_SERVICE_ACCOUNT` et colle **tout le contenu** du fichier JSON (ou sa version base64). Coche « Is Literal » si Coolify le propose.
-3. **Redeploy**. Le journal doit afficher « Notifications Firebase activées ».
+2. Transforme ce fichier en une seule ligne base64 (le plus sûr : rien ne peut casser la clé privée) :
+   - Mac / Linux : `base64 -w0 fichier.json` (sur Mac : `base64 -i fichier.json`)
+   - Windows (PowerShell) : `[Convert]::ToBase64String([IO.File]::ReadAllBytes("fichier.json"))`
+   Le JSON brut marche aussi : le serveur accepte les deux.
+3. Coolify → Axis Free → **Environment Variables** → ajoute `AXIS_FCM_SERVICE_ACCOUNT` (exactement ce nom), colle la valeur, coche « Is Literal » si Coolify le propose, **Save**.
+   La variable doit être disponible à l'exécution (*Runtime*), pas seulement à la construction (*Build*).
+4. **Redeploy** (un simple *Restart* ne prend pas toujours les nouvelles variables). Le journal doit afficher « Notifications Firebase activées (projet axis-free) ».
+5. Vérification dans l'appli : Outils > Espace propriétaire > Réglages > « Réveil des téléphones (Firebase) » doit être vert. S'il est rouge, la raison exacte est écrite dessous.
+
+Le fichier doit venir du projet Firebase de l'appli (`axis-free`) ; sinon Google refuse les réveils (erreur `SENDER_ID_MISMATCH`).
 
 Google ne reçoit qu'un signal « réveille-toi » (type message ou appel), jamais le contenu, l'expéditeur ni le nom.
 

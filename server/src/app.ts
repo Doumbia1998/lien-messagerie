@@ -23,6 +23,7 @@ export interface AppOptions {
   turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
   stunUrls?: string[];
   push?: PushSender; // réveil des appareils dont l'appli est fermée (Firebase)
+  pushConfigError?: string; // pourquoi Firebase est désactivé (montré au propriétaire)
   memberInvitesPerDay?: number; // invitations qu'un membre peut créer par jour (0 : réservé au propriétaire)
   livekit?: LiveKitConfig; // serveur LiveKit pour les Lives (facultatif)
   fetch?: typeof fetch; // appels vers LiveKit (remplaçable dans les tests)
@@ -372,7 +373,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
-    return { push: !!opts.push, pushHealth, live: !!opts.livekit, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
+    return { push: !!opts.push, pushConfigError: opts.pushConfigError ?? null, pushHealth, live: !!opts.livekit, turn: !!opts.turnSecret && (opts.turnUrls ?? []).length + (opts.stunUrls ?? []).filter((u) => /^turns?:/i.test(u)).length > 0 };
   });
 
   app.put('/api/admin/users/:id/name', async (req, reply) => {
