@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../services/image_utils.dart';
+import '../services/app_lock.dart';
 import '../services/updater.dart';
+import 'app_lock_ui.dart';
 import 'business_screens.dart';
 import 'home_screen.dart' show formatTime;
 import 'owner_screen.dart';
@@ -367,6 +369,18 @@ class _ToolsTabState extends State<ToolsTab> {
           leading: const Icon(Icons.lock_outline),
           title: const Text('Chiffrement de bout en bout'),
           subtitle: const Text('Messages, fichiers et appels sont chiffrés sur ton appareil. Le serveur ne peut pas les lire.'),
+        ),
+        ListenableBuilder(
+          listenable: AppLock.instance,
+          builder: (context, _) => ListTile(
+            leading: const Icon(Icons.phonelink_lock_outlined),
+            title: const Text('Verrouillage de l’appli'),
+            subtitle: Text(AppLock.instance.enabled
+                ? 'Activé · ${AppLock.delayLabel(AppLock.instance.delaySeconds).toLowerCase()}'
+                : 'Désactivé · demander un code à l’ouverture'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppLockSettingsScreen())),
+          ),
         ),
         ListTile(
             leading: const Icon(Icons.system_update_outlined),

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
+import 'services/app_lock.dart';
 import 'state/app_state.dart';
+import 'ui/app_lock_ui.dart';
 import 'ui/call_screen.dart';
 import 'ui/chat_screen.dart';
 import 'ui/home_screen.dart';
@@ -34,6 +36,8 @@ void main() {
       nav.push(MaterialPageRoute(builder: (_) => const StorageScreen()));
     }
     ..init();
+  // Verrouillage à l'ouverture (facultatif) : lu avant d'afficher quoi que ce soit.
+  AppLock.instance.load();
   runApp(AppScope(notifier: state, child: const AxisApp()));
 }
 
@@ -57,6 +61,8 @@ class AxisApp extends StatelessWidget {
       darkTheme: _theme(Brightness.dark),
       builder: (context, child) => Stack(children: [
         if (child != null) child,
+        AppLockOverlay(ready: state.ready, active: state.hasAccount),
+        // Les appels entrants restent visibles au-dessus de l'écran de verrouillage.
         if (state.hasAccount) CallOverlay(calls: state.calls),
       ]),
       home: !state.ready

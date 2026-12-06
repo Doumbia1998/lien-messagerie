@@ -8,6 +8,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   firebase_core
   flutter_secure_storage_windows
   flutter_webrtc
+  local_auth_windows
   record_windows
   url_launcher_windows
   share_plus

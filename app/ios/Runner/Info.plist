@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Axis Free utilise la caméra pour les appels vidéo chiffrés.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Axis Free utilise Face ID pour déverrouiller l’appli, si tu l’as activé.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Axis Free utilise le micro pour les appels chiffrés.</string>
 	<key>CFBundleDevelopmentRegion</key>

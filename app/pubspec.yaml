@@ -58,6 +58,7 @@ dependencies:
   emoji_picker_flutter: ^4.5.4
   archive: ^4.7.1
   video_player: ^2.14.1
+  local_auth: ^3.0.2
 
 dev_dependencies:
   flutter_test:
