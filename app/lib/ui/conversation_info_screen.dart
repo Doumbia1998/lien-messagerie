@@ -166,14 +166,15 @@ Future<void> importWhatsAppFlow(BuildContext context, String convId) async {
     return;
   }
   if (!context.mounted) return;
-  await runWhatsAppImport(context, convId, ex);
+  final contact = whatsAppContactFromFileName(ex.chatFileName ?? '');
+  await runWhatsAppImport(context, convId, ex, me: contact == null ? null : guessMe(ex, contact));
 }
 
 /// Fin de l'import : « lequel c'est toi ? », progression, résultat.
-Future<void> runWhatsAppImport(BuildContext context, String convId, WaExport ex) async {
+Future<bool> runWhatsAppImport(BuildContext context, String convId, WaExport ex, {String? me}) async {
   final state = AppScope.read(context);
   final senders = ex.senders;
-  final me = await showDialog<String>(
+  me ??= await showDialog<String>(
     context: context,
     builder: (ctx) => SimpleDialog(
       title: Text('${ex.messages.length} messages trouvés. Lequel de ces noms, c’est toi ?'),
@@ -183,7 +184,7 @@ Future<void> runWhatsAppImport(BuildContext context, String convId, WaExport ex)
       ],
     ),
   );
-  if (me == null || !context.mounted) return;
+  if (me == null || !context.mounted) return false;
   final progress = ValueNotifier<(int, int)>((0, ex.messages.length));
   showDialog<void>(
     context: context,
@@ -204,12 +205,14 @@ Future<void> runWhatsAppImport(BuildContext context, String convId, WaExport ex)
     final n = await state.importWhatsApp(convId, ex, me, progress: (d, t) => progress.value = (d, t));
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
-      showError(context, n == 0 ? 'Ces messages étaient déjà importés.' : '$n messages importés de WhatsApp.');
+      showError(context, n == 0 ? 'Rien de nouveau : ces messages étaient déjà importés.' : '$n nouveaux messages importés de WhatsApp.');
     }
+    return true;
   } catch (e) {
     if (context.mounted) {
       Navigator.of(context, rootNavigator: true).pop();
       showError(context, 'Import interrompu : $e');
     }
+    return false;
   }
 }

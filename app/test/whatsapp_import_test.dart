@@ -73,4 +73,25 @@ void main() {
     expect(m[2].system, isFalse);
     expect(WaExport(m, {}).senders, ['Tiguida']);
   });
+
+  test('contact deviné depuis le nom du fichier, et « moi » deviné', () {
+    expect(whatsAppContactFromFileName('Discussion WhatsApp avec Tiguida Cousine Sira.txt'), 'Tiguida Cousine Sira');
+    expect(whatsAppContactFromFileName('WhatsApp Chat with Awa (1).zip'), 'Awa');
+    expect(whatsAppContactFromFileName('photo.jpg'), isNull);
+    final m = parseWhatsAppText('21/07/2026 10:03 - Tiguida Cousine Sira: Bonjour\n21/07/2026 10:04 - Mld: Salut');
+    expect(guessMe(WaExport(m, {}), 'Tiguida Cousine Sira'), 'Mld');
+    expect(guessMe(WaExport(m, {}), 'Inconnu'), isNull);
+  });
+
+  test('durée des vocaux Ogg Opus', () {
+    // En-tête OpusHead (pre-skip 312) puis dernière page à 48000*2+312 échantillons : 2 s.
+    final b = BytesBuilder();
+    List<int> page(int granule, List<int> payload) {
+      final g = List<int>.generate(8, (k) => (granule >> (8 * k)) & 0xff);
+      return [...'OggS'.codeUnits, 0, 0, ...g, ...List.filled(13, 0), ...payload];
+    }
+    b.add(page(0, [...'OpusHead'.codeUnits, 1, 1, 312 & 0xff, 312 >> 8, 0, 0, 0, 0]));
+    b.add(page(48000 * 2 + 312, List.filled(40, 0)));
+    expect(audioDurationMs(b.toBytes()), 2000);
+  });
 }

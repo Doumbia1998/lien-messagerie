@@ -10,11 +10,10 @@ import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/voice.dart';
-import '../services/whatsapp_import.dart' show isWhatsAppSystemText;
+import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystemText;
 import '../state/app_state.dart';
 import 'business_screens.dart';
 import 'conversation_info_screen.dart';
-import 'home_screen.dart' show formatTime;
 import 'media_viewer.dart';
 import 'scope.dart';
 
@@ -292,6 +291,22 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _item(ChatMessage m, Conversation conv, AppState state, bool selecting) {
+    if (m.type == 'system' ||
+        (m.content['imported'] == 'whatsapp' && m.type == 'text' && isWhatsAppSystemText(m.content['text'] ?? ''))) {
+      return _SystemLine(m);
+    }
+    return _Bubble(
+      message: m,
+      mine: m.senderId == state.myId,
+      showSender: conv.isGroup,
+      senderLabel: conv.members.where((x) => x.id == m.senderId).firstOrNull?.name,
+      selected: _selected.contains(m.id),
+      onLongPress: () => _toggleSelect(m),
+      onTap: selecting ? () => _toggleSelect(m) : null,
+    );
+  }
+
   Widget _composerBanner(ColorScheme cs) {
     final editing = _editing;
     final m = editing ?? _replyTo!;
@@ -513,20 +528,14 @@ class _ChatScreenState extends State<ChatScreen> {
                 itemCount: msgs.length + 1,
                 itemBuilder: (context, i) {
                   if (i == msgs.length) return const _E2eeBanner();
-                  final m = msgs[msgs.length - 1 - i];
-                  if (m.type == 'system' ||
-                      (m.content['imported'] == 'whatsapp' && m.type == 'text' && isWhatsAppSystemText(m.content['text'] ?? ''))) {
-                    return _SystemLine(m);
+                  final idx = msgs.length - 1 - i;
+                  final m = msgs[idx];
+                  final item = _item(m, conv, state, selecting);
+                  // Séparateur de jour au-dessus du premier message de chaque journée.
+                  if (idx == 0 || !_sameDay(msgs[idx - 1].ts, m.ts)) {
+                    return Column(children: [_DayChip(m.ts), item]);
                   }
-                  return _Bubble(
-                    message: m,
-                    mine: m.senderId == state.myId,
-                    showSender: conv.isGroup,
-                senderLabel: conv.members.where((x) => x.id == m.senderId).firstOrNull?.name,
-                    selected: _selected.contains(m.id),
-                    onLongPress: () => _toggleSelect(m),
-                    onTap: selecting ? () => _toggleSelect(m) : null,
-                  );
+                  return item;
                 },
               ),
             ),
@@ -724,7 +733,7 @@ class _Bubble extends StatelessWidget {
                   ],
                   const SizedBox(height: 2),
                   Text(
-                    '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${formatTime(message.ts)}',
+                    '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${_hour(message.ts)}',
                     style: TextStyle(fontSize: 10.5, color: fg.withValues(alpha: 0.7)),
                   ),
                 ]),
@@ -874,7 +883,15 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
   void initState() {
     super.initState();
     final ms = widget.message.content['duration'];
-    if (ms is int) _total = Duration(milliseconds: ms);
+    if (ms is int) {
+      _total = Duration(milliseconds: ms);
+    } else if (widget.message.content['imported'] != null) {
+      // Vocal importé sans durée connue : on la lit dans le fichier.
+      AppScope.read(context).fetchAttachment(widget.message.content).then((b) {
+        final d = audioDurationMs(b);
+        if (d != null && mounted && _total == null) setState(() => _total = Duration(milliseconds: d));
+      }).catchError((_) {});
+    }
     _vp.current.addListener(_changed);
     _vp.rate.addListener(_changed);
     _posSub = _vp.player.onPositionChanged.listen((p) {
@@ -1012,6 +1029,46 @@ Future<void> saveAttachment(BuildContext context, ChatMessage m) async {
   }
 }
 
+String _hour(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+}
+
+bool _sameDay(int a, int b) {
+  final x = DateTime.fromMillisecondsSinceEpoch(a), y = DateTime.fromMillisecondsSinceEpoch(b);
+  return x.year == y.year && x.month == y.month && x.day == y.day;
+}
+
+const _months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+/// « Aujourd'hui », « Hier » ou « 21 juillet 2026 », au-dessus des messages de ce jour.
+class _DayChip extends StatelessWidget {
+  final int ts;
+  const _DayChip(this.ts);
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final d = DateTime.fromMillisecondsSinceEpoch(ts);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(day).inDays;
+    final label = diff == 0
+        ? 'Aujourd’hui'
+        : diff == 1
+            ? 'Hier'
+            : '${d.day} ${_months[d.month - 1]}${d.year == now.year ? '' : ' ${d.year}'}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(10)),
+        child: Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: cs.onSecondaryContainer)),
+      ),
+    );
+  }
+}
+
 /// Événement (ex. importé de WhatsApp) : ligne grise centrée, sans bulle.
 class _SystemLine extends StatelessWidget {
   final ChatMessage message;
@@ -1026,7 +1083,7 @@ class _SystemLine extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
         child: Text(
-          '${message.content['text'] ?? ''} · ${formatTime(message.ts)}',
+          '${message.content['text'] ?? ''} · ${_hour(message.ts)}',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
         ),

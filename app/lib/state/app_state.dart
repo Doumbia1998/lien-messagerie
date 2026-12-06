@@ -383,6 +383,7 @@ class AppState extends ChangeNotifier {
           'nonce': enc.nonce,
           if (type == 'audio' && (ext == 'opus' || w.attachment!.startsWith('PTT') || w.attachment!.contains('AUDIO'))) 'voice': true,
           if (ext == 'opus') 'mime': 'audio/ogg',
+          if (type == 'audio' && audioDurationMs(file) != null) 'duration': audioDurationMs(file),
           if (w.text.trim().isNotEmpty) 'caption': w.text.trim(),
         };
       } else if (w.attachment != null || w.mediaOmitted) {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../state/app_state.dart';
@@ -88,6 +89,20 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
     await v.play();
   }
 
+  Future<void> _share() async {
+    try {
+      final c = widget.message.content;
+      final bytes = _bytes ?? await AppScope.read(context).fetchAttachment(c);
+      final name = c['name'] as String? ?? (_isVideo ? 'video.mp4' : 'photo.jpg');
+      await SharePlus.instance.share(ShareParams(
+        files: [XFile.fromData(bytes, name: name, mimeType: _isVideo ? videoMime(name) : 'image/${name.split('.').last.toLowerCase() == 'png' ? 'png' : 'jpeg'}')],
+        fileNameOverrides: [name],
+      ));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   String _fmt(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
   Widget _body() {
@@ -170,7 +185,10 @@ class _MediaViewerScreenState extends State<MediaViewerScreen> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(c['name'] as String? ?? '', style: const TextStyle(fontSize: 15), overflow: TextOverflow.ellipsis),
-        actions: [IconButton(tooltip: 'Enregistrer', icon: const Icon(Icons.download), onPressed: widget.onSave)],
+        actions: [
+          IconButton(tooltip: 'Partager', icon: const Icon(Icons.share_outlined), onPressed: _share),
+          IconButton(tooltip: 'Enregistrer', icon: const Icon(Icons.download), onPressed: widget.onSave),
+        ],
       ),
       body: Column(children: [
         Expanded(child: Center(child: _body())),

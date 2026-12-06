@@ -17,7 +17,8 @@ class WaMessage {
 class WaExport {
   final List<WaMessage> messages;
   final Map<String, Uint8List> files; // fichiers joints du .zip, par nom
-  WaExport(this.messages, this.files);
+  String? chatFileName; // nom du .txt de la discussion (contient souvent le nom du contact)
+  WaExport(this.messages, this.files, [this.chatFileName]);
 
   /// Participants, du plus bavard au moins bavard.
   List<String> get senders {
@@ -32,7 +33,7 @@ class WaExport {
 /// Lit un export WhatsApp : fichier .zip (avec ou sans médias) ou .txt.
 WaExport parseWhatsAppExport(String fileName, Uint8List bytes) {
   final files = <String, Uint8List>{};
-  String? text;
+  String? text, chatName;
   if (fileName.toLowerCase().endsWith('.zip') || (bytes.length > 4 && bytes[0] == 0x50 && bytes[1] == 0x4b)) {
     final zip = ZipDecoder().decodeBytes(bytes);
     ArchiveFile? chat;
@@ -47,12 +48,13 @@ WaExport parseWhatsAppExport(String fileName, Uint8List bytes) {
     }
     if (chat == null) throw const FormatException('Aucun fichier de discussion (.txt) dans cette archive');
     text = utf8.decode(chat.content, allowMalformed: true);
+    chatName = chat.name.split('/').last;
   } else {
     text = utf8.decode(bytes, allowMalformed: true);
   }
   final messages = parseWhatsAppText(text);
   if (messages.isEmpty) throw const FormatException('Ce fichier ne ressemble pas à un export de discussion WhatsApp');
-  return WaExport(messages, files);
+  return WaExport(messages, files, chatName ?? fileName);
 }
 
 /// Export partagé en plusieurs fichiers (Android : le .txt et chaque média séparément).
@@ -154,4 +156,95 @@ List<WaMessage> parseWhatsAppText(String text) {
     out.add(WaMessage(time, sender, omitted ? '' : body.replaceAll('‎', ''), attachment: attachment, mediaOmitted: omitted));
   }
   return out;
+}
+
+/// Nom du contact d'après le nom du fichier exporté (« Discussion WhatsApp avec Awa.txt »…).
+String? whatsAppContactFromFileName(String fileName) {
+  final base = fileName.split('/').last.replaceFirst(RegExp(r'\.(txt|zip)$', caseSensitive: false), '').trim();
+  final m = RegExp(r'^(?:Discussion WhatsApp avec|WhatsApp Chat with|WhatsApp Chat -|Chat de WhatsApp con|Conversa do WhatsApp com)\s+(.+)$',
+          caseSensitive: false)
+      .firstMatch(base);
+  final n = m?[1]?.replaceFirst(RegExp(r'\s*\(\d+\)$'), '').trim(); // « (1) » ajouté par le téléphone
+  return (n == null || n.isEmpty) ? null : n;
+}
+
+/// Pour comparer des noms : minuscules, sans accents ni espaces superflus.
+String normalizeName(String s) {
+  const from = 'àâäáãåçéèêëíìîïñóòôöõúùûüýÿ';
+  const to = 'aaaaaaceeeeiiiinooooouuuuyy';
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().runes.map(String.fromCharCode)) {
+    final i = from.indexOf(ch);
+    b.write(i >= 0 ? to[i] : ch);
+  }
+  return b.toString().replaceAll(RegExp('[\\u200e\\u200f\\u202a-\\u202e~]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// « Lequel c'est moi ? » deviné sans demander : dans une discussion à deux, celui qui n'est pas le contact.
+/// Renvoie null en cas de doute.
+String? guessMe(WaExport ex, String contact) {
+  final c = normalizeName(contact);
+  final s = ex.senders;
+  final others = s.where((x) => normalizeName(x) != c).toList();
+  if (others.length == s.length) return null; // le contact n'apparaît pas sous ce nom
+  if (others.length == 1) return others.first;
+  if (others.isEmpty) return ''; // seul le contact a écrit
+  return null;
+}
+
+/// Durée d'un fichier audio (Ogg Opus de WhatsApp, ou m4a/mp4), en millisecondes ; null si inconnue.
+int? audioDurationMs(Uint8List b) {
+  bool at(int i, String tag) {
+    if (i < 0 || i + tag.length > b.length) return false;
+    for (var k = 0; k < tag.length; k++) {
+      if (b[i + k] != tag.codeUnitAt(k)) return false;
+    }
+    return true;
+  }
+
+  int le(int i, int n) {
+    var v = 0;
+    for (var k = n - 1; k >= 0; k--) {
+      v = v * 256 + b[i + k];
+    }
+    return v;
+  }
+
+  int be(int i, int n) {
+    var v = 0;
+    for (var k = 0; k < n; k++) {
+      v = v * 256 + b[i + k];
+    }
+    return v;
+  }
+
+  try {
+    if (at(0, 'OggS')) {
+      var preSkip = 0;
+      for (var i = 0; i < b.length - 12 && i < 512; i++) {
+        if (at(i, 'OpusHead')) {
+          preSkip = le(i + 10, 2);
+          break;
+        }
+      }
+      for (var i = b.length - 27; i >= 0; i--) {
+        if (at(i, 'OggS')) {
+          final granule = le(i + 6, 8);
+          final ms = ((granule - preSkip) * 1000 / 48000).round();
+          return ms > 0 ? ms : null;
+        }
+      }
+      return null;
+    }
+    for (var i = 4; i < b.length - 32; i++) {
+      if (at(i, 'mvhd')) {
+        final v = b[i + 4];
+        final p = i + 8 + (v == 1 ? 16 : 8);
+        final scale = be(p, 4);
+        final dur = v == 1 ? be(p + 4, 8) : be(p + 4, 4);
+        return scale > 0 ? (dur * 1000 / scale).round() : null;
+      }
+    }
+  } catch (_) {}
+  return null;
 }
