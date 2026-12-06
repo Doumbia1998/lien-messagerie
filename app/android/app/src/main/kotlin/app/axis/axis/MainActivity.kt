@@ -4,7 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import com.google.mlkit.common.model.DownloadConditions
@@ -14,8 +14,11 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.TranslatorOptions
 import java.io.File
 
-/** Reçoit les fichiers partagés vers Axis Free (ex. export de discussion WhatsApp). */
-class MainActivity : FlutterActivity() {
+/**
+ * Reçoit les fichiers partagés vers Axis Free (ex. export de discussion WhatsApp).
+ * FlutterFragmentActivity : nécessaire à l’empreinte / au visage (local_auth).
+ */
+class MainActivity : FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
     private val pending = mutableListOf<Map<String, String>>()
 
