@@ -1,0 +1,24 @@
+# Serveur LiveKit pour les Lives d'Axis Free (voir docs/LIVES.md).
+# Dans Coolify : + New → Docker Compose Empty, colle ce fichier, puis renseigne LIVEKIT_API_KEY et LIVEKIT_API_SECRET.
+# Aucun enregistrement : pas de module « egress », les Lives ne sont jamais gardés.
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    environment:
+      # Coolify : domaine https://live.TON-DOMAINE:7880 sur ce service (Traefik gère le HTTPS).
+      - SERVICE_FQDN_LIVEKIT_7880
+      - "LIVEKIT_KEYS=${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      - |
+        LIVEKIT_CONFIG=
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: true
+        room:
+          empty_timeout: 120
+    ports:
+      - "7881:7881/tcp" # vidéo par TCP (réseaux qui bloquent l'UDP)
+      - "7882:7882/udp" # vidéo par UDP (le plus rapide)

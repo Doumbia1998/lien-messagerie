@@ -38,3 +38,8 @@ Mises à jour : bouton *Redeploy* dans Coolify (ou active *Auto Deploy* avec un 
 3. **Redeploy**. Le journal doit afficher « Notifications Firebase activées ».
 
 Google ne reçoit qu'un signal « réveille-toi » (type message ou appel), jamais le contenu, l'expéditeur ni le nom.
+
+## Lives (facultatif)
+
+Les Lives utilisent un serveur vidéo LiveKit à installer à côté d'Axis Free (domaine `live.…`, ports `7881/tcp` et `7882/udp`).
+Étapes : [docs/LIVES.md](LIVES.md).

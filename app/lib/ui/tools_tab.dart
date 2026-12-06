@@ -11,6 +11,7 @@ import 'business_screens.dart';
 import 'home_screen.dart' show formatTime;
 import 'owner_screen.dart';
 import 'update_ui.dart';
+import 'whats_new.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
 
@@ -381,6 +382,13 @@ class _ToolsTabState extends State<ToolsTab> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppLockSettingsScreen())),
           ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.new_releases_outlined),
+          title: const Text('Nouveautés'),
+          subtitle: const Text('Ce qui vient d’être ajouté dans Axis Free'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsNewScreen())),
         ),
         ListTile(
             leading: const Icon(Icons.system_update_outlined),

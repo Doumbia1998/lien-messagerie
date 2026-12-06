@@ -1,0 +1,99 @@
+// « Nouveautés » : ce qui vient d'être ajouté, montré une fois après chaque mise à jour,
+// puis toujours consultable dans Outils > Nouveautés. Garder docs/NOUVEAUTES.md identique
+// (il sert de texte à la version publiée sur GitHub, montré avant d'installer une mise à jour).
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config.dart' show appVersion;
+
+class NewsItem {
+  final IconData icon;
+  final String title;
+  final String text;
+  const NewsItem(this.icon, this.title, this.text);
+}
+
+class NewsRelease {
+  final String version;
+  final List<NewsItem> items;
+  const NewsRelease(this.version, this.items);
+}
+
+/// Du plus récent au plus ancien.
+const newsReleases = [
+  NewsRelease('1.13.0', [
+    NewsItem(Icons.videocam_rounded, 'Lives',
+        'Diffuse en direct pour tes contacts depuis l’onglet Story. Ils regardent, commentent et envoient des cœurs, '
+            'avec un compteur de spectateurs. Un Live gratuit accueille 50 spectateurs ; l’offre Live permet d’en avoir beaucoup plus.'),
+    NewsItem(Icons.amp_stories_rounded, 'Stories',
+        'Publie un texte, une photo ou une vidéo visible 24 heures par tes contacts, chiffré de bout en bout. '
+            'Réactions, commentaires et liste des vues.'),
+    NewsItem(Icons.filter_list_rounded, 'Filtres des discussions',
+        'Tout, Non lues, Favoris, Groupes, et tes propres listes pour retrouver vite une discussion.'),
+    NewsItem(Icons.lock_rounded, 'Verrouillage de l’appli',
+        'Code, mot de passe, empreinte ou visage à l’ouverture, avec délai automatique et code oublié.'),
+    NewsItem(Icons.science_outlined, 'Version bêta',
+        'Axis Free est en bêta : les offres payantes (stockage, Live, Business) seront proposées après les démarches officielles. '
+            'Rien à payer pour l’instant.'),
+  ]),
+];
+
+NewsRelease? newsFor(String version) => newsReleases.where((r) => r.version == version).firstOrNull;
+
+/// Montre les nouveautés de cette version une seule fois, au premier lancement après la mise à jour.
+Future<void> showWhatsNewIfUpdated(BuildContext context) async {
+  final prefs = await SharedPreferences.getInstance();
+  final seen = prefs.getString('whatsnew.seen');
+  if (seen == appVersion) return;
+  await prefs.setString('whatsnew.seen', appVersion);
+  final news = newsFor(appVersion);
+  if (news == null || !context.mounted) return;
+  await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => WhatsNewScreen(only: news)));
+}
+
+/// Liste des nouveautés : [only] pour une seule version (après une mise à jour), sinon toutes.
+class WhatsNewScreen extends StatelessWidget {
+  final NewsRelease? only;
+  const WhatsNewScreen({super.key, this.only});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final list = only == null ? newsReleases : [only!];
+    return Scaffold(
+      appBar: AppBar(title: Text(only == null ? 'Nouveautés' : 'Nouveautés de la version ${only!.version}')),
+      body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+        for (final r in list) ...[
+          if (only == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+              child: Text('Version ${r.version}${r.version == appVersion ? ' (installée)' : ''}',
+                  style: text.titleMedium?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
+            ),
+          for (final i in r.items)
+            Card(
+              child: ListTile(
+                leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(i.icon, color: cs.onPrimaryContainer)),
+                title: Text(i.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Padding(padding: const EdgeInsets.only(top: 4), child: Text(i.text)),
+              ),
+            ),
+        ],
+        if (only != null) ...[
+          const SizedBox(height: 16),
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('C’est parti !')),
+          const SizedBox(height: 8),
+          Text('Tu retrouves cette liste dans Outils > Nouveautés.',
+              textAlign: TextAlign.center, style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ],
+      ]),
+    );
+  }
+}
+
+/// Texte court des nouveautés (pour la fenêtre de mise à jour), à partir des notes publiées.
+String shortNotes(String notes, {int max = 700}) {
+  final t = notes.replaceAll(RegExp(r'^#+\s*', multiLine: true), '').replaceAll('**', '').trim();
+  return t.length <= max ? t : '${t.substring(0, max).trimRight()}…';
+}

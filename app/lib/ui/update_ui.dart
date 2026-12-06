@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config.dart' show appVersion;
 import '../services/updater.dart';
 import 'scope.dart';
+import 'whats_new.dart';
 
 /// Vérifie les mises à jour au démarrage (applis installées, pas la version web).
 class UpdateGate extends StatefulWidget {
@@ -33,7 +34,16 @@ class _UpdateGateState extends State<UpdateGate> {
       _checkedThisRun = true;
       Timer(const Duration(seconds: 4), _auto);
     }
+    // Première ouverture après une mise à jour : écran « Nouveautés ».
+    if (!_newsShownThisRun) {
+      _newsShownThisRun = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(showWhatsNewIfUpdated(context));
+      });
+    }
   }
+
+  static bool _newsShownThisRun = false;
 
   Timer? _webTimer;
   AppLifecycleListener? _life;
@@ -143,9 +153,20 @@ Future<void> showUpdateDialog(BuildContext context, AppRelease rel) async {
     builder: (ctx) => AlertDialog(
       icon: const Icon(Icons.system_update),
       title: Text('Nouvelle version ${rel.version}'),
-      content: Text(
-        'Tu as la version $installed.\n\n'
-        '${inApp ? 'La mise à jour se télécharge dans l’appli, puis Android te demande de confirmer l’installation. Tes discussions sont conservées.' : 'Télécharge la nouvelle version depuis la page des versions.'}',
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Tu as la version $installed.'),
+          if (rel.notes.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            const Text('Nouveautés', style: TextStyle(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(shortNotes(rel.notes)),
+          ],
+          const SizedBox(height: 12),
+          Text(inApp
+              ? 'La mise à jour se télécharge dans l’appli, puis Android te demande de confirmer l’installation. Tes discussions sont conservées.'
+              : 'Télécharge la nouvelle version depuis la page des versions.'),
+        ]),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),

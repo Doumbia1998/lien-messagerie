@@ -177,10 +177,16 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with: { sparse-checkout: app/pubspec.yaml }
+        with: { sparse-checkout: "app/pubspec.yaml\ndocs/NOUVEAUTES.md" }
       - id: v
         run: |
           echo "tag=v$(grep -m1 '^version:' app/pubspec.yaml | sed 's/^version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+      # Description de la version (montrée dans la fenêtre de mise à jour de l'appli) : section « ## x.y.z » de docs/NOUVEAUTES.md.
+      - name: Nouveautés de la version
+        run: |
+          v=$(grep -m1 '^version:' app/pubspec.yaml | sed 's/^version: *//; s/+.*//')
+          awk -v v="## $v" '$0==v{f=1;next} /^## /{f=0} f' docs/NOUVEAUTES.md > release-notes.md || true
+          cat release-notes.md
       - uses: actions/download-artifact@v4
         with: { merge-multiple: true }
       - uses: softprops/action-gh-release@v2
@@ -188,6 +194,7 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
           make_latest: true
+          body_path: release-notes.md
           files: |
             AxisFree-android.apk
             AxisFree-windows.zip
