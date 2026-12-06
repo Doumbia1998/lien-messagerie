@@ -72,6 +72,11 @@ Le destinataire vérifie `sig` avec la clé d'identité de l'expéditeur, recalc
 Les pièces jointes sont chiffrées sur l'appareil avec une clé à usage unique (`AEAD(key, nonce, fichier)`),
 envoyées à `POST /api/blobs`, et la clé ne voyage que dans le message chiffré.
 
+Photos : avant l'envoi, l'appareil les réduit (1600 px au plus, JPEG qualité 80) et ajoute au contenu
+`"w"`, `"h"` (dimensions, pour dessiner la bulle au bon format) et `"thumb"` (vignette JPEG de 32 px en base64,
+moins de 1 Ko). La vignette est dans le message chiffré : le serveur ne la voit pas. Les anciens clients ignorent ces champs.
+Côté réception, les pièces jointes déchiffrées sont gardées dans le cache privé de l'appli (500 Mo au plus).
+
 ## Story (statuts 24 h)
 
 Une story est chiffrée comme un message, avec `conv = "status"` et une clé enveloppée pour l'auteur et chacun
