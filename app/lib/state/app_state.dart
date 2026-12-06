@@ -273,7 +273,8 @@ class AppState extends ChangeNotifier {
     final server = api!.baseUrl;
     return 'Salut ! Rejoins-moi sur Axis Free, la messagerie chiffrée que j’utilise.\n'
         '📱 Android : $androidApkUrl\n'
-        '💻 iPhone / PC : $server/?invite=$code\n'
+        '🍏 iPhone : ouvre $server/?invite=$code dans Safari, crée ton compte, puis Partager ⬆️ > « Sur l’écran d’accueil »\n'
+        '💻 PC : $server/?invite=$code\n'
         '🔑 Code d’invitation : $code\n'
         'Mon nom sur Axis Free : $myUsername\n'
         'Copie ce message avant d’ouvrir l’appli : le code se colle tout seul.';

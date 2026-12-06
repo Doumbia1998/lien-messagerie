@@ -115,7 +115,8 @@ class _OwnerScreenState extends State<OwnerScreen> {
     final server = AppScope.read(context).api!.baseUrl;
     return 'Rejoins-moi sur Axis Free, la messagerie chiffrée.\n'
         '📱 Android : $androidApkUrl\n'
-        '💻 iPhone / PC : $server/?invite=$code\n'
+        '🍏 iPhone : ouvre $server/?invite=$code dans Safari, crée ton compte, puis Partager ⬆️ > « Sur l’écran d’accueil »\n'
+        '💻 PC : $server/?invite=$code\n'
         '🔑 Code d’invitation : $code${username != null ? '\n👤 Nom d’utilisateur : $username' : ''}\n'
         'Copie ce message avant d’ouvrir l’appli : le code se colle tout seul.';
   }
