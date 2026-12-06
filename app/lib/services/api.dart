@@ -61,9 +61,15 @@ class Api {
   Future<dynamic> putBytes(String path, Uint8List data, String contentType) async =>
       _handle(await http.put(Uri.parse('$baseUrl$path'), headers: {'content-type': contentType, 'authorization': 'Bearer $token'}, body: data));
 
-  Future<String> uploadBlob(Uint8List data) async {
+  /// [imported] : média importé de WhatsApp, compté dans l'espace de stockage de l'utilisateur.
+  Future<String> uploadBlob(Uint8List data, {bool imported = false}) async {
     final r = await http.post(Uri.parse('$baseUrl/api/blobs'),
-        headers: {'content-type': 'application/octet-stream', 'authorization': 'Bearer $token'}, body: data);
+        headers: {
+          'content-type': 'application/octet-stream',
+          'authorization': 'Bearer $token',
+          if (imported) 'x-axis-purpose': 'import',
+        },
+        body: data);
     return (await _handle(r))['id'] as String;
   }
 

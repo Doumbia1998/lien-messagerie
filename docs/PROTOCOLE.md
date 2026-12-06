@@ -72,6 +72,14 @@ Le destinataire vérifie `sig` avec la clé d'identité de l'expéditeur, recalc
 Les pièces jointes sont chiffrées sur l'appareil avec une clé à usage unique (`AEAD(key, nonce, fichier)`),
 envoyées à `POST /api/blobs`, et la clé ne voyage que dans le message chiffré.
 
+## Espace de stockage
+
+Chaque utilisateur a un espace (1 Go gratuit, réglable dans l'Espace propriétaire) qui compte la sauvegarde
+chiffrée des discussions (`PUT /api/me/history`) et les médias importés de WhatsApp (`POST /api/blobs` avec
+l'en-tête `x-axis-purpose: import`). Au-delà, le serveur répond `402` ; les messages ordinaires ne sont jamais bloqués.
+`GET /api/me/storage` donne l'espace utilisé, les offres et le texte de paiement ; `POST /api/me/storage/request`
+demande une offre, que le propriétaire active avec `PUT /api/admin/users/:id/storage` (`{ "gb": 5, "days": 30 }`).
+
 ## Numéro de sécurité
 
 `SHA-512("axis-safety-v1|" ‖ min(IK_A, IK_B) ‖ "|" ‖ max(IK_A, IK_B))` affiché en 12 groupes de 5 chiffres.
