@@ -1,5 +1,6 @@
 // « Nouveautés » : ce qui vient d'être ajouté, montré une fois après chaque mise à jour,
-// puis toujours consultable dans Outils > Nouveautés. Garder docs/NOUVEAUTES.md identique
+// puis toujours consultable dans Outils > Nouveautés. Le détail technique est à part, dans
+// le journal de l'Espace propriétaire ([ownerNewsReleases]). Garder docs/NOUVEAUTES.md identique
 // (il sert de texte à la version publiée sur GitHub, montré avant d'installer une mise à jour).
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,82 +20,121 @@ class NewsRelease {
   const NewsRelease(this.version, this.items);
 }
 
-/// Du plus récent au plus ancien.
+/// Ce que voient les utilisateurs, du plus récent au plus ancien.
+/// Seulement les fonctionnalités, en mots simples : rien de technique ni de réservé au propriétaire
+/// (serveur, Firebase, LiveKit, réglages des paiements, erreurs…). Ça, c'est dans [ownerNewsReleases].
 const newsReleases = [
+  NewsRelease('1.14.9', [
+    NewsItem(Icons.auto_awesome_rounded, 'Nouveautés plus simples',
+        'Cette liste ne montre plus que ce qui change pour toi, expliqué simplement.'),
+  ]),
   NewsRelease('1.14.7', [
     NewsItem(Icons.video_call_rounded, 'Appels vidéo de groupe',
-        'Dans un groupe, touche la caméra (ou le combiné) en haut : tous les membres reçoivent l’appel et peuvent le rejoindre. '
-            'Jusqu’à 8 personnes à l’écran, chiffré de bout en bout comme les appels à deux.'),
-    NewsItem(Icons.notifications_active_rounded, 'Erreur Firebase plus claire',
-        'Si le réveil des téléphones est désactivé, l’Espace propriétaire dit précisément quel fichier a été collé par erreur '
-            'et où trouver le bon (clé privée du compte de service).'),
+        'Dans un groupe, touche la caméra ou le combiné en haut : tout le groupe reçoit l’appel et peut le rejoindre. '
+            'Jusqu’à 8 personnes à l’écran, aussi privé que les appels à deux.'),
   ]),
   NewsRelease('1.14.6', [
     NewsItem(Icons.dark_mode_rounded, 'Mode sombre',
         'Dans Outils › Général, choisis l’apparence : clair, automatique (comme ton téléphone) ou sombre.'),
-    NewsItem(Icons.palette_rounded, 'Style Gradient ou Neutre',
-        'Gradient garde les couleurs d’Axis Free avec une barre du haut en dégradé ; Neutre donne des fonds gris plus sobres.'),
+    NewsItem(Icons.palette_rounded, 'Deux styles au choix',
+        'Gradient garde les couleurs d’Axis Free avec un haut d’écran en dégradé ; Neutre est plus sobre, en gris.'),
   ]),
   NewsRelease('1.14.5', [
     NewsItem(Icons.volume_up_rounded, 'Son plus fort',
-        'Les vocaux et les appels s’entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, '
-            'et le son des appels est plus fort sur Android.'),
-    NewsItem(Icons.mic_rounded, 'Vocaux enregistrés plus fort',
-        'Le micro règle lui-même le niveau de ta voix : tes vocaux arrivent à un bon volume, même si tu parles un peu loin du téléphone.'),
-  ]),
-  NewsRelease('1.14.4', [
-    NewsItem(Icons.toggle_on_rounded, 'Paiements réglables un par un',
-        'Dans l’Espace propriétaire, une case pour chaque paiement : stockage, offre Live et activation Business. '
-            'Tant qu’une case n’est pas cochée, l’offre affiche « Pas disponible pour le moment » et rien n’est demandé.'),
+        'Les vocaux et les appels s’entendent beaucoup mieux, sur tous les téléphones.'),
+    NewsItem(Icons.mic_rounded, 'Vocaux bien audibles',
+        'Ta voix arrive à un bon volume, même si tu parles un peu loin du téléphone.'),
   ]),
   NewsRelease('1.14.3', [
     NewsItem(Icons.system_update_rounded, 'Mises à jour plus fiables',
-        'Plus d’erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, '
+        'L’appli trouve les nouvelles versions sans message d’erreur.'),
+  ]),
+  NewsRelease('1.14.2', [
+    NewsItem(Icons.ring_volume_rounded, 'Appels plus fiables',
+        'Tes appels sonnent bien chez ton contact. Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne.'),
+    NewsItem(Icons.phone_missed_rounded, 'Appels manqués',
+        'Si tu n’as pas pu répondre à temps, tu reçois une notification « Appel manqué » et l’appel apparaît dans l’onglet Appels.'),
+  ]),
+  NewsRelease('1.14.1', [
+    NewsItem(Icons.photo_rounded, 'Photos qui s’affichent tout de suite',
+        'Un aperçu apparaît dès l’arrivée du message, puis la photo nette en quelques instants. '
+            'Les photos déjà vues s’ouvrent sans attendre.'),
+    NewsItem(Icons.compress_rounded, 'Photos plus légères',
+        'Les photos envoyées restent nettes mais partent plus vite et consomment moins de données mobiles.'),
+  ]),
+  NewsRelease('1.14.0', [
+    NewsItem(Icons.ring_volume_rounded, 'Appels même appli fermée',
+        'Ton contact reçoit ton appel même si son appli Axis Free est fermée.'),
+    NewsItem(Icons.battery_saver_rounded, 'Guide batterie',
+        'Outils › « Recevoir les appels appli fermée » : les réglages pas à pas pour ton téléphone '
+            '(Samsung, Xiaomi, Tecno, Oppo et les autres).'),
+    NewsItem(Icons.mark_chat_unread_rounded, 'Messages plus fiables',
+        'Tes messages arrivent dès que ton téléphone a Internet, même s’il était en veille.'),
+  ]),
+  NewsRelease('1.13.0', [
+    NewsItem(Icons.videocam_rounded, 'Lives',
+        'Diffuse en direct pour tes contacts depuis l’onglet Story. Ils regardent, commentent et envoient des cœurs.'),
+    NewsItem(Icons.amp_stories_rounded, 'Stories',
+        'Publie un texte, une photo ou une vidéo que tes contacts voient pendant 24 heures. Réactions, commentaires et liste des vues.'),
+    NewsItem(Icons.filter_list_rounded, 'Filtres des discussions',
+        'Tout, Non lues, Favoris, Groupes, et tes propres listes pour retrouver vite une discussion.'),
+    NewsItem(Icons.lock_rounded, 'Verrouillage de l’appli',
+        'Protège l’appli avec un code, un mot de passe, ton empreinte ou ton visage.'),
+    NewsItem(Icons.science_outlined, 'Version d’essai',
+        'Axis Free est en version d’essai : tout est gratuit pour l’instant.'),
+  ]),
+];
+
+/// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
+/// Garder docs/JOURNAL-TECHNIQUE.md identique.
+const ownerNewsReleases = [
+  NewsRelease('1.14.9', [
+    NewsItem(Icons.article_outlined, 'Nouveautés séparées',
+        'Les utilisateurs ne voient plus que les fonctionnalités, en mots simples. Le détail technique et ce qui concerne '
+            'le propriétaire est rangé dans ce journal.'),
+  ]),
+  NewsRelease('1.14.7', [
+    NewsItem(Icons.notifications_active_rounded, 'Erreur Firebase plus claire',
+        'Si le réveil des téléphones est désactivé, l’Espace propriétaire dit précisément quel fichier a été collé par erreur '
+            'et où trouver le bon (clé privée du compte de service).'),
+    NewsItem(Icons.video_call_rounded, 'Appels de groupe',
+        'Chiffrés de bout en bout, jusqu’à 8 personnes à l’écran. Détails dans docs/APPELS.md.'),
+  ]),
+  NewsRelease('1.14.5', [
+    NewsItem(Icons.volume_up_rounded, 'Son amplifié',
+        'Vocaux et appels amplifiés avec limiteur (sans saturer) sur iPhone et dans le navigateur, gain des appels plus fort '
+            'sur Android, micro avec gain automatique.'),
+  ]),
+  NewsRelease('1.14.4', [
+    NewsItem(Icons.toggle_on_rounded, 'Paiements réglables un par un',
+        'Une case pour chaque paiement : stockage, offre Live et activation Business. '
+            'Tant qu’une case n’est pas cochée, l’offre affiche « Pas disponible pour le moment » et rien n’est demandé.'),
+  ]),
+  NewsRelease('1.14.3', [
+    NewsItem(Icons.system_update_rounded, 'Mises à jour sans erreur 403',
+        'Si GitHub limite les vérifications (« Serveur des mises à jour indisponible (403) »), '
             'l’appli passe par la page publique des versions.'),
-    NewsItem(Icons.notifications_active_rounded, 'Réveil des téléphones',
+    NewsItem(Icons.notifications_active_rounded, 'Clé Firebase',
         'Le serveur accepte la clé Firebase quelle que soit la façon dont elle a été collée, et l’Espace propriétaire '
             'explique pourquoi le réveil serait désactivé.'),
   ]),
   NewsRelease('1.14.2', [
-    NewsItem(Icons.ring_volume_rounded, 'Appels réparés',
-        'L’appel arrive et sonne à nouveau chez ton contact, même si sa connexion change au moment où tu appelles. '
-            'Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne vraiment.'),
-    NewsItem(Icons.phone_missed_rounded, 'Notification « Appel manqué »',
-        'Si on t’appelle et que ton téléphone n’a pas pu sonner à temps, tu reçois quand même une notification « Appel manqué », '
-            'et l’appel apparaît dans l’onglet Appels.'),
+    NewsItem(Icons.ring_volume_rounded, 'Invitation d’appel jamais perdue',
+        'L’appel arrive même si la connexion de l’appelé change pendant l’appel ; sinon notification « Appel manqué ».'),
   ]),
   NewsRelease('1.14.1', [
-    NewsItem(Icons.photo_rounded, 'Photos qui s’affichent tout de suite',
-        'Un aperçu flou apparaît dès l’arrivée du message, puis la photo nette en quelques instants. '
-            'Les photos déjà vues restent sur le téléphone et s’ouvrent sans attendre.'),
-    NewsItem(Icons.compress_rounded, 'Photos plus légères',
-        'Les photos envoyées sont allégées (souvent 10 fois moins lourdes) tout en restant nettes : '
-            'envoi plus rapide et moins de données mobiles.'),
+    NewsItem(Icons.photo_rounded, 'Photos',
+        'Aperçu flou, cache sur le téléphone, déchiffrement en arrière-plan, photos souvent 10 fois plus légères à l’envoi.'),
   ]),
   NewsRelease('1.14.0', [
-    NewsItem(Icons.ring_volume_rounded, 'Appels qui sonnent appli fermée',
-        'Si l’appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l’appel sonne chez lui. '
-            'Ton écran affiche « Ça sonne… » et continue d’essayer pendant une minute au lieu d’abandonner tout de suite.'),
-    NewsItem(Icons.battery_saver_rounded, 'Guide batterie',
-        'Outils > « Recevoir les appels appli fermée » : vérifie la batterie, les notifications et le plein écran, '
-            'avec les réglages pas à pas pour Samsung (Z Fold, Galaxy), Xiaomi, Tecno, Oppo et les autres.'),
-    NewsItem(Icons.mark_chat_unread_rounded, 'Messages plus fiables',
-        'Un téléphone mis en veille par Android est maintenant détecté et réveillé : les messages arrivent dès qu’il a Internet.'),
+    NewsItem(Icons.ring_volume_rounded, 'Réveil des téléphones',
+        'Si l’appli est fermée ou endormie par Android, le téléphone est réveillé (Firebase). « Ça sonne… » réessaie pendant une minute.'),
   ]),
   NewsRelease('1.13.0', [
-    NewsItem(Icons.videocam_rounded, 'Lives',
-        'Diffuse en direct pour tes contacts depuis l’onglet Story. Ils regardent, commentent et envoient des cœurs, '
-            'avec un compteur de spectateurs. Un Live gratuit accueille 50 spectateurs ; l’offre Live permet d’en avoir beaucoup plus.'),
-    NewsItem(Icons.amp_stories_rounded, 'Stories',
-        'Publie un texte, une photo ou une vidéo visible 24 heures par tes contacts, chiffré de bout en bout. '
-            'Réactions, commentaires et liste des vues.'),
-    NewsItem(Icons.filter_list_rounded, 'Filtres des discussions',
-        'Tout, Non lues, Favoris, Groupes, et tes propres listes pour retrouver vite une discussion.'),
-    NewsItem(Icons.lock_rounded, 'Verrouillage de l’appli',
-        'Code, mot de passe, empreinte ou visage à l’ouverture, avec délai automatique et code oublié.'),
-    NewsItem(Icons.science_outlined, 'Version bêta',
-        'Axis Free est en bêta : les offres payantes (stockage, Live, Business) seront proposées après les démarches officielles. '
-            'Rien à payer pour l’instant.'),
+    NewsItem(Icons.videocam_rounded, 'Lives (LiveKit)',
+        'Nécessite LiveKit dans Coolify (voir docs/LIVES.md). Live gratuit : 50 spectateurs ; l’offre Live payante permet d’en avoir plus.'),
+    NewsItem(Icons.science_outlined, 'Bêta',
+        'Les offres payantes (stockage, Live, Business) restent fermées tant que les démarches officielles ne sont pas terminées.'),
   ]),
 ];
 
@@ -114,15 +154,17 @@ Future<void> showWhatsNewIfUpdated(BuildContext context) async {
 /// Liste des nouveautés : [only] pour une seule version (après une mise à jour), sinon toutes.
 class WhatsNewScreen extends StatelessWidget {
   final NewsRelease? only;
-  const WhatsNewScreen({super.key, this.only});
+  final List<NewsRelease> releases;
+  final String title;
+  const WhatsNewScreen({super.key, this.only, this.releases = newsReleases, this.title = 'Nouveautés'});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final list = only == null ? newsReleases : [only!];
+    final list = only == null ? releases : [only!];
     return Scaffold(
-      appBar: AppBar(title: Text(only == null ? 'Nouveautés' : 'Nouveautés de la version ${only!.version}')),
+      appBar: AppBar(title: Text(only == null ? title : 'Nouveautés de la version ${only!.version}')),
       body: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
         for (final r in list) ...[
           if (only == null)

@@ -1,0 +1,42 @@
+<!-- Journal réservé au propriétaire (Espace propriétaire › Journal technique).
+     Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
+# Journal technique d'Axis Free
+
+## 1.14.9
+
+- **Nouveautés séparées** : les utilisateurs ne voient plus que les fonctionnalités, en mots simples. Le détail technique et ce qui concerne le propriétaire est rangé dans ce journal.
+
+## 1.14.7
+
+- **Erreur Firebase plus claire** : si le réveil des téléphones est désactivé, l'Espace propriétaire dit précisément quel fichier a été collé par erreur et où trouver le bon (clé privée du compte de service).
+- **Appels de groupe** : chiffrés de bout en bout, jusqu'à 8 personnes à l'écran. Détails dans docs/APPELS.md.
+
+## 1.14.5
+
+- **Son amplifié** : vocaux et appels amplifiés avec limiteur (sans saturer) sur iPhone et dans le navigateur, gain des appels plus fort sur Android, micro avec gain automatique.
+
+## 1.14.4
+
+- **Paiements réglables un par un** : une case pour chaque paiement : stockage, offre Live et activation Business. Tant qu'une case n'est pas cochée, l'offre affiche « Pas disponible pour le moment » et rien n'est demandé.
+
+## 1.14.3
+
+- **Mises à jour sans erreur 403** : si GitHub limite les vérifications (« Serveur des mises à jour indisponible (403) »), l'appli passe par la page publique des versions.
+- **Clé Firebase** : le serveur accepte la clé Firebase quelle que soit la façon dont elle a été collée, et l'Espace propriétaire explique pourquoi le réveil serait désactivé.
+
+## 1.14.2
+
+- **Invitation d'appel jamais perdue** : l'appel arrive même si la connexion de l'appelé change pendant l'appel ; sinon notification « Appel manqué ».
+
+## 1.14.1
+
+- **Photos** : aperçu flou, cache sur le téléphone, déchiffrement en arrière-plan, photos souvent 10 fois plus légères à l'envoi.
+
+## 1.14.0
+
+- **Réveil des téléphones** : si l'appli est fermée ou endormie par Android, le téléphone est réveillé (Firebase). « Ça sonne… » réessaie pendant une minute.
+
+## 1.13.0
+
+- **Lives (LiveKit)** : nécessite LiveKit dans Coolify (voir docs/LIVES.md). Live gratuit : 50 spectateurs ; l'offre Live payante permet d'en avoir plus.
+- **Bêta** : les offres payantes (stockage, Live, Business) restent fermées tant que les démarches officielles ne sont pas terminées.

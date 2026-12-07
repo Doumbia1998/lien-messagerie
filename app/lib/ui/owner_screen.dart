@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
 import 'storage_screen.dart' show storageSize;
+import 'whats_new.dart' show WhatsNewScreen, ownerNewsReleases;
 
 /// Espace propriétaire : invitations et comptes du serveur, sans passer par le terminal.
 class OwnerScreen extends StatefulWidget {
@@ -677,6 +678,15 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
             child: ListView(
               padding: const EdgeInsets.only(bottom: 96),
               children: [
+                ListTile(
+                  leading: const Icon(Icons.article_outlined),
+                  title: const Text('Journal technique'),
+                  subtitle: const Text('Détail des versions réservé au propriétaire (serveur, Firebase, paiements…)'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => const WhatsNewScreen(releases: ownerNewsReleases, title: 'Journal technique'))),
+                ),
+                const Divider(),
                 _Header('État du serveur'),
                 ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Serveur'), subtitle: Text(state.api?.baseUrl ?? '')),
                 if (_status != null) ...[
