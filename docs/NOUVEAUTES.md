@@ -1,53 +1,57 @@
 <!-- Texte des versions publiées : la section de la version (« ## 1.13.0 ») devient la description de la version GitHub,
-     montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
+     montrée aux utilisateurs dans la fenêtre de mise à jour. Garder identique à newsReleases dans app/lib/ui/whats_new.dart.
+     Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md. -->
 # Nouveautés d'Axis Free
 
-## 1.14.8
+## 1.15.0
 
-- **Axis Store (bêta)** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Produits classés par catégories, avec photo, prix en CFA et étiquette « Nouveauté ! », panier, et un bouton pour écrire au vendeur.
-- **Vends tes produits** : Axis Store › Ma boutique : demande à ouvrir ta boutique. Le propriétaire d'Axis Free valide ta demande, puis vérifie chaque produit avant qu'il soit publié.
-- **Avis et signalement** : chaque boutique a des avis de 1 à 5 étoiles et un bouton « Signaler » pour prévenir le propriétaire.
-- **Paiement bientôt** : le paiement par Orange Money, Moov Money ou Wave arrive après la bêta : l'argent sera gardé par Axis Free jusqu'à ce que tu confirmes la réception. Pour l'instant, la commande s'envoie au vendeur par message.
+- **Axis Store** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Parcours les produits par catégorie, avec photo et prix en CFA, et mets-les dans ton panier.
+- **Écris au vendeur** : une question sur un produit ? Touche « Contacter le vendeur » : la discussion s'ouvre directement dans Axis Free.
+- **Vends tes produits** : dans Axis Store, ouvre « Ma boutique » pour demander à vendre. Une fois ta boutique acceptée, ajoute tes produits avec une photo et un prix.
+- **Avis sur les boutiques** : donne une note de 1 à 5 étoiles aux boutiques, et signale ce qui ne va pas.
+
+## 1.14.9
+
+- **Nouveautés plus simples** : cette liste ne montre plus que ce qui change pour toi, expliqué simplement.
+
+## 1.14.7
+
+- **Appels vidéo de groupe** : dans un groupe, touche la caméra ou le combiné en haut : tout le groupe reçoit l'appel et peut le rejoindre. Jusqu'à 8 personnes à l'écran, aussi privé que les appels à deux.
 
 ## 1.14.6
 
 - **Mode sombre** : dans Outils › Général, choisis l'apparence : clair, automatique (comme ton téléphone) ou sombre.
-- **Style Gradient ou Neutre** : Gradient garde les couleurs d'Axis Free avec une barre du haut en dégradé ; Neutre donne des fonds gris plus sobres.
+- **Deux styles au choix** : Gradient garde les couleurs d'Axis Free avec un haut d'écran en dégradé ; Neutre est plus sobre, en gris.
 
 ## 1.14.5
 
-- **Son plus fort** : les vocaux et les appels s'entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, et le son des appels est plus fort sur Android.
-- **Vocaux enregistrés plus fort** : le micro règle lui-même le niveau de ta voix : tes vocaux arrivent à un bon volume, même si tu parles un peu loin du téléphone.
-
-## 1.14.4
-
-- **Paiements réglables un par un** : dans l'Espace propriétaire, une case pour chaque paiement : stockage, offre Live et activation Business. Tant qu'une case n'est pas cochée, l'offre affiche « Pas disponible pour le moment » et rien n'est demandé.
+- **Son plus fort** : les vocaux et les appels s'entendent beaucoup mieux, sur tous les téléphones.
+- **Vocaux bien audibles** : ta voix arrive à un bon volume, même si tu parles un peu loin du téléphone.
 
 ## 1.14.3
 
-- **Mises à jour plus fiables** : plus d'erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, l'appli passe par la page publique des versions.
-- **Réveil des téléphones** : le serveur accepte la clé Firebase quelle que soit la façon dont elle a été collée, et l'Espace propriétaire explique pourquoi le réveil serait désactivé.
+- **Mises à jour plus fiables** : l'appli trouve les nouvelles versions sans message d'erreur.
 
 ## 1.14.2
 
-- **Appels réparés** : l'appel arrive et sonne à nouveau chez ton contact, même si sa connexion change au moment où tu appelles. Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne vraiment.
-- **Notification « Appel manqué »** : si on t'appelle et que ton téléphone n'a pas pu sonner à temps, tu reçois quand même une notification « Appel manqué », et l'appel apparaît dans l'onglet Appels.
+- **Appels plus fiables** : tes appels sonnent bien chez ton contact. Ton écran affiche « Appel… », puis « Ça sonne… » dès que son téléphone sonne.
+- **Appels manqués** : si tu n'as pas pu répondre à temps, tu reçois une notification « Appel manqué » et l'appel apparaît dans l'onglet Appels.
 
 ## 1.14.1
 
-- **Photos qui s'affichent tout de suite** : un aperçu flou apparaît dès l'arrivée du message, puis la photo nette en quelques instants. Les photos déjà vues restent sur le téléphone et s'ouvrent sans attendre.
-- **Photos plus légères** : les photos envoyées sont allégées (souvent 10 fois moins lourdes) tout en restant nettes : envoi plus rapide et moins de données mobiles.
+- **Photos qui s'affichent tout de suite** : un aperçu apparaît dès l'arrivée du message, puis la photo nette en quelques instants. Les photos déjà vues s'ouvrent sans attendre.
+- **Photos plus légères** : les photos envoyées restent nettes mais partent plus vite et consomment moins de données mobiles.
 
 ## 1.14.0
 
-- **Appels qui sonnent appli fermée** : si l'appli de ton contact est fermée ou endormie par Android, son téléphone est réveillé et l'appel sonne chez lui. Ton écran affiche « Ça sonne… » et continue d'essayer pendant une minute au lieu d'abandonner tout de suite.
-- **Guide batterie** : Outils > « Recevoir les appels appli fermée » vérifie la batterie, les notifications et le plein écran, avec les réglages pas à pas pour Samsung (Z Fold, Galaxy), Xiaomi, Tecno, Oppo et les autres.
-- **Messages plus fiables** : un téléphone mis en veille par Android est maintenant détecté et réveillé, les messages arrivent dès qu'il a Internet.
+- **Appels même appli fermée** : ton contact reçoit ton appel même si son appli Axis Free est fermée.
+- **Guide batterie** : Outils › « Recevoir les appels appli fermée » : les réglages pas à pas pour ton téléphone (Samsung, Xiaomi, Tecno, Oppo et les autres).
+- **Messages plus fiables** : tes messages arrivent dès que ton téléphone a Internet, même s'il était en veille.
 
 ## 1.13.0
 
-- **Lives** : diffuse en direct pour tes contacts depuis l'onglet Story. Ils regardent, commentent et envoient des cœurs, avec un compteur de spectateurs. Un Live gratuit accueille 50 spectateurs ; l'offre Live permet d'en avoir beaucoup plus.
-- **Stories** : publie un texte, une photo ou une vidéo visible 24 heures par tes contacts, chiffré de bout en bout. Réactions, commentaires et liste des vues.
-- **Filtres des discussions** : Tout, Non lues, Favoris, Groupes, et tes propres listes.
-- **Verrouillage de l'appli** : code, mot de passe, empreinte ou visage à l'ouverture, avec délai automatique et code oublié.
-- **Version bêta** : les offres payantes (stockage, Live, Business) seront proposées après les démarches officielles. Rien à payer pour l'instant.
+- **Lives** : diffuse en direct pour tes contacts depuis l'onglet Story. Ils regardent, commentent et envoient des cœurs.
+- **Stories** : publie un texte, une photo ou une vidéo que tes contacts voient pendant 24 heures. Réactions, commentaires et liste des vues.
+- **Filtres des discussions** : Tout, Non lues, Favoris, Groupes, et tes propres listes pour retrouver vite une discussion.
+- **Verrouillage de l'appli** : protège l'appli avec un code, un mot de passe, ton empreinte ou ton visage.
+- **Version d'essai** : Axis Free est en version d'essai : tout est gratuit pour l'instant.

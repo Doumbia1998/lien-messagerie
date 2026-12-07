@@ -20,6 +20,7 @@ import '../services/media_cache.dart';
 import '../services/storage.dart';
 import '../services/translator.dart';
 import 'call_controller.dart';
+import 'group_call.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart';
 
@@ -158,6 +159,23 @@ class AppState extends ChangeNotifier {
     ..onFinished = _onCallFinished
     ..onInviteReceived = _confirmRinging
     ..addListener(_onCallChange);
+
+  /// Appels de groupe (audio ou vidéo), reliés directement entre participants.
+  late final GroupCallController groupCalls = GroupCallController(
+    send: _sendSignal,
+    iceServers: _iceServers,
+    myId: () => myId ?? '',
+    membersOf: (convId) {
+      final c = conversations.where((c) => c.id == convId && c.isGroup).firstOrNull;
+      return c == null ? null : [for (final m in c.members.where((m) => m.id != myId)) (id: m.id, name: m.name)];
+    },
+  )
+    ..onFinished = _onCallFinished
+    ..onInviteReceived = _confirmRinging
+    ..addListener(_onCallChange);
+
+  /// Phase de l'appel en cours, à deux ou en groupe.
+  CallPhase get callPhase => groupCalls.active ? groupCalls.phase : calls.phase;
 
   final notifier = Notifier();
   final ringer = Ringer();
@@ -661,10 +679,10 @@ class AppState extends ChangeNotifier {
     final what = p['product'] == 'live' ? 'Demande d’offre Live' : 'Demande de stockage : $size';
     await notifier.showOwnerAlert(title: '$what${p['period'] == 'year' ? ' pour 1 an' : ''}', body: '$who\n${p['price'] ?? ''} · touche pour valider');
     // Appli ouverte : courte sonnerie (sauf pendant un appel).
-    if (inForeground && calls.phase == CallPhase.idle) {
+    if (inForeground && callPhase == CallPhase.idle) {
       await ringer.ring();
       Future.delayed(const Duration(seconds: 6), () {
-        if (calls.phase == CallPhase.idle) ringer.stop();
+        if (callPhase == CallPhase.idle) ringer.stop();
       });
     }
   }
@@ -759,6 +777,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> logoutAndWipe({bool eraseHistory = false}) async {
     await calls.hangup();
+    await groupCalls.hangup();
     try {
       await api?.post('/api/auth/logout');
     } catch (_) {}
@@ -948,11 +967,18 @@ class AppState extends ChangeNotifier {
     final env = await encryptMessage(identity!, myId!, 'call', [await peer(peerId)], payload);
     // « ring » (en clair, sans contenu) : le serveur peut réveiller le téléphone de l'autre si son appli est fermée.
     // « end » : l'appelant raccroche ; si l'autre n'avait pas encore reçu l'appel, le serveur lui signale un appel manqué.
-    final frame = jsonEncode({'type': 'signal', 'to': peerId, 'data': env, 'ring': payload['kind'] == 'invite', if (payload['kind'] == 'hangup') 'end': true});
+    final kind = payload['kind'];
+    final frame = jsonEncode({
+      'type': 'signal',
+      'to': peerId,
+      'data': env,
+      'ring': kind == 'invite' || kind == 'g-invite',
+      if (kind == 'hangup' || kind == 'g-leave') 'end': true,
+    });
     final ws = _ws;
     if (ws == null || status != ConnectionStatus.online) {
       // Pas connecté à cet instant : l'invitation sera renvoyée dès la reconnexion (voir _connect).
-      if (payload['kind'] != 'invite') _pendingSignals.add(frame);
+      if (kind != 'invite') _pendingSignals.add(frame);
       _reconnectNow();
       return;
     }
@@ -979,7 +1005,14 @@ class AppState extends ChangeNotifier {
       if (env['conv'] != 'call' || env['sender'] != from) return;
       final sender = await peer(from);
       final content = await decryptMessage(identity!, myId!, env, sender);
-      await calls.onSignal(from, sender.name, content);
+      if (GroupCallController.handles(content)) {
+        await groupCalls.onSignal(from, sender.name, content, otherCallActive: calls.active);
+      } else if (groupCalls.active && content['kind'] == 'invite') {
+        // Déjà dans un appel de groupe : l'appelant entend « déjà en appel ».
+        await _sendSignal(from, {'kind': 'reject', 'callId': content['callId'], 'reason': 'busy'});
+      } else {
+        await calls.onSignal(from, sender.name, content);
+      }
     } catch (e) {
       debugPrint('Signal d’appel ignoré : $e');
     }
@@ -1002,6 +1035,13 @@ class AppState extends ChangeNotifier {
   Future<void> startCall(Conversation c, {required bool video}) {
     final other = c.members.firstWhere((m) => m.id != myId);
     return calls.startCall(peerId: other.id, peerName: other.name, video: video);
+  }
+
+  /// Appel audio ou vidéo avec tous les membres d'un groupe.
+  Future<void> startGroupCall(Conversation c, {required bool video}) {
+    // Tout le monde reçoit l'appel ; au-delà de GroupCallController.maxParticipants, l'appel est annoncé complet.
+    if (calls.active) throw StateError('Un appel est déjà en cours');
+    return groupCalls.start(convId: c.id, groupName: c.title(myId!), video: video);
   }
 
   Future<PeerKeys> peer(String userId) async {
@@ -1378,7 +1418,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _onCallChange() {
-    final p = calls.phase;
+    final p = callPhase;
     if (p == _lastPhase) return;
     if (p == CallPhase.incoming) {
       ringer.ring();
@@ -1388,7 +1428,11 @@ class AppState extends ChangeNotifier {
       ringer.stop();
     }
     if (p == CallPhase.incoming && !inForeground) {
-      notifier.showIncomingCall(callerName: calls.peerName, video: calls.video);
+      if (groupCalls.active) {
+        notifier.showIncomingCall(callerName: '${groupCalls.initiatorName} · ${groupCalls.groupName}', video: groupCalls.video);
+      } else {
+        notifier.showIncomingCall(callerName: calls.peerName, video: calls.video);
+      }
     } else if (_lastPhase == CallPhase.incoming) {
       notifier.cancelCall();
     }
@@ -1407,6 +1451,7 @@ class AppState extends ChangeNotifier {
   Future<void> _onMissedCall(Map<String, dynamic> payload) async {
     final from = payload['from'] as String;
     if (calls.phase != CallPhase.idle && calls.peerId == from) return; // l'appel est en train de sonner ici
+    if (groupCalls.active && groupCalls.initiatorId == from) return;
     final name = (await peer(from)).name;
     final ts = (payload['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch;
     callLog.insert(0, CallLogEntry(peerId: from, peerName: name, video: false, incoming: true, missed: true, ts: ts, durationSec: 0, outcome: 'Appel manqué'));
