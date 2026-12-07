@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.15.1
+
+- **Vie privée** : Android : sauvegarde automatique Google Drive désactivée (allowBackup=false), l'historique déchiffré ne part plus chez Google. Serveur : les journaux n'écrivent plus le jeton de connexion ni l'adresse IP, et seulement les avertissements et erreurs (AXIS_LOG_LEVEL=info pour tout voir). Faire Redeploy dans Coolify.
+
 ## 1.15.0
 
 - **Axis Store (bêta)** : Espace propriétaire › Axis Store : valider, refuser ou suspendre les boutiques, publier ou refuser chaque produit (un produit modifié repasse en vérification), traiter les signalements et suivre les commandes. Une alerte arrive pour chaque demande, produit, signalement ou commande.

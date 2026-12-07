@@ -19,6 +19,7 @@ export interface AppOptions {
   adminToken: string;
   maxBlobBytes?: number;
   logger?: boolean;
+  logLevel?: string;
   webDir?: string; // version web (PWA) de l'app, pour iPhone et navigateurs
   turnSecret?: string; // secret partagé avec coturn (static-auth-secret)
   turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
@@ -55,6 +56,11 @@ const normalizeCode = (c: string) => {
   return s.length === 12 ? `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}` : c.trim();
 };
 const HASH_RE = /^[0-9a-f]{64}$/;
+
+/// Masque les secrets passés dans l'adresse (?token=…) avant de l'écrire dans les journaux.
+export function redactUrl(url: string | undefined): string | undefined {
+  return url?.replace(/([?&](?:token|access_token|key|secret)=)[^&#]*/gi, '$1***');
+}
 
 function b64Raw(s: unknown, len: number): Buffer | null {
   if (typeof s !== 'string' || !B64_RE.test(s)) return null;
@@ -97,7 +103,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const MAX_AVATAR = 512 * 1024;
   const maxBlob = opts.maxBlobBytes ?? 50 * 1024 * 1024;
 
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 1024 * 1024 });
+  // Journaux du serveur : jamais de jeton de connexion (le WebSocket le passe dans l'adresse),
+  // ni d'adresse IP. Par défaut seulement les avertissements et erreurs (AXIS_LOG_LEVEL=info pour tout voir).
+  const logger = opts.logger
+    ? {
+        level: opts.logLevel ?? 'warn',
+        serializers: {
+          req: (req: { method?: string; url?: string }) => ({ method: req.method, url: redactUrl(req.url) }),
+        },
+      }
+    : false;
+  const app = Fastify({ logger, bodyLimit: 1024 * 1024 });
   await app.register(websocket);
 
   app.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: MAX_AVATAR }, (_req, body, done) => done(null, body));

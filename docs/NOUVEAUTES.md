@@ -3,6 +3,10 @@
      Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md. -->
 # Nouveautés d'Axis Free
 
+## 1.15.1
+
+- **Mise à jour** : mise à jour de la version 1.15.1.
+
 ## 1.15.0
 
 - **Axis Store** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Parcours les produits par catégorie, avec photo et prix en CFA, et mets-les dans ton panier.
