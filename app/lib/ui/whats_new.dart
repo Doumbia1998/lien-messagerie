@@ -25,9 +25,7 @@ class NewsRelease {
 /// (serveur, Firebase, LiveKit, réglages des paiements, erreurs…). Ça, c'est dans [ownerNewsReleases].
 const newsReleases = [
   NewsRelease('1.15.1', [
-    NewsItem(Icons.shield_outlined, 'Vie privée renforcée',
-        'Sur Android, tes discussions ne sont plus copiées dans la sauvegarde automatique Google Drive : '
-            'elles restent sur ton téléphone. Pour les retrouver sur un nouveau téléphone, utilise la sauvegarde chiffrée d’Axis Free.'),
+    NewsItem(Icons.system_update_rounded, 'Mise à jour', 'Mise à jour de la version 1.15.1.'),
   ]),
   NewsRelease('1.15.0', [
     NewsItem(Icons.storefront_rounded, 'Axis Store',

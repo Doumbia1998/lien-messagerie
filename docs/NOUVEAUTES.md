@@ -5,7 +5,7 @@
 
 ## 1.15.1
 
-- **Vie privée renforcée** : sur Android, tes discussions ne sont plus copiées dans la sauvegarde automatique Google Drive : elles restent sur ton téléphone. Pour les retrouver sur un nouveau téléphone, utilise la sauvegarde chiffrée d'Axis Free.
+- **Mise à jour** : mise à jour de la version 1.15.1.
 
 ## 1.15.0
 
