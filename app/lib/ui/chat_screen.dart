@@ -1063,10 +1063,10 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
     }
     _vp.current.addListener(_changed);
     _vp.rate.addListener(_changed);
-    _posSub = _vp.player.onPositionChanged.listen((p) {
+    _posSub = _vp.onPositionChanged.listen((p) {
       if (_playing && mounted) setState(() => _pos = p);
     });
-    _durSub = _vp.player.onDurationChanged.listen((d) {
+    _durSub = _vp.onDurationChanged.listen((d) {
       if (_playing && mounted && d > Duration.zero) setState(() => _total = d);
     });
   }
@@ -1088,6 +1088,7 @@ class _VoiceBubbleState extends State<_VoiceBubble> {
   }
 
   Future<void> _toggle() async {
+    _vp.prepare(); // pendant le toucher, avant toute attente : sinon le navigateur bloque le son amplifié
     try {
       if (_playing) {
         await _vp.pause();

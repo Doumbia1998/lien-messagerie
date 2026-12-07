@@ -7,6 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
+import 'loud_audio.dart';
+import 'loud_audio_player.dart';
+
 /// Résultat d'un enregistrement vocal.
 class VoiceClip {
   final Uint8List bytes;
@@ -52,7 +55,9 @@ class VoiceRecorder {
     }
     _path = path;
     await _rec.start(
-      RecordConfig(encoder: encoder, bitRate: 64000, sampleRate: 44100, numChannels: 1, echoCancel: true, noiseSuppress: true),
+      // Gain automatique : la voix est remise à un bon niveau même si on parle loin du micro.
+      // Pas d'annulation d'écho (inutile pour un vocal) : sur iPhone elle baisse fortement le niveau.
+      RecordConfig(encoder: encoder, bitRate: 96000, sampleRate: 44100, numChannels: 1, autoGain: true, echoCancel: false, noiseSuppress: true),
       path: path,
     );
     _startedAt = DateTime.now();
@@ -90,26 +95,86 @@ class VoiceRecorder {
 }
 
 /// Lecteur unique : lancer un vocal arrête celui en cours.
+/// Sur le web (iPhone), le son passe par un amplificateur ; sur Android, il sort au volume média.
 class VoicePlayer {
   VoicePlayer._();
   static final instance = VoicePlayer._();
 
   final player = AudioPlayer(playerId: 'axis-voice');
+  final LoudPlayer? _loud = createLoudPlayer();
+  bool _usingLoud = false;
   final current = ValueNotifier<String?>(null); // identifiant du message en lecture
   final rate = ValueNotifier<double>(1.0); // vitesse : 1×, 1,5×, 2×
   bool _configured = false;
+  final _pos = StreamController<Duration>.broadcast();
+  final _dur = StreamController<Duration>.broadcast();
+
+  Stream<Duration> get onPositionChanged => _pos.stream;
+  Stream<Duration> get onDurationChanged => _dur.stream;
+
+  /// À appeler dès le toucher sur « lecture » : le navigateur n'autorise le son qu'à ce moment-là.
+  void prepare() => unlockLoudAudio();
+
+  Future<void> _configure() async {
+    if (_configured) return;
+    _configured = true;
+    player.onPlayerComplete.listen((_) => current.value = null);
+    player.onPositionChanged.listen((p) {
+      if (!_usingLoud) _pos.add(p);
+    });
+    player.onDurationChanged.listen((d) {
+      if (!_usingLoud) _dur.add(d);
+    });
+    final loud = _loud;
+    if (loud != null) {
+      loud.onComplete.listen((_) => current.value = null);
+      loud.onPosition.listen((p) {
+        if (_usingLoud) _pos.add(p);
+      });
+      loud.onDuration.listen((d) {
+        if (_usingLoud) _dur.add(d);
+      });
+    }
+    await player.setReleaseMode(ReleaseMode.stop);
+    if (!kIsWeb) {
+      // Haut-parleur au volume média, même juste après un appel ou un enregistrement
+      // (sinon le son peut rester sur l'écouteur, très bas).
+      try {
+        await player.setAudioContext(AudioContext(
+          android: const AudioContextAndroid(
+            isSpeakerphoneOn: false,
+            audioMode: AndroidAudioMode.normal,
+            contentType: AndroidContentType.speech,
+            usageType: AndroidUsageType.media,
+            audioFocus: AndroidAudioFocus.gainTransient,
+          ),
+          iOS: AudioContextIOS(category: AVAudioSessionCategory.playback),
+        ));
+      } catch (e) {
+        debugPrint('Réglage audio du lecteur : $e');
+      }
+    }
+  }
 
   Future<void> play(String id, Uint8List bytes, String name, String? mime) async {
-    if (!_configured) {
-      _configured = true;
-      player.onPlayerComplete.listen((_) => current.value = null);
-      await player.setReleaseMode(ReleaseMode.stop);
-    }
-    await player.stop();
+    await _configure();
+    await _stopAll();
     pausedId = null;
     current.value = id;
+    final type = mime ?? _mimeFor(name);
+    final loud = _loud;
+    if (loud != null) {
+      try {
+        _usingLoud = await loud.play(bytes, type, rate.value);
+      } catch (e) {
+        debugPrint('Lecture amplifiée impossible : $e');
+        await loud.stop();
+        _usingLoud = false;
+      }
+      if (_usingLoud) return;
+    }
     if (kIsWeb) {
-      await player.play(BytesSource(bytes, mimeType: mime ?? _mimeFor(name)));
+      await player.play(BytesSource(bytes, mimeType: type), volume: 1);
       await _applyRate();
     } else {
       final dir = Directory('${(await getTemporaryDirectory()).path}/axis-voice');
@@ -117,15 +182,25 @@ class VoicePlayer {
       final ext = name.contains('.') ? name.split('.').last : 'm4a';
       final f = File('${dir.path}/$id.$ext');
       if (!await f.exists()) await f.writeAsBytes(bytes, flush: true);
-      await player.play(DeviceFileSource(f.path, mimeType: mime ?? _mimeFor(name)));
+      await player.play(DeviceFileSource(f.path, mimeType: type), volume: 1);
       await _applyRate();
     }
+  }
+
+  Future<void> _stopAll() async {
+    await player.stop();
+    await _loud?.stop();
+    _usingLoud = false;
   }
 
   String? pausedId;
 
   Future<void> pause() async {
-    await player.pause();
+    if (_usingLoud) {
+      await _loud!.pause();
+    } else {
+      await player.pause();
+    }
     pausedId = current.value;
     current.value = null;
   }
@@ -133,8 +208,12 @@ class VoicePlayer {
   Future<void> resume(String id) async {
     current.value = id;
     pausedId = null;
-    await player.resume();
-    await _applyRate();
+    if (_usingLoud) {
+      await _loud!.resume();
+    } else {
+      await player.resume();
+      await _applyRate();
+    }
   }
 
   /// Passe à la vitesse suivante : 1× → 1,5× → 2× → 1×.
@@ -145,11 +224,15 @@ class VoicePlayer {
 
   Future<void> _applyRate() async {
     try {
-      await player.setPlaybackRate(rate.value);
+      if (_usingLoud) {
+        await _loud!.setRate(rate.value);
+      } else {
+        await player.setPlaybackRate(rate.value);
+      }
     } catch (_) {} // vitesse non prise en charge sur cette plateforme
   }
 
-  Future<void> seek(Duration d) => player.seek(d);
+  Future<void> seek(Duration d) => _usingLoud ? _loud!.seek(d) : player.seek(d);
 
   static String _mimeFor(String name) => switch (name.split('.').last.toLowerCase()) {
         'm4a' || 'aac' || 'mp4' => 'audio/mp4',

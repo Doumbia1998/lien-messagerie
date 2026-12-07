@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
+import '../services/loud_audio.dart';
+
 enum CallPhase { idle, outgoing, incoming, connecting, connected }
 
 /// Entrée du journal d'appels (stocké uniquement sur l'appareil).
@@ -92,6 +94,7 @@ class CallController extends ChangeNotifier {
   // ---------- appel sortant ----------
   Future<void> startCall({required String peerId, required String peerName, required bool video}) async {
     if (active) throw StateError('Un appel est déjà en cours');
+    unlockLoudAudio(); // pendant le toucher : le navigateur n'autorise l'amplificateur qu'à ce moment-là
     await _ensureRenderers();
     callId = const Uuid().v4();
     this.peerId = peerId;
@@ -126,6 +129,7 @@ class CallController extends ChangeNotifier {
   Future<void> accept() async {
     final offer = _pendingOffer;
     if (phase != CallPhase.incoming || offer == null) return;
+    unlockLoudAudio();
     phase = CallPhase.connecting;
     notifyListeners();
     try {
@@ -318,6 +322,21 @@ class CallController extends ChangeNotifier {
     }
   }
 
+  /// Son de l'autre plus fort : amplificateur avec limiteur sur le web (iPhone), gain WebRTC sur Android/iPhone natif.
+  void _louder(MediaStream stream) {
+    if (kIsWeb) {
+      final boosted = boostCallAudio(stream, onLost: () => remoteRenderer.muted = false);
+      remoteRenderer.muted = boosted; // l'amplificateur remplace la sortie normale (pas de son en double)
+      return;
+    }
+    for (final t in stream.getAudioTracks()) {
+      Helper.setVolume(remoteGain, t).catchError((Object e) => debugPrint('Volume de l’appel : $e'));
+    }
+  }
+
+  /// Gain du son reçu en appel (1 = normal, jusqu'à 10 dans WebRTC).
+  static const remoteGain = 2.5;
+
   Future<void> switchCamera() async {
     final tracks = _local?.getVideoTracks() ?? [];
     if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
@@ -351,6 +370,7 @@ class CallController extends ChangeNotifier {
         // Réaffecter le flux rafraîchit l'affichage quand une piste vidéo arrive en cours d'appel.
         remoteRenderer.srcObject = null;
         remoteRenderer.srcObject = e.streams.first;
+        _louder(e.streams.first);
         notifyListeners();
       }
     };
@@ -397,6 +417,10 @@ class CallController extends ChangeNotifier {
     _local = null;
     localRenderer.srcObject = null;
     remoteRenderer.srcObject = null;
+    if (kIsWeb) {
+      stopCallBoost();
+      remoteRenderer.muted = false;
+    }
     _pendingOffer = null;
     _pendingCandidates.clear();
     _remoteSet = false;

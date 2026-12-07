@@ -21,6 +21,13 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.4', [
+    NewsItem(Icons.volume_up_rounded, 'Son plus fort',
+        'Les vocaux et les appels s’entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, '
+            'et le son des appels est plus fort sur Android.'),
+    NewsItem(Icons.mic_rounded, 'Vocaux enregistrés plus fort',
+        'Le micro règle lui-même le niveau de ta voix : tes vocaux arrivent à un bon volume, même si tu parles un peu loin du téléphone.'),
+  ]),
   NewsRelease('1.14.3', [
     NewsItem(Icons.system_update_rounded, 'Mises à jour plus fiables',
         'Plus d’erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, '
