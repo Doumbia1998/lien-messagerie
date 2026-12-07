@@ -13,6 +13,12 @@ class CallsTab extends StatelessWidget {
   Future<void> _call(BuildContext context, CallLogEntry e, {required bool video}) async {
     final state = AppScope.read(context);
     try {
+      if (e.group) {
+        final g = state.conversations.where((c) => c.id == e.peerId).firstOrNull;
+        if (g == null) throw 'Tu ne fais plus partie de ce groupe';
+        await state.startGroupCall(g, video: video);
+        return;
+      }
       final c = await state.directWith(e.peerId, e.peerName);
       await state.startCall(c, video: video);
     } catch (err) {
@@ -22,7 +28,13 @@ class CallsTab extends StatelessWidget {
 
   Future<void> _open(BuildContext context, CallLogEntry e) async {
     try {
-      onOpen(await AppScope.read(context).directWith(e.peerId, e.peerName));
+      final state = AppScope.read(context);
+      if (e.group) {
+        final g = state.conversations.where((c) => c.id == e.peerId).firstOrNull;
+        if (g != null) onOpen(g);
+        return;
+      }
+      onOpen(await state.directWith(e.peerId, e.peerName));
     } catch (err) {
       if (context.mounted) showError(context, err);
     }
@@ -50,7 +62,7 @@ class CallsTab extends StatelessWidget {
         final dir = e.missed ? Icons.call_missed : (e.incoming ? Icons.call_received : Icons.call_made);
         final detail = e.durationSec > 0 ? _duration(e.durationSec) : (e.missed ? 'Manqué' : e.outcome);
         return ListTile(
-          leading: Avatar(e.peerName, userId: e.peerId, radius: 26),
+          leading: Avatar(e.peerName, userId: e.group ? null : e.peerId, group: e.group, radius: 26),
           title: Text(e.peerName, style: TextStyle(fontWeight: FontWeight.w600, color: e.missed ? cs.error : null)),
           subtitle: Row(children: [
             Icon(dir, size: 16, color: color),

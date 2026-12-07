@@ -6,6 +6,7 @@ import 'state/app_state.dart';
 import 'ui/app_lock_ui.dart';
 import 'ui/call_screen.dart';
 import 'ui/chat_screen.dart';
+import 'ui/group_call_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/owner_screen.dart';
 import 'ui/scope.dart';
@@ -64,6 +65,7 @@ class AxisApp extends StatelessWidget {
         AppLockOverlay(ready: state.ready, active: state.hasAccount),
         // Les appels entrants restent visibles au-dessus de l'écran de verrouillage.
         if (state.hasAccount) CallOverlay(calls: state.calls),
+        if (state.hasAccount) GroupCallOverlay(calls: state.groupCalls),
       ]),
       home: !state.ready
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))

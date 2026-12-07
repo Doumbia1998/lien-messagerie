@@ -2,6 +2,11 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.7
+
+- **Appels vidéo de groupe** : dans un groupe, touche la caméra (ou le combiné) en haut : tous les membres reçoivent l'appel et peuvent le rejoindre. Jusqu'à 8 personnes à l'écran, chiffré de bout en bout comme les appels à deux.
+- **Erreur Firebase plus claire** : si le réveil des téléphones est désactivé, l'Espace propriétaire dit précisément quel fichier a été collé par erreur et où trouver le bon (clé privée du compte de service).
+
 ## 1.14.5
 
 - **Son plus fort** : les vocaux et les appels s'entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, et le son des appels est plus fort sur Android.

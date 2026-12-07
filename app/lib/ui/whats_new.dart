@@ -21,6 +21,14 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.7', [
+    NewsItem(Icons.video_call_rounded, 'Appels vidéo de groupe',
+        'Dans un groupe, touche la caméra (ou le combiné) en haut : tous les membres reçoivent l’appel et peuvent le rejoindre. '
+            'Jusqu’à 8 personnes à l’écran, chiffré de bout en bout comme les appels à deux.'),
+    NewsItem(Icons.notifications_active_rounded, 'Erreur Firebase plus claire',
+        'Si le réveil des téléphones est désactivé, l’Espace propriétaire dit précisément quel fichier a été collé par erreur '
+            'et où trouver le bon (clé privée du compte de service).'),
+  ]),
   NewsRelease('1.14.5', [
     NewsItem(Icons.volume_up_rounded, 'Son plus fort',
         'Les vocaux et les appels s’entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, '

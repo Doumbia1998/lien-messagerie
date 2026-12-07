@@ -75,3 +75,15 @@ par Firebase (message prioritaire sans contenu). L'appli affiche alors un appel 
   notifications, plein écran, réglages Samsung et autres marques).
 - **iPhone (Safari)** : Apple ne permet pas à une page web de sonner comme un vrai appel quand elle est fermée.
   Sur iPhone, l'appel n'arrive que si Axis Free est ouverte dans Safari.
+
+## Appels de groupe (1.14.7)
+
+Les appels audio et vidéo de groupe n'ont besoin d'aucun serveur vidéo (LiveKit n'est pas nécessaire) :
+chaque participant est relié directement à chacun des autres (maillage WebRTC), en passant par le relais
+TURN si un pare-feu bloque. La signalisation utilise le même relais chiffré de bout en bout que les appels
+à deux, avec des signaux préfixés `g-` (`g-invite`, `g-join`, `g-here`, `g-offer`, `g-answer`, `g-ice`,
+`g-leave`, `g-decline`) que les anciennes versions ignorent. Entre deux participants, seul celui dont
+l'identifiant est le plus petit fait l'offre, ce qui évite les offres croisées.
+
+Chaque téléphone envoie sa vidéo à tous les autres : l'appel est limité à 8 personnes et la vidéo est en
+640×480. Pour de plus grands groupes, il faudra passer par LiveKit (déjà utilisé pour les Lives).
