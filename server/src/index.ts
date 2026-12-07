@@ -45,6 +45,7 @@ const app = await buildApp({
   livekit: process.env.AXIS_LIVEKIT_URL && process.env.AXIS_LIVEKIT_KEY && process.env.AXIS_LIVEKIT_SECRET
     ? { url: process.env.AXIS_LIVEKIT_URL.trim(), apiKey: process.env.AXIS_LIVEKIT_KEY.trim(), apiSecret: process.env.AXIS_LIVEKIT_SECRET.trim() }
     : undefined,
+  vpsPlan: process.env.AXIS_VPS_PLAN,
   stunUrls: process.env.AXIS_STUN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
 });
 

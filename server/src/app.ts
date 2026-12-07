@@ -12,6 +12,7 @@ import { storeModule } from './store.ts';
 import { storageModule } from './storage.ts';
 import { statusModule } from './status.ts';
 import { livesModule, type LiveKitConfig } from './lives.ts';
+import { resourcesModule } from './resources.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -31,6 +32,7 @@ export interface AppOptions {
   fetch?: typeof fetch; // appels vers LiveKit (remplaçable dans les tests)
   heartbeatMs?: number; // vérification des connexions WebSocket « mortes » (téléphone gelé, réseau coupé)
   probeMs?: number; // délai de réponse d'un téléphone avant de le considérer comme endormi
+  vpsPlan?: string; // offre Hostinger du VPS (« KVM 1 ») ; sinon devinée d'après la mémoire
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -260,6 +262,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     ensureRoom: (id, bytes) => storage.ensureRoom(id, bytes),
   });
   // Statuts expirés (24 h) effacés du serveur, avec leurs photos et vidéos.
+  // Ressources du VPS et utilisateurs actifs (Espace propriétaire).
+  const resources = resourcesModule({
+    db, dataDir: opts.dataDir, dbPath: opts.dbPath, isAdmin: (req) => isAdmin(req), plan: opts.vpsPlan,
+    onlineCount: () => [...sockets.values()].filter((s) => s.size > 0).length,
+  });
   const purgeTimer = setInterval(() => { try { statuses.purge(); } catch { /* base fermée */ } }, 10 * 60_000);
   purgeTimer.unref();
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
@@ -321,6 +328,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const row = db.prepare('SELECT user_id FROM sessions WHERE token_hash = ?').get(sha256(t)) as { user_id: string } | undefined;
     if (!row) fail(401, 'session invalide');
     req.userId = row!.user_id;
+    resources.touch(row!.user_id);
   }
 
   function isAdmin(req: FastifyRequest) {
@@ -389,6 +397,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   store.admin(app);
   storage.admin(app);
   lives.admin(app);
+  resources.admin(app);
 
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
   app.get('/api/admin/status', async (req, reply) => {
@@ -951,6 +960,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }, opts.heartbeatMs ?? 20_000);
   heartbeat.unref();
 
-  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(heartbeat); lives.close(); db.close(); });
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });
   return app;
 }

@@ -1,11 +1,17 @@
 <!-- Texte des versions publiées : la section de la version (« ## 1.13.0 ») devient la description de la version GitHub,
      montrée aux utilisateurs dans la fenêtre de mise à jour. Garder identique à newsReleases dans app/lib/ui/whats_new.dart.
-     Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md. -->
+     Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md.
+     Version qui ne change que l'Espace propriétaire : sous « ## x.y.z », seulement la ligne <!-- propriétaire seulement -->
+     (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
+
+## 1.15.2
+
+<!-- propriétaire seulement -->
 
 ## 1.15.1
 
-- **Mise à jour** : mise à jour de la version 1.15.1.
+<!-- propriétaire seulement -->
 
 ## 1.15.0
 

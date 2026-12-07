@@ -31,6 +31,10 @@ curl -X POST -H "Authorization: Bearer TON_AXIS_ADMIN_TOKEN" https://chat.axis-m
 
 Mises à jour : bouton *Redeploy* dans Coolify (ou active *Auto Deploy* avec un webhook GitHub).
 
+Ressources du serveur : Espace propriétaire › Réglages › « Ressources du serveur » (processeur, mémoire, disque,
+trafic du mois, utilisateurs actifs, et quand passer à l'offre Hostinger suivante). L'offre KVM est devinée d'après
+la mémoire du VPS ; pour la fixer, ajoute la variable `AXIS_VPS_PLAN` (par exemple `KVM 2`) puis **Redeploy**.
+
 ## Notifications quand l'appli est fermée (Firebase, facultatif)
 
 1. Console Firebase → ⚙️ Paramètres du projet → **Comptes de service** → **Générer une nouvelle clé privée** (fichier JSON, secret).

@@ -2,7 +2,13 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
-## 1.15.1
+## 1.15.2 (propriétaire seulement)
+
+- **Ressources du serveur** : Espace propriétaire › État du serveur › Ressources du serveur : processeur, mémoire, disque et trafic du mois du VPS, utilisateurs actifs (aujourd'hui, 30 jours, en ligne), et un repère vert / orange / rouge pour savoir quand passer à l'offre Hostinger suivante (KVM 2 vers 5 000 utilisateurs actifs). Offre devinée d'après la mémoire, ou fixée avec la variable AXIS_VPS_PLAN (ex. « KVM 2 »). Faire Redeploy dans Coolify.
+- **Versions « propriétaire seulement »** : une version qui ne change que l'Espace propriétaire ne montre plus rien aux utilisateurs : pas d'écran Nouveautés, pas de fenêtre de mise à jour (Android et iPhone). Le détail reste ici. La 1.15.1 a aussi été retirée des Nouveautés.
+- **Serveur** : nouveau module server/src/resources.ts et route /api/admin/resources. Le serveur garde seulement le jour de la dernière activité de chaque compte (pas l'heure) pour compter les utilisateurs actifs. docs/NOUVEAUTES.md est copié à côté de la version web (nouveautes.md).
+
+## 1.15.1 (propriétaire seulement)
 
 - **Vie privée** : Android : sauvegarde automatique Google Drive désactivée (allowBackup=false), l'historique déchiffré ne part plus chez Google. Serveur : les journaux n'écrivent plus le jeton de connexion ni l'adresse IP, et seulement les avertissements et erreurs (AXIS_LOG_LEVEL=info pour tout voir). Faire Redeploy dans Coolify.
 

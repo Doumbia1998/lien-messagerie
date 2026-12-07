@@ -9,6 +9,7 @@ import '../config.dart' show androidApkUrl;
 import '../state/app_state.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
+import 'server_resources_screen.dart';
 import 'storage_screen.dart' show storageSize;
 import 'store_screens.dart' show OwnerStoreScreen, storeName;
 import 'whats_new.dart' show WhatsNewScreen, ownerNewsReleases;
@@ -36,6 +37,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
   List<Map<String, dynamic>> _invites = [];
   List<Map<String, dynamic>> _users = [];
   Map<String, dynamic>? _status;
+  Map<String, dynamic>? _resources; // ressources du VPS (disque, mémoire, processeur, trafic)
   List<Map<String, dynamic>> _businesses = [];
   String? _payment;
   bool _openRegistration = false;
@@ -63,6 +65,10 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
       try {
         status = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/status'));
       } catch (_) {}
+      Map<String, dynamic>? resources;
+      try {
+        resources = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/resources'));
+      } catch (_) {} // serveur pas encore à jour
       List biz = const [];
       String? payment;
       var open = false;
@@ -95,6 +101,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
         _invites = inv.cast<Map<String, dynamic>>();
         _users = users.cast<Map<String, dynamic>>();
         _status = status;
+        _resources = resources;
         _businesses = biz.cast<Map<String, dynamic>>();
         _payment = payment;
         _openRegistration = open;
@@ -714,6 +721,18 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                 const Divider(),
                 _Header('État du serveur'),
                 ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('Serveur'), subtitle: Text(state.api?.baseUrl ?? '')),
+                ListTile(
+                  leading: Icon(
+                    _resources == null ? Icons.speed_outlined : resourceLevelIcon(_resources!['status'] as String?),
+                    color: _resources == null ? null : resourceLevelColor(context, _resources!['status'] as String?),
+                  ),
+                  title: const Text('Ressources du serveur'),
+                  subtitle: Text(_resources == null
+                      ? 'Disque, mémoire, processeur, trafic et utilisateurs actifs (fais Redeploy dans Coolify si rien ne s’affiche)'
+                      : '${_resources!['advice']}\n${(_resources!['users'] as Map)['active30d']} utilisateurs actifs sur 30 jours'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ServerResourcesScreen(initial: _resources))),
+                ),
                 if (_status != null) ...[
                   _StatusTile(
                     ok: _status!['push'] == true,
