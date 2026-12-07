@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 
@@ -33,9 +35,37 @@ class AppRelease {
   final String pageUrl;
   final String? apkUrl;
   final String? apkSha256;
-  AppRelease(this.version, String notes, this.pageUrl, this.apkUrl, this.apkSha256)
+  /// APK pour tous les téléphones (plus lourde), si la première échoue.
+  final String? fallbackApkUrl;
+  AppRelease(this.version, String notes, this.pageUrl, this.apkUrl, this.apkSha256, {this.fallbackApkUrl})
       : ownerOnly = isOwnerOnlyNotes(notes),
         notes = visibleNotes(notes);
+}
+
+/// Noms des APK publiées avec chaque version.
+const apkUniversal = 'AxisFree-android.apk';
+/// Seulement pour les téléphones 64 bits (presque tous) : deux à trois fois plus légère.
+const apkArm64 = 'AxisFree-android-arm64.apk';
+
+/// Choisit l'APK à télécharger : la légère si le téléphone est en 64 bits et qu'elle est publiée.
+({String? url, String? sha, String? fallback}) pickApk(Map<String, ({String url, String? sha})> assets, List<String> abis) {
+  final universal = assets[apkUniversal];
+  final arm64 = assets[apkArm64];
+  if (arm64 != null && abis.contains('arm64-v8a')) {
+    return (url: arm64.url, sha: arm64.sha, fallback: universal?.url);
+  }
+  return (url: universal?.url, sha: universal?.sha, fallback: null);
+}
+
+/// État du téléchargement de la mise à jour.
+class UpdateProgress {
+  /// downloading, waiting-network, retrying, verifying, installing, permission, failed
+  final String state;
+  final int bytes;
+  final int total;
+  final String? error;
+  const UpdateProgress(this.state, {this.bytes = 0, this.total = 0, this.error});
+  double? get fraction => total > 0 ? (bytes / total).clamp(0, 1).toDouble() : null;
 }
 
 class Updater {
@@ -73,15 +103,16 @@ class Updater {
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final latest = (j['tag_name'] as String? ?? '').replaceFirst('v', '');
     if (latest.isEmpty || compare(latest, await installedVersion()) <= 0) return null;
-    String? apkUrl, sha;
+    final assets = <String, ({String url, String? sha})>{};
     for (final a in (j['assets'] as List? ?? const [])) {
-      if (a['name'] == 'AxisFree-android.apk') {
-        apkUrl = a['browser_download_url'] as String?;
-        final d = a['digest'] as String?;
-        if (d != null && d.startsWith('sha256:')) sha = d.substring(7);
-      }
+      final url = a['browser_download_url'] as String?;
+      if (url == null) continue;
+      final d = a['digest'] as String?;
+      assets[a['name'] as String] = (url: url, sha: d != null && d.startsWith('sha256:') ? d.substring(7) : null);
     }
-    return AppRelease(latest, (j['body'] as String? ?? '').trim(), j['html_url'] as String? ?? 'https://github.com/$releasesRepo/releases/latest', apkUrl, sha);
+    final apk = pickApk(assets, await _abis());
+    return AppRelease(latest, (j['body'] as String? ?? '').trim(), j['html_url'] as String? ?? 'https://github.com/$releasesRepo/releases/latest',
+        apk.url, apk.sha, fallbackApkUrl: apk.fallback);
   }
 
   /// Sans l'API : « releases/latest » redirige vers « releases/tag/vX.Y.Z » ; l'APK a une adresse fixe,
@@ -104,8 +135,11 @@ class Updater {
             .timeout(const Duration(seconds: 10));
         if (n.statusCode == 200) notes = notesSection(n.body, latest);
       } catch (_) {}
-      return AppRelease(latest, notes, 'https://github.com/$releasesRepo/releases/tag/v$latest',
-          'https://github.com/$releasesRepo/releases/download/v$latest/AxisFree-android.apk', null);
+      final base = 'https://github.com/$releasesRepo/releases/download/v$latest';
+      // La version légère existe depuis la 1.15.3.
+      final light = compare(latest, '1.15.3') >= 0 ? {apkArm64: (url: '$base/$apkArm64', sha: null)} : const <String, ({String url, String? sha})>{};
+      final apk = pickApk({apkUniversal: (url: '$base/$apkUniversal', sha: null), ...light}, await _abis());
+      return AppRelease(latest, notes, 'https://github.com/$releasesRepo/releases/tag/v$latest', apk.url, apk.sha, fallbackApkUrl: apk.fallback);
     } on String {
       rethrow;
     } catch (_) {
@@ -136,8 +170,98 @@ class Updater {
 
   static bool get canInstallInApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Télécharge l'APK puis ouvre l'installeur Android. Progression en pourcentage.
-  static Stream<OtaEvent> downloadAndInstall(AppRelease rel) => OtaUpdate().execute(
+  static const _ch = MethodChannel('axis/update');
+
+  static Future<List<String>> _abis() async {
+    if (!canInstallInApp) return const [];
+    try {
+      return List<String>.from(await _ch.invokeMethod<List>('abis') ?? const []);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static const _prefKey = 'update.download';
+
+  /// Télécharge l'APK par le gestionnaire de téléchargements d'Android (reprise automatique après une
+  /// coupure de réseau, continue appli réduite), vérifie le fichier, puis ouvre l'installeur.
+  /// Un téléchargement déjà commencé pour la même version est repris, pas recommencé.
+  static Stream<UpdateProgress> download(AppRelease rel) async* {
+    final prefs = await SharedPreferences.getInstance();
+    final urls = [rel.apkUrl!, if (rel.fallbackApkUrl != null) rel.fallbackApkUrl!];
+    var attempt = 0;
+    int? id;
+    var url = urls.first;
+    final saved = prefs.getString(_prefKey)?.split('|');
+    if (saved != null && saved.length == 3 && saved[0] == rel.version) {
+      id = int.tryParse(saved[1]);
+      url = saved[2];
+    }
+    while (true) {
+      if (id == null) {
+        id = await _ch.invokeMethod<int>('start', {'url': url, 'file': 'AxisFree-${rel.version}.apk', 'title': 'Axis Free ${rel.version}'});
+        await prefs.setString(_prefKey, '${rel.version}|$id|$url');
+      }
+      final q = Map<String, dynamic>.from(await _ch.invokeMethod<Map>('query', {'id': id}) ?? const {});
+      final status = q['status'] as String? ?? 'missing';
+      final bytes = (q['bytes'] as num?)?.toInt() ?? 0, total = (q['total'] as num?)?.toInt() ?? 0;
+      switch (status) {
+        case 'pending':
+        case 'running':
+          yield UpdateProgress('downloading', bytes: bytes, total: total);
+        case 'waiting-network':
+        case 'retrying':
+          yield UpdateProgress(status, bytes: bytes, total: total);
+        case 'done':
+          yield UpdateProgress('verifying', bytes: total, total: total);
+          // Somme de contrôle seulement pour le fichier qu'elle décrit (pas pour l'APK de secours).
+          final sha = url == rel.apkUrl ? rel.apkSha256 : null;
+          final r = await _ch.invokeMethod<String>('install', {'path': q['path'], 'sha256': sha});
+          if (r == 'ok') {
+            await prefs.remove(_prefKey);
+            yield const UpdateProgress('installing');
+            return;
+          }
+          if (r == 'permission') {
+            yield const UpdateProgress('permission'); // le fichier reste prêt : « Installer » relance cette étape
+            return;
+          }
+          id = null; // fichier abîmé ou disparu : on le retélécharge
+          if (++attempt > 3) {
+            await prefs.remove(_prefKey);
+            yield const UpdateProgress('failed', error: 'Le fichier téléchargé est abîmé.');
+            return;
+          }
+          continue;
+        default: // échec ou téléchargement disparu : nouvelle tentative, puis l'APK de secours
+          if (id != null) await _ch.invokeMethod('cancel', {'id': id}).catchError((_) => null);
+          id = null;
+          attempt++;
+          if (attempt > 4) {
+            await prefs.remove(_prefKey);
+            yield const UpdateProgress('failed', error: 'Le téléchargement n’a pas abouti.');
+            return;
+          }
+          if (attempt >= 2 && urls.length > 1) url = urls.last;
+          yield UpdateProgress('retrying', bytes: bytes, total: total);
+          await Future.delayed(Duration(seconds: 3 * attempt));
+          continue;
+      }
+      await Future.delayed(const Duration(milliseconds: 700));
+    }
+  }
+
+  /// Arrête et efface le téléchargement en cours.
+  static Future<void> cancelDownload() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_prefKey)?.split('|');
+    await prefs.remove(_prefKey);
+    final id = saved != null && saved.length == 3 ? int.tryParse(saved[1]) : null;
+    if (id != null) await _ch.invokeMethod('cancel', {'id': id}).catchError((_) => null);
+  }
+
+  /// Ancienne méthode (si le gestionnaire de téléchargements d'Android est indisponible).
+  static Stream<OtaEvent> downloadWithOta(AppRelease rel) => OtaUpdate().execute(
         rel.apkUrl!,
         destinationFilename: 'AxisFree-${rel.version}.apk',
         sha256checksum: rel.apkSha256,

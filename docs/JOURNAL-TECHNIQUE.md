@@ -2,6 +2,11 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.15.3
+
+- **Mise à jour Android fiable** : téléchargement par le gestionnaire de téléchargements d'Android (reprise après coupure, continue appli réduite, progression dans les notifications), jusqu'à 4 nouvelles tentatives, puis bouton « Navigateur ». Nouvelle APK légère AxisFree-android-arm64.apk (téléphones 64 bits) publiée à côté de l'APK complète (171 Mo), choisie automatiquement. Les téléphones encore en 1.15.2 ou avant utilisent l'ancienne méthode une dernière fois.
+- **Point de connexion orange** : causes : le serveur coupait une connexion lente dès qu'un ping restait sans réponse quelques secondes (surtout à l'arrivée d'un message), l'appli coupait sa connexion si le serveur ne répondait pas en 4 s, et une requête bloquée en 4G laissait la reconnexion figée. Maintenant : coupure seulement après ~1 min sans aucune réponse, vérification de 10 s, délai maximum sur chaque requête et sur la reconnexion, signe de vie toutes les 25 s. Faire Redeploy dans Coolify.
+
 ## 1.15.2 (propriétaire seulement)
 
 - **Ressources du serveur** : Espace propriétaire › État du serveur › Ressources du serveur : processeur, mémoire, disque et trafic du mois du VPS, utilisateurs actifs (aujourd'hui, 30 jours, en ligne), et un repère vert / orange / rouge pour savoir quand passer à l'offre Hostinger suivante (KVM 2 vers 5 000 utilisateurs actifs). Offre devinée d'après la mémoire, ou fixée avec la variable AXIS_VPS_PLAN (ex. « KVM 2 »). Faire Redeploy dans Coolify.

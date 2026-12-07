@@ -196,7 +196,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // tout en gardant sa connexion ouverte côté serveur : ce qu'on lui envoie se perd sans erreur.
   // On vérifie qu'il répond (ping). S'il ne répond pas, on le réveille aussi par Firebase. On ne coupe pas
   // sa connexion pour autant : un téléphone simplement lent la garde (le battement de cœur coupe les vraies mortes).
-  const alive = new WeakMap<WebSocket, boolean>();
+  // Heure de la dernière réponse de chaque connexion (pong ou n'importe quel message reçu).
+  const lastSeen = new WeakMap<WebSocket, number>();
+  // Connexions questionnées par probe() qui n'ont encore rien répondu.
+  const unanswered = new WeakSet<WebSocket>();
+  const seen = (ws: WebSocket) => { lastSeen.set(ws, Date.now()); unanswered.delete(ws); };
   const probing = new Set<string>();
   const probeMs = opts.probeMs ?? 3000;
   function probe(userId: string, onAsleep: () => void) {
@@ -204,12 +208,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     probing.add(userId);
     const targets = [...(sockets.get(userId) ?? [])];
     for (const ws of targets) {
-      alive.set(ws, false);
+      unanswered.add(ws);
       try { ws.ping(); } catch { /* déjà fermée */ }
     }
     setTimeout(() => {
       probing.delete(userId);
-      if (targets.some((ws) => alive.get(ws) && ws.readyState === ws.OPEN)) return; // il répond : tout est arrivé
+      if (targets.some((ws) => !unanswered.has(ws) && ws.readyState === ws.OPEN)) return; // il répond : tout est arrivé
       onAsleep();
     }, probeMs).unref?.();
   }
@@ -881,8 +885,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const uid = req.userId!;
       if (!sockets.has(uid)) sockets.set(uid, new Set());
       sockets.get(uid)!.add(socket);
-      alive.set(socket, true);
-      socket.on('pong', () => alive.set(socket, true));
+      lastSeen.set(socket, Date.now());
+      socket.on('pong', () => seen(socket));
 
       const pending = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id').all(uid) as any[];
       for (const r of pending) socket.send(JSON.stringify({ type: 'event', qid: r.id, payload: JSON.parse(r.payload) }));
@@ -893,6 +897,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       }
 
       socket.on('message', (raw) => {
+        seen(socket);
         let msg: any;
         try { msg = JSON.parse(String(raw)); } catch { return; }
         if (msg.type === 'ack' && Array.isArray(msg.ids)) {
@@ -947,17 +952,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
   });
 
-  // Toutes les 20 s : une connexion qui n'a pas répondu au ping précédent est coupée (téléphone gelé,
-  // réseau perdu). Sinon le serveur la croit ouverte et ne réveille jamais le téléphone par Firebase.
+  // Toutes les 20 s : ping de chaque connexion. Une connexion muette depuis plus de 3 battements (~1 min)
+  // est coupée (téléphone gelé, réseau perdu) : sinon le serveur la croit ouverte et ne réveille jamais
+  // le téléphone par Firebase. On laisse ce délai à un téléphone en 4G lente, qui répond parfois avec
+  // plusieurs secondes de retard : le couper trop tôt le fait passer sans arrêt en « Connexion… ».
+  const heartbeatMs = opts.heartbeatMs ?? 20_000;
   const heartbeat = setInterval(() => {
-    for (const [uid, set] of sockets) {
+    const t = Date.now();
+    for (const [, set] of sockets) {
       for (const ws of set) {
-        if (alive.get(ws) === false && !probing.has(uid)) { ws.terminate(); set.delete(ws); continue; }
-        alive.set(ws, false);
+        if (t - (lastSeen.get(ws) ?? 0) > heartbeatMs * 3.25) { ws.terminate(); set.delete(ws); continue; }
         try { ws.ping(); } catch { /* déjà fermée */ }
       }
     }
-  }, opts.heartbeatMs ?? 20_000);
+  }, heartbeatMs);
   heartbeat.unref();
 
   app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });

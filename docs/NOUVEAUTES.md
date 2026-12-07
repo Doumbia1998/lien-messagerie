@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.15.3
+
+- **Mises à jour plus rapides** : le fichier de mise à jour est bien plus léger. Si le réseau coupe, le téléchargement reprend tout seul là où il s'était arrêté, et tu peux continuer à utiliser l'appli pendant ce temps.
+- **Connexion plus stable** : avec un réseau lent, l'appli reste connectée au lieu de se reconnecter sans arrêt : le point en haut à droite reste vert.
+
 ## 1.15.2
 
 <!-- propriétaire seulement -->

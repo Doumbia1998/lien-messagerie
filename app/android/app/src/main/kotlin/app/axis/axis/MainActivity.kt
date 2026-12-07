@@ -64,6 +64,20 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/update").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                    "start" -> result.success(ApkUpdate.start(this, call.argument<String>("url")!!, call.argument<String>("file")!!, call.argument<String>("title") ?: "Axis Free"))
+                    "query" -> result.success(ApkUpdate.query(this, (call.argument<Number>("id")!!).toLong()))
+                    "cancel" -> { ApkUpdate.cancel(this, (call.argument<Number>("id")!!).toLong()); result.success(null) }
+                    "install" -> result.success(ApkUpdate.install(this, call.argument<String>("path")!!, call.argument<String>("sha256")))
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("update", e.message ?: e.toString(), null)
+            }
+        }
         handle(intent)
     }
 

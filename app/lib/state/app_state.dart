@@ -202,6 +202,9 @@ class AppState extends ChangeNotifier {
   dynamic _ws;
   Timer? _reconnect;
   int _backoff = 1;
+  /// Dernière trame reçue du serveur : sert à repérer une connexion morte sans couper une connexion lente.
+  DateTime _lastFrame = DateTime.now();
+  Timer? _keepAlive;
 
   bool get hasAccount => identity != null && myId != null;
   bool hasBackup = true; // mis à jour après connexion (/api/me)
@@ -825,13 +828,21 @@ class AppState extends ChangeNotifier {
     if (_connecting) return;
     _connecting = true;
     try {
-      await _connectOnce();
+      // Garde-fou : une connexion qui n'aboutit pas en 60 s est abandonnée puis relancée,
+      // au lieu de laisser le point orange indéfiniment.
+      await _connectOnce().timeout(const Duration(seconds: 60), onTimeout: () {
+        debugPrint('Connexion trop longue : nouvelle tentative');
+        _connGen++; // la tentative abandonnée ne doit plus rien ouvrir
+        _scheduleReconnect();
+      });
     } finally {
       _connecting = false;
     }
   }
 
+  int _connGen = 0;
   Future<void> _connectOnce() async {
+    final gen = ++_connGen;
     status = ConnectionStatus.connecting;
     notifyListeners();
     try {
@@ -853,12 +864,25 @@ class AppState extends ChangeNotifier {
       await loadChatFilters();
       await _wsSub?.cancel();
       final ws = api!.openSocket();
+      // On attend que la connexion soit vraiment ouverte avant d'afficher « Connecté ».
+      try {
+        await ws.ready.timeout(const Duration(seconds: 20));
+      } catch (_) {
+        unawaited(ws.sink.close().catchError((_) => null));
+        rethrow;
+      }
+      if (gen != _connGen) {
+        unawaited(ws.sink.close().catchError((_) => null)); // tentative abandonnée entre-temps
+        return;
+      }
       _ws = ws;
+      _lastFrame = DateTime.now();
       _wsSub = ws.stream.listen(_onFrame, onDone: () {
         if (_ws == ws) _scheduleReconnect();
       }, onError: (_) {
         if (_ws == ws) _scheduleReconnect();
       });
+      _startKeepAlive();
       status = ConnectionStatus.online;
       _backoff = 1;
       for (final f in _pendingSignals) {
@@ -872,7 +896,7 @@ class AppState extends ChangeNotifier {
       if (pt != null) unawaited(api!.putJson('/api/me/push', {'token': pt, 'platform': 'android'}).catchError((_) => null));
     } catch (e) {
       debugPrint('Connexion impossible : $e');
-      _scheduleReconnect();
+      if (gen == _connGen) _scheduleReconnect();
     }
     notifyListeners();
   }
@@ -886,7 +910,27 @@ class AppState extends ChangeNotifier {
     _backoff = (_backoff * 2).clamp(1, 60);
   }
 
+  /// Toutes les 25 s (appli ouverte) : petit signe de vie au serveur. Sans aucune nouvelle du serveur
+  /// depuis 75 s, la connexion est morte (réseau changé, 4G perdue) : on la rouvre. On ne coupe jamais
+  /// une connexion simplement lente, ce qui faisait passer le point à l'orange pour rien.
+  void _startKeepAlive() {
+    _keepAlive?.cancel();
+    _keepAlive = Timer.periodic(const Duration(seconds: 25), (_) async {
+      final ws = _ws;
+      if (ws == null || status != ConnectionStatus.online || !inForeground) return;
+      if (DateTime.now().difference(_lastFrame) > const Duration(seconds: 75)) {
+        await _disconnect();
+        _reconnectNow();
+        return;
+      }
+      try {
+        ws.sink.add(jsonEncode({'type': 'ping'}));
+      } catch (_) {}
+    });
+  }
+
   Future<void> _disconnect() async {
+    _keepAlive?.cancel();
     _reconnect?.cancel();
     await _wsSub?.cancel();
     await _ws?.sink.close();
@@ -895,6 +939,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _onFrame(dynamic raw) async {
+    _lastFrame = DateTime.now();
     final frame = jsonDecode(raw as String) as Map<String, dynamic>;
     if (frame['type'] == 'signal') return _onSignal(frame['from'] as String, Map<String, dynamic>.from(frame['data']));
     // L'appel reste en attente sur le serveur : on continue de sonner, on n'abandonne pas.
@@ -1333,8 +1378,10 @@ class AppState extends ChangeNotifier {
     try {
       ws.sink.add(jsonEncode({'type': 'ping'}));
     } catch (_) {}
-    Timer(const Duration(seconds: 4), () async {
-      if (_ws != ws || (_lastPong != null && !_lastPong!.isBefore(sentAt))) return;
+    // 10 s : en 4G chargée, la réponse met parfois plusieurs secondes ; n'importe quelle trame reçue
+    // depuis la question prouve aussi que la connexion vit.
+    Timer(const Duration(seconds: 10), () async {
+      if (_ws != ws || (_lastPong != null && !_lastPong!.isBefore(sentAt)) || !_lastFrame.isBefore(sentAt)) return;
       await _disconnect();
       _reconnectNow();
     });

@@ -67,8 +67,13 @@ jobs:
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyPassword=%s\nkeyAlias=%s\n' "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" > app/android/key.properties
       - run: cd app && flutter build apk --release
       - run: mv app/build/app/outputs/flutter-apk/app-release.apk AxisFree-android.apk
+      # APK légère pour les téléphones 64 bits (presque tous) : bien plus rapide à télécharger en 4G.
+      # Même numéro de version que l'APK complète (pas de --split-per-abi, qui le modifierait).
+      - run: cd app && flutter build apk --release --target-platform android-arm64
+      - run: mv app/build/app/outputs/flutter-apk/app-release.apk AxisFree-android-arm64.apk
+      - run: ls -lh AxisFree-android*.apk
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: AxisFree-android.apk }
+        with: { name: android, path: AxisFree-android*.apk }
 
   windows:
     name: Windows
@@ -198,6 +203,7 @@ jobs:
           body_path: release-notes.md
           files: |
             AxisFree-android.apk
+            AxisFree-android-arm64.apk
             AxisFree-windows.zip
             AxisFree-macos.zip
             AxisFree-ios-unsigned.ipa
