@@ -21,6 +21,19 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.8', [
+    NewsItem(Icons.storefront_rounded, 'Axis Store (bêta)',
+        'La boutique d’Axis Free : touche l’icône boutique en haut de l’écran. Produits classés par catégories, avec photo, '
+            'prix en CFA et étiquette « Nouveauté ! », panier, et un bouton pour écrire au vendeur.'),
+    NewsItem(Icons.add_business_rounded, 'Vends tes produits',
+        'Axis Store › Ma boutique : demande à ouvrir ta boutique. Le propriétaire d’Axis Free valide ta demande, '
+            'puis vérifie chaque produit avant qu’il soit publié.'),
+    NewsItem(Icons.star_rounded, 'Avis et signalement',
+        'Chaque boutique a des avis de 1 à 5 étoiles et un bouton « Signaler » pour prévenir le propriétaire.'),
+    NewsItem(Icons.account_balance_wallet_rounded, 'Paiement bientôt',
+        'Le paiement par Orange Money, Moov Money ou Wave arrive après la bêta : l’argent sera gardé par Axis Free '
+            'jusqu’à ce que tu confirmes la réception. Pour l’instant, la commande s’envoie au vendeur par message.'),
+  ]),
   NewsRelease('1.14.6', [
     NewsItem(Icons.dark_mode_rounded, 'Mode sombre',
         'Dans Outils › Général, choisis l’apparence : clair, automatique (comme ton téléphone) ou sombre.'),

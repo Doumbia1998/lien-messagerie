@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
 import type { PushSender } from './push.ts';
 import { businessRoutes } from './business.ts';
+import { storeModule } from './store.ts';
 import { storageModule } from './storage.ts';
 import { statusModule } from './status.ts';
 import { livesModule, type LiveKitConfig } from './lives.ts';
@@ -246,6 +247,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const purgeTimer = setInterval(() => { try { statuses.purge(); } catch { /* base fermée */ } }, 10 * 60_000);
   purgeTimer.unref();
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
+  const store = storeModule({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, alertOwners,
+    notify: (id, payload) => deliver(id, payload, false) });
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
   const setDisplayName = (userId: string, raw: unknown) => {
@@ -367,6 +370,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
 
   business.admin(app);
+  store.admin(app);
   storage.admin(app);
   lives.admin(app);
 
@@ -504,6 +508,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.register(async (api) => {
     api.addHook('preHandler', auth);
     business.user(api);
+    store.user(api);
     storage.user(api);
     lives.user(api);
     statuses.routes(api);

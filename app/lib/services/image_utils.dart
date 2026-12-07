@@ -21,6 +21,23 @@ Future<Uint8List> squareThumbnail(Uint8List bytes, {int size = 320}) async {
   return data!.buffer.asUint8List();
 }
 
+/// Photo de produit (Axis Store) : carrée, nette et légère (JPEG, moins de 512 Ko).
+Future<Uint8List> squareJpeg(Uint8List bytes, {int size = 720}) async {
+  final png = await squareThumbnail(bytes, size: size);
+  return compute(_pngToJpeg, png);
+}
+
+Uint8List _pngToJpeg(Uint8List png) {
+  final im = img.decodePng(png)!;
+  var q = 85;
+  var out = Uint8List.fromList(img.encodeJpg(im, quality: q));
+  while (out.length > 480 * 1024 && q > 40) {
+    q -= 15;
+    out = Uint8List.fromList(img.encodeJpg(im, quality: q));
+  }
+  return out;
+}
+
 /// Photo prête à l'envoi : allégée, avec ses dimensions et une mini-vignette floue.
 class PreparedImage {
   final Uint8List bytes;

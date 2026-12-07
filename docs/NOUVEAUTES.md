@@ -2,6 +2,13 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.8
+
+- **Axis Store (bêta)** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Produits classés par catégories, avec photo, prix en CFA et étiquette « Nouveauté ! », panier, et un bouton pour écrire au vendeur.
+- **Vends tes produits** : Axis Store › Ma boutique : demande à ouvrir ta boutique. Le propriétaire d'Axis Free valide ta demande, puis vérifie chaque produit avant qu'il soit publié.
+- **Avis et signalement** : chaque boutique a des avis de 1 à 5 étoiles et un bouton « Signaler » pour prévenir le propriétaire.
+- **Paiement bientôt** : le paiement par Orange Money, Moov Money ou Wave arrive après la bêta : l'argent sera gardé par Axis Free jusqu'à ce que tu confirmes la réception. Pour l'instant, la commande s'envoie au vendeur par message.
+
 ## 1.14.6
 
 - **Mode sombre** : dans Outils › Général, choisis l'apparence : clair, automatique (comme ton téléphone) ou sombre.

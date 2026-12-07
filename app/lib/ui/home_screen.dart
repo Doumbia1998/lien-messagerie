@@ -12,6 +12,7 @@ import 'status_tab.dart';
 import 'update_ui.dart';
 import 'scope.dart';
 import 'storage_screen.dart' show StorageBanner;
+import 'store_screens.dart' show AxisStoreScreen;
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -91,6 +92,12 @@ class HomeScreen extends StatelessWidget {
           ]),
           actions: [
             _StatusDot(state.status),
+            IconButton(
+              tooltip: 'Axis Store',
+              icon: const Icon(Icons.storefront_rounded),
+              onPressed: () => Navigator.push(
+                  context, MaterialPageRoute(settings: const RouteSettings(name: 'axis-store'), builder: (_) => const AxisStoreScreen())),
+            ),
             if (tab == 0)
               PopupMenuButton<String>(
                 onSelected: (v) {

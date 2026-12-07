@@ -60,6 +60,7 @@ export function businessRoutes(deps: BusinessDeps) {
   const adminSettings = () => ({
     businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1', paymentsOpen: paymentsOpen(),
     storagePaymentsOpen: setting('storagePaymentsOpen') === '1', livePaymentsOpen: setting('livePaymentsOpen') === '1',
+    storePaymentsOpen: setting('storePaymentsOpen') === '1',
   });
 
   const ownItem = (req: FastifyRequest) => {
@@ -104,8 +105,9 @@ export function businessRoutes(deps: BusinessDeps) {
       if ('businessPayment' in body) q.putSetting.run('businessPayment', text(body.businessPayment, 1000) ?? '');
       if ('openRegistration' in body) q.putSetting.run('openRegistration', body.openRegistration === true ? '1' : '0');
       // Bêta : chaque paiement reste fermé tant que le propriétaire ne coche pas sa case.
-      // paymentsOpen : activation Business ; storagePaymentsOpen : offres de stockage ; livePaymentsOpen : offre Live.
-      for (const k of ['paymentsOpen', 'storagePaymentsOpen', 'livePaymentsOpen']) {
+      // paymentsOpen : activation Business ; storagePaymentsOpen : offres de stockage ; livePaymentsOpen : offre Live ;
+      // storePaymentsOpen : paiement des achats d'Axis Store.
+      for (const k of ['paymentsOpen', 'storagePaymentsOpen', 'livePaymentsOpen', 'storePaymentsOpen']) {
         if (k in body) q.putSetting.run(k, body[k] === true ? '1' : '0');
       }
       return adminSettings();
