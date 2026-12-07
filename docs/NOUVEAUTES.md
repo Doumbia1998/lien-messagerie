@@ -3,6 +3,10 @@
      Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md. -->
 # Nouveautés d'Axis Free
 
+## 1.15.1
+
+- **Vie privée renforcée** : sur Android, tes discussions ne sont plus copiées dans la sauvegarde automatique Google Drive : elles restent sur ton téléphone. Pour les retrouver sur un nouveau téléphone, utilise la sauvegarde chiffrée d'Axis Free.
+
 ## 1.15.0
 
 - **Axis Store** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Parcours les produits par catégorie, avec photo et prix en CFA, et mets-les dans ton panier.

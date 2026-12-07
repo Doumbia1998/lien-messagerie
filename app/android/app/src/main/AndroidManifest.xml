@@ -23,9 +23,15 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <!-- Pas de sauvegarde automatique Android vers Google Drive : l'historique des discussions est
+         gardé déchiffré sur le téléphone, il ne doit pas partir chez Google. La sauvegarde chiffrée
+         d'Axis Free (Outils) reste disponible. -->
     <application
         android:label="Axis Free"
         android:name="${applicationName}"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        tools:replace="android:allowBackup"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

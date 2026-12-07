@@ -37,6 +37,7 @@ const app = await buildApp({
   adminToken,
   maxBlobBytes: Number(process.env.AXIS_MAX_UPLOAD_MB ?? 50) * 1024 * 1024,
   logger: true,
+  logLevel: process.env.AXIS_LOG_LEVEL?.trim() || undefined,
   webDir: process.env.AXIS_WEB_DIR,
   turnSecret: process.env.AXIS_TURN_SECRET,
   turnUrls: process.env.AXIS_TURN_URLS?.split(',').map((u) => u.trim()).filter(Boolean),
@@ -49,3 +50,4 @@ const app = await buildApp({
 
 const port = Number(process.env.PORT ?? 8080);
 await app.listen({ port, host: process.env.HOST ?? '0.0.0.0' });
+console.log(`Axis Free : serveur prêt sur le port ${port}.`);

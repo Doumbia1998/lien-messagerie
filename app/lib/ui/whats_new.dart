@@ -24,6 +24,11 @@ class NewsRelease {
 /// Seulement les fonctionnalités, en mots simples : rien de technique ni de réservé au propriétaire
 /// (serveur, Firebase, LiveKit, réglages des paiements, erreurs…). Ça, c'est dans [ownerNewsReleases].
 const newsReleases = [
+  NewsRelease('1.15.1', [
+    NewsItem(Icons.shield_outlined, 'Vie privée renforcée',
+        'Sur Android, tes discussions ne sont plus copiées dans la sauvegarde automatique Google Drive : '
+            'elles restent sur ton téléphone. Pour les retrouver sur un nouveau téléphone, utilise la sauvegarde chiffrée d’Axis Free.'),
+  ]),
   NewsRelease('1.15.0', [
     NewsItem(Icons.storefront_rounded, 'Axis Store',
         'La boutique d’Axis Free : touche l’icône boutique en haut de l’écran. Parcours les produits par catégorie, '
@@ -99,6 +104,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.15.1', [
+    NewsItem(Icons.shield_outlined, 'Vie privée',
+        'Android : sauvegarde automatique Google Drive désactivée (allowBackup=false), l’historique déchiffré ne part plus chez Google. '
+            'Serveur : les journaux n’écrivent plus le jeton de connexion ni l’adresse IP, et seulement les avertissements et erreurs '
+            '(AXIS_LOG_LEVEL=info pour tout voir). Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.15.0', [
     NewsItem(Icons.storefront_outlined, 'Axis Store (bêta)',
         'Espace propriétaire › Axis Store : valider, refuser ou suspendre les boutiques, publier ou refuser chaque produit '
