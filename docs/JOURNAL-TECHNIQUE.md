@@ -2,6 +2,12 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.15.0
+
+- **Axis Store (bêta)** : Espace propriétaire › Axis Store : valider, refuser ou suspendre les boutiques, publier ou refuser chaque produit (un produit modifié repasse en vérification), traiter les signalements et suivre les commandes. Une alerte arrive pour chaque demande, produit, signalement ou commande.
+- **Paiement d'Axis Store en pause** : nouvelle case « Paiement d'Axis Store », décochée par défaut : les clients voient « Pas disponible pour le moment » et envoient leur commande au vendeur par message. Cochée : paiement Orange Money, Moov Money ou Wave, argent bloqué jusqu'à la réception confirmée par l'acheteur, puis reversé au vendeur moins la commission (8 % par défaut, réglable).
+- **Serveur** : nouveau module server/src/store.ts : tables store_shops, store_products, store_reviews, store_reports, store_orders ; photos dans data/store/. Faire Redeploy dans Coolify.
+
 ## 1.14.9
 
 - **Nouveautés séparées** : les utilisateurs ne voient plus que les fonctionnalités, en mots simples. Le détail technique et ce qui concerne le propriétaire est rangé dans ce journal.

@@ -10,6 +10,7 @@ import '../state/app_state.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
 import 'storage_screen.dart' show storageSize;
+import 'store_screens.dart' show OwnerStoreScreen, storeName;
 import 'whats_new.dart' show WhatsNewScreen, ownerNewsReleases;
 
 /// Espace propriétaire : invitations et comptes du serveur, sans passer par le terminal.
@@ -41,6 +42,8 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
   bool _paymentsOpen = false; // activation Business
   bool _storagePaymentsOpen = false;
   bool _livePaymentsOpen = false;
+  bool _storePaymentsOpen = false; // achats d'Axis Store
+  Map<String, dynamic>? _store; // Axis Store : demandes en attente
   Map<String, dynamic>? _storage; // espace gratuit, offres, texte de paiement
   Map<String, dynamic>? _lives; // Lives : LiveKit, prix et remise de l'offre Live, spectateurs
   bool _loading = true;
@@ -63,7 +66,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
       List biz = const [];
       String? payment;
       var open = false;
-      var paymentsOpen = false, storagePaymentsOpen = false, livePaymentsOpen = false;
+      var paymentsOpen = false, storagePaymentsOpen = false, livePaymentsOpen = false, storePaymentsOpen = false;
       try {
         biz = await state.ownerCall('GET', '/api/admin/businesses') as List;
         final st = await state.ownerCall('GET', '/api/admin/settings');
@@ -72,11 +75,16 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
         paymentsOpen = st['paymentsOpen'] == true;
         storagePaymentsOpen = st['storagePaymentsOpen'] == true;
         livePaymentsOpen = st['livePaymentsOpen'] == true;
+        storePaymentsOpen = st['storePaymentsOpen'] == true;
       } catch (_) {} // serveur pas encore à jour
       Map<String, dynamic>? storage;
       try {
         storage = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/storage'));
       } catch (_) {}
+      Map<String, dynamic>? store;
+      try {
+        store = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/store'));
+      } catch (_) {} // serveur pas encore à jour
       Map<String, dynamic>? lives;
       try {
         lives = Map<String, dynamic>.from(await state.ownerCall('GET', '/api/admin/lives'));
@@ -93,6 +101,8 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
         _paymentsOpen = paymentsOpen;
         _storagePaymentsOpen = storagePaymentsOpen;
         _livePaymentsOpen = livePaymentsOpen;
+        _storePaymentsOpen = storePaymentsOpen;
+        _store = store;
         _storage = storage;
         _loading = false;
       });
@@ -265,6 +275,21 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
     await _saveStorage({'plans': plans});
   }
 
+  /// Axis Store : ce qui attend le propriétaire (boutiques, produits, signalements, commandes).
+  String _storePending(Map<String, dynamic> s) {
+    final shops = (s['shops'] as List).where((x) => x['status'] == 'pending').length;
+    final products = (s['pendingProducts'] as List).length;
+    final reports = (s['reports'] as List).length;
+    final orders = (s['orders'] as List).where((o) => o['status'] == 'awaiting_payment' || o['status'] == 'received').length;
+    final parts = [
+      if (shops > 0) '$shops boutique(s) à valider',
+      if (products > 0) '$products produit(s) à vérifier',
+      if (reports > 0) '$reports signalement(s)',
+      if (orders > 0) '$orders commande(s) à traiter',
+    ];
+    return parts.isEmpty ? 'Rien en attente' : parts.join(' · ');
+  }
+
   /// Case à cocher d'un paiement (stockage, Live, Business), enregistrée aussitôt sur le serveur.
   Widget _paymentSwitch({
     required IconData icon,
@@ -286,7 +311,7 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
             // Un serveur pas encore mis à jour ignore ce réglage : on le dit au lieu de faire semblant.
             if (r is! Map || r[key] == null) {
               if (mounted) {
-                showError(context, 'Le serveur n’est pas encore à jour (version 1.14.4 ou plus récente nécessaire). '
+                showError(context, 'Le serveur n’est pas encore à jour. '
                     'Fais « Redeploy » dans Coolify, puis réessaie.');
               }
               return;
@@ -805,6 +830,18 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   ),
                   const Divider(),
                 ],
+                _Header(storeName),
+                ListTile(
+                  leading: const Icon(Icons.storefront_outlined),
+                  title: const Text('Boutiques, produits et commandes'),
+                  subtitle: Text(_store == null ? 'Serveur pas encore à jour : fais « Redeploy » dans Coolify' : _storePending(_store!)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async {
+                    await Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerStoreScreen()));
+                    _load();
+                  },
+                ),
+                const Divider(),
                 _Header('Paiements'),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
@@ -838,6 +875,15 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   key: 'paymentsOpen',
                   value: _paymentsOpen,
                   set: (v) => _paymentsOpen = v,
+                ),
+                _paymentSwitch(
+                  icon: Icons.shopping_basket_outlined,
+                  title: 'Paiement d’$storeName',
+                  on: 'Activé : les clients paient par Orange Money, Moov Money ou Wave ; l’argent est reversé au vendeur après réception',
+                  off: 'Pas disponible pour le moment : les clients écrivent au vendeur par message',
+                  key: 'storePaymentsOpen',
+                  value: _storePaymentsOpen,
+                  set: (v) => _storePaymentsOpen = v,
                 ),
                 const Divider(),
                 _Header('Inscriptions'),

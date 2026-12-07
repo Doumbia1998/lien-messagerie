@@ -3,6 +3,13 @@
      Seulement les fonctionnalités, en mots simples. Le technique va dans docs/JOURNAL-TECHNIQUE.md. -->
 # Nouveautés d'Axis Free
 
+## 1.15.0
+
+- **Axis Store** : la boutique d'Axis Free : touche l'icône boutique en haut de l'écran. Parcours les produits par catégorie, avec photo et prix en CFA, et mets-les dans ton panier.
+- **Écris au vendeur** : une question sur un produit ? Touche « Contacter le vendeur » : la discussion s'ouvre directement dans Axis Free.
+- **Vends tes produits** : dans Axis Store, ouvre « Ma boutique » pour demander à vendre. Une fois ta boutique acceptée, ajoute tes produits avec une photo et un prix.
+- **Avis sur les boutiques** : donne une note de 1 à 5 étoiles aux boutiques, et signale ce qui ne va pas.
+
 ## 1.14.9
 
 - **Nouveautés plus simples** : cette liste ne montre plus que ce qui change pour toi, expliqué simplement.

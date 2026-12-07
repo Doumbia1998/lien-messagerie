@@ -616,6 +616,9 @@ class AppState extends ChangeNotifier {
   /// Augmente quand l'offre Live change (paiement validé ou refusé) : les écrans se rechargent.
   int liveVersion = 0;
 
+  /// Axis Store : augmente quand une boutique, un produit ou une commande change (écrans rechargés).
+  int storeVersion = 0;
+
   /// Dernier refus d'un spectateur faute de place, pour le diffuseur (« limite atteinte »).
   final liveFull = ValueNotifier<Map<String, dynamic>?>(null);
 
@@ -770,6 +773,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<dynamic> ownerCall(String method, String path, [Object? body]) => api!.owner(method, path, ownerSecret!, body);
+  Future<Uint8List> ownerBytes(String path) => api!.ownerBytes(path, ownerSecret!);
 
   Future<void> logoutAndWipe({bool eraseHistory = false}) async {
     await calls.hangup();
@@ -914,6 +918,15 @@ class AppState extends ChangeNotifier {
         _scheduleStatusRefresh();
       } else if (payload['kind'] == 'storage-request') {
         await _onOwnerAlert(payload);
+      } else if (payload['kind'] == 'store-alert') {
+        // Axis Store : demande de boutique, produit à vérifier, signalement ou commande.
+        ownerVersion++;
+        storeVersion++;
+        notifyListeners();
+        await notifier.showOwnerAlert(title: '${payload['title'] ?? 'Axis Store'}', body: '${payload['body'] ?? ''}');
+      } else if (payload['kind'] == 'store') {
+        storeVersion++;
+        notifyListeners();
       } else if (payload['kind'] == 'live') {
         await _onLiveEvent(payload);
       } else if (payload['kind'] == 'live-full') {

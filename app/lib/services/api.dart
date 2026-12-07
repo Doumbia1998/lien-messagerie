@@ -52,6 +52,13 @@ class Api {
     return _handle(await http.Response.fromStream(await req.send()));
   }
 
+  /// Fichier réservé au propriétaire (ex. photo d'un produit à vérifier).
+  Future<Uint8List> ownerBytes(String path, String secret) async {
+    final r = await http.get(Uri.parse('$baseUrl$path'), headers: {'authorization': 'Bearer $secret'});
+    if (r.statusCode >= 400) throw ApiException(r.statusCode, 'Indisponible');
+    return r.bodyBytes;
+  }
+
   Future<Uint8List> getBytes(String path) async {
     final r = await http.get(Uri.parse('$baseUrl$path'), headers: {'authorization': 'Bearer $token'});
     if (r.statusCode >= 400) throw ApiException(r.statusCode, 'Indisponible');

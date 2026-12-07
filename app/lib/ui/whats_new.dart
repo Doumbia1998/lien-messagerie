@@ -24,6 +24,17 @@ class NewsRelease {
 /// Seulement les fonctionnalités, en mots simples : rien de technique ni de réservé au propriétaire
 /// (serveur, Firebase, LiveKit, réglages des paiements, erreurs…). Ça, c'est dans [ownerNewsReleases].
 const newsReleases = [
+  NewsRelease('1.15.0', [
+    NewsItem(Icons.storefront_rounded, 'Axis Store',
+        'La boutique d’Axis Free : touche l’icône boutique en haut de l’écran. Parcours les produits par catégorie, '
+            'avec photo et prix en CFA, et mets-les dans ton panier.'),
+    NewsItem(Icons.chat_rounded, 'Écris au vendeur',
+        'Une question sur un produit ? Touche « Contacter le vendeur » : la discussion s’ouvre directement dans Axis Free.'),
+    NewsItem(Icons.add_business_rounded, 'Vends tes produits',
+        'Dans Axis Store, ouvre « Ma boutique » pour demander à vendre. Une fois ta boutique acceptée, ajoute tes produits avec une photo et un prix.'),
+    NewsItem(Icons.star_rounded, 'Avis sur les boutiques',
+        'Donne une note de 1 à 5 étoiles aux boutiques, et signale ce qui ne va pas.'),
+  ]),
   NewsRelease('1.14.9', [
     NewsItem(Icons.auto_awesome_rounded, 'Nouveautés plus simples',
         'Cette liste ne montre plus que ce qui change pour toi, expliqué simplement.'),
@@ -88,6 +99,19 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.15.0', [
+    NewsItem(Icons.storefront_outlined, 'Axis Store (bêta)',
+        'Espace propriétaire › Axis Store : valider, refuser ou suspendre les boutiques, publier ou refuser chaque produit '
+            '(un produit modifié repasse en vérification), traiter les signalements et suivre les commandes. '
+            'Une alerte arrive pour chaque demande, produit, signalement ou commande.'),
+    NewsItem(Icons.lock_clock_outlined, 'Paiement d’Axis Store en pause',
+        'Nouvelle case « Paiement d’Axis Store », décochée par défaut : les clients voient « Pas disponible pour le moment » '
+            'et envoient leur commande au vendeur par message. Cochée : paiement Orange Money, Moov Money ou Wave, argent bloqué '
+            'jusqu’à la réception confirmée par l’acheteur, puis reversé au vendeur moins la commission (8 % par défaut, réglable).'),
+    NewsItem(Icons.dns_outlined, 'Serveur',
+        'Nouveau module server/src/store.ts : tables store_shops, store_products, store_reviews, store_reports, store_orders ; '
+            'photos dans data/store/. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.14.9', [
     NewsItem(Icons.article_outlined, 'Nouveautés séparées',
         'Les utilisateurs ne voient plus que les fonctionnalités, en mots simples. Le détail technique et ce qui concerne '

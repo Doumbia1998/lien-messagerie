@@ -16,6 +16,7 @@ import 'wake_guide.dart';
 import 'whats_new.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
+import 'store_screens.dart' show AxisStoreScreen;
 
 /// Onglet Outils : profil, notifications, connexion, appareil.
 class ToolsTab extends StatefulWidget {
@@ -272,6 +273,14 @@ class _ToolsTabState extends State<ToolsTab> {
           title: Text(state.hasPhone ? 'Changer mon numéro' : 'Ajouter mon numéro de téléphone'),
           subtitle: const Text('Pour que tes contacts te trouvent. Le serveur n’en garde qu’une empreinte.'),
           onTap: _setPhone,
+        ),
+        ListTile(
+          leading: const Icon(Icons.shopping_basket_outlined),
+          title: const Text('Axis Store (bêta)'),
+          subtitle: const Text('Acheter, ou vendre tes produits dans ta propre boutique'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+              context, MaterialPageRoute(settings: const RouteSettings(name: 'axis-store'), builder: (_) => const AxisStoreScreen())),
         ),
         ListTile(
           leading: const Icon(Icons.storefront_outlined),

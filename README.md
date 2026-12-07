@@ -27,6 +27,7 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [ ] Appels de groupe (LiveKit)
 - [ ] Confidentialité persistante (MLS ou Signal), plusieurs appareils, sauvegarde chiffrée (phase 4)
 - [x] Notifications push (Android, via Firebase)
+- [x] Axis Store (bêta) : boutiques validées par le propriétaire, produits vérifiés avant publication, catégories, panier, avis, signalement ; paiement Mobile Money en pause (Espace propriétaire > Paiements)
 - [x] Version bêta : paiements (stockage, Business) fermés par défaut, 1 Go gratuit pour tous ; le propriétaire les ouvre dans Espace propriétaire > Paiements
 
 Le fonctionnement du chiffrement est décrit dans [docs/PROTOCOLE.md](docs/PROTOCOLE.md).
