@@ -29,6 +29,12 @@ const newsReleases = [
         'Si le réveil des téléphones est désactivé, l’Espace propriétaire dit précisément quel fichier a été collé par erreur '
             'et où trouver le bon (clé privée du compte de service).'),
   ]),
+  NewsRelease('1.14.6', [
+    NewsItem(Icons.dark_mode_rounded, 'Mode sombre',
+        'Dans Outils › Général, choisis l’apparence : clair, automatique (comme ton téléphone) ou sombre.'),
+    NewsItem(Icons.palette_rounded, 'Style Gradient ou Neutre',
+        'Gradient garde les couleurs d’Axis Free avec une barre du haut en dégradé ; Neutre donne des fonds gris plus sobres.'),
+  ]),
   NewsRelease('1.14.5', [
     NewsItem(Icons.volume_up_rounded, 'Son plus fort',
         'Les vocaux et les appels s’entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, '

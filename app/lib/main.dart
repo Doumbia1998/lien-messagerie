@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'config.dart';
 import 'services/app_lock.dart';
+import 'services/appearance.dart';
 import 'state/app_state.dart';
 import 'ui/app_lock_ui.dart';
 import 'ui/call_screen.dart';
@@ -39,27 +40,32 @@ void main() {
     ..init();
   // Verrouillage à l'ouverture (facultatif) : lu avant d'afficher quoi que ce soit.
   AppLock.instance.load();
+  // Mode sombre et style choisis dans Outils › Général.
+  Appearance.instance.load();
   runApp(AppScope(notifier: state, child: const AxisApp()));
 }
 
 class AxisApp extends StatelessWidget {
   const AxisApp({super.key});
 
-  ThemeData _theme(Brightness b) => ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: brandSeed, brightness: b, dynamicSchemeVariant: DynamicSchemeVariant.fidelity),
-        inputDecorationTheme: const InputDecorationTheme(border: OutlineInputBorder()),
-      );
-
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
+    return ListenableBuilder(
+      listenable: Appearance.instance,
+      builder: (context, _) => _app(state),
+    );
+  }
+
+  Widget _app(AppState state) {
+    final look = Appearance.instance;
     return MaterialApp(
       title: appName,
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: _theme(Brightness.light),
-      darkTheme: _theme(Brightness.dark),
+      theme: look.theme(Brightness.light),
+      darkTheme: look.theme(Brightness.dark),
+      themeMode: look.mode,
       builder: (context, child) => Stack(children: [
         if (child != null) child,
         AppLockOverlay(ready: state.ready, active: state.hasAccount),

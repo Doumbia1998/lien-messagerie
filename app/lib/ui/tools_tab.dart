@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../config.dart';
 import '../services/image_utils.dart';
 import '../services/app_lock.dart';
+import '../services/appearance.dart';
 import '../services/updater.dart';
 import 'app_lock_ui.dart';
 import 'business_screens.dart';
@@ -287,6 +288,9 @@ class _ToolsTabState extends State<ToolsTab> {
           onTap: _owner,
         ),
         const Divider(),
+        _Section('Général'),
+        const _AppearanceSettings(),
+        const Divider(),
         _Section('Notifications'),
         if (state.notifier.webNeedsPermission)
           ListTile(
@@ -435,4 +439,58 @@ class _Section extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
         child: Text(title, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w600)),
       );
+}
+
+/// Outils › Général : mode sombre (clair, automatique, sombre) et style (Gradient, Neutre).
+class _AppearanceSettings extends StatelessWidget {
+  const _AppearanceSettings();
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Appearance.instance;
+    return ListenableBuilder(
+      listenable: look,
+      builder: (context, _) => Column(children: [
+        ListTile(
+          leading: const Icon(Icons.contrast),
+          title: const Text('Mode sombre'),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<ThemeMode>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), tooltip: 'Clair'),
+                  ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.brightness_auto_outlined), tooltip: 'Automatique (comme le téléphone)'),
+                  ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), tooltip: 'Sombre'),
+                ],
+                selected: {look.mode},
+                onSelectionChanged: (v) => look.setMode(v.first),
+              ),
+            ),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.lightbulb_outline),
+          title: const Text('Style'),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<AppStyle>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: AppStyle.gradient, label: Text('Gradient')),
+                  ButtonSegment(value: AppStyle.neutral, label: Text('Neutre')),
+                ],
+                selected: {look.style},
+                onSelectionChanged: (v) => look.setStyle(v.first),
+              ),
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
 }
