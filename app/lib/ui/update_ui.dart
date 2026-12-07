@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MissingPluginException, PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:ota_update/ota_update.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -214,77 +215,124 @@ class _DownloadDialog extends StatefulWidget {
 }
 
 class _DownloadDialogState extends State<_DownloadDialog> {
-  StreamSubscription<OtaEvent>? _sub;
-  double? _progress;
-  String _status = 'Téléchargement…';
-  bool _done = false;
+  StreamSubscription<UpdateProgress>? _sub;
+  StreamSubscription<OtaEvent>? _otaSub;
+  UpdateProgress _p = const UpdateProgress('downloading');
 
   @override
   void initState() {
     super.initState();
-    try {
-      _sub = Updater.downloadAndInstall(widget.rel).listen(_onEvent, onError: (Object e) => _fail('$e'));
-    } catch (e) {
-      _fail('$e');
-    }
+    _start();
   }
 
-  void _onEvent(OtaEvent e) {
-    if (!mounted) return;
-    switch (e.status) {
-      case OtaStatus.DOWNLOADING:
-        setState(() => _progress = (double.tryParse(e.value ?? '') ?? 0) / 100);
-      case OtaStatus.INSTALLING:
-      case OtaStatus.INSTALLATION_DONE:
-        setState(() {
-          _progress = 1;
-          _done = true;
-          _status = 'Téléchargé. Touche « Installer » dans la fenêtre d’Android.\n\n'
-              'La première fois, Android peut demander d’autoriser Axis Free à installer des applis : active l’option puis reviens.';
-        });
-      case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
-        _fail('Autorise Axis Free à installer des applis (Paramètres > Applis > Axis Free > Installer des applis inconnues), puis réessaie.');
-      case OtaStatus.CHECKSUM_ERROR:
-        _fail('Le fichier téléchargé est corrompu. Réessaie plus tard.');
-      case OtaStatus.ALREADY_RUNNING_ERROR:
-        setState(() => _status = 'Téléchargement déjà en cours…');
-      default:
-        _fail(e.value ?? 'Erreur inconnue');
-    }
+  /// Téléchargement laissé « en fond » : il continue et ouvre l'installeur tout seul à la fin.
+  static StreamSubscription<UpdateProgress>? _background;
+
+  void _start() {
+    _background?.cancel();
+    _background = null;
+    _sub?.cancel();
+    setState(() => _p = const UpdateProgress('downloading'));
+    _sub = Updater.download(widget.rel).listen((p) {
+      if (mounted) setState(() => _p = p);
+    }, onError: (Object e) {
+      // Gestionnaire de téléchargements d'Android indisponible : ancienne méthode.
+      if (e is MissingPluginException || (e is PlatformException && _p.bytes == 0)) {
+        _startOta();
+      } else if (mounted) {
+        setState(() => _p = UpdateProgress('failed', error: '$e'));
+      }
+    });
   }
 
-  void _fail(String msg) {
-    if (!mounted) return;
-    setState(() {
-      _done = true;
-      _status = 'La mise à jour a échoué : $msg';
+  void _startOta() {
+    _otaSub = Updater.downloadWithOta(widget.rel).listen((e) {
+      if (!mounted) return;
+      setState(() {
+        _p = switch (e.status) {
+          OtaStatus.DOWNLOADING => UpdateProgress('downloading', bytes: (double.tryParse(e.value ?? '') ?? 0).round(), total: 100),
+          OtaStatus.INSTALLING || OtaStatus.INSTALLATION_DONE => const UpdateProgress('installing'),
+          OtaStatus.PERMISSION_NOT_GRANTED_ERROR => const UpdateProgress('permission'),
+          OtaStatus.ALREADY_RUNNING_ERROR => _p,
+          _ => const UpdateProgress('failed', error: 'Le téléchargement n’a pas abouti.'),
+        };
+      });
+    }, onError: (Object e) {
+      if (mounted) setState(() => _p = const UpdateProgress('failed', error: 'Le téléchargement n’a pas abouti.'));
     });
   }
 
   @override
   void dispose() {
-    _sub?.cancel();
+    _sub?.cancel(); // le téléchargement continue dans Android : il sera repris à la prochaine recherche
+    _otaSub?.cancel();
     super.dispose();
+  }
+
+  String _mb(int b) => (b / (1024 * 1024)).toStringAsFixed(b < 10 * 1024 * 1024 ? 1 : 0);
+
+  Future<void> _openInBrowser() async {
+    await launchUrl(Uri.parse(widget.rel.apkUrl ?? widget.rel.pageUrl), mode: LaunchMode.externalApplication);
+  }
+
+  void _continueInBackground() {
+    final sub = _sub;
+    if (sub != null) {
+      _sub = null;
+      _background = sub;
+      sub.onData((_) {});
+      sub.onDone(() => _background = null);
+    }
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = _p;
+    final busy = const {'downloading', 'waiting-network', 'retrying', 'verifying'}.contains(p.state);
+    final sizes = p.total > 0 && p.total != 100 ? '${_mb(p.bytes)} / ${_mb(p.total)} Mo' : '';
+    final pct = p.fraction == null ? '' : '${(p.fraction! * 100).floor()} %';
+    final text = switch (p.state) {
+      'downloading' => [pct, sizes].where((x) => x.isNotEmpty).join('  ·  '),
+      'waiting-network' => 'En attente du réseau… Le téléchargement reprendra tout seul là où il s’est arrêté.',
+      'retrying' => 'Connexion instable, nouvel essai… ${pct.isEmpty ? '' : '($pct)'}',
+      'verifying' => 'Vérification du fichier…',
+      'installing' => 'Téléchargé. Touche « Installer » dans la fenêtre d’Android. Tes discussions sont conservées.',
+      'permission' => 'Autorise Axis Free à installer des applis (Android vient d’ouvrir le réglage), '
+          'reviens ici puis touche « Installer ».',
+      _ => 'La mise à jour n’a pas pu se télécharger (${p.error ?? 'réseau'}). '
+          'Réessaie, ou télécharge-la avec ton navigateur.',
+    };
     return AlertDialog(
       title: Text('Mise à jour ${widget.rel.version}'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        LinearProgressIndicator(value: _progress),
-        const SizedBox(height: 8),
-        if (_progress != null && !_done) Text('${(_progress! * 100).round()} %'),
-        if (_done || _progress == null) Text(_status),
+        if (busy) LinearProgressIndicator(value: p.state == 'verifying' ? null : p.fraction),
+        if (busy) const SizedBox(height: 8),
+        Text(text),
+        if (busy && p.state != 'verifying') ...[
+          const SizedBox(height: 8),
+          Text('Tu peux utiliser l’appli pendant ce temps : le téléchargement continue.',
+              style: Theme.of(context).textTheme.bodySmall),
+        ],
       ]),
       actions: [
-        TextButton(
-          onPressed: () async {
-            if (!_done) await OtaUpdate().cancel();
-            if (context.mounted) Navigator.pop(context);
-          },
-          child: Text(_done ? 'Fermer' : 'Annuler'),
-        ),
+        if (p.state == 'failed')
+          TextButton(onPressed: _openInBrowser, child: const Text('Navigateur')),
+        if (busy)
+          TextButton(
+            onPressed: () async {
+              _sub?.cancel();
+              _otaSub?.cancel();
+              await Updater.cancelDownload();
+              if (_otaSub != null) await OtaUpdate().cancel().catchError((_) {});
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: const Text('Annuler'),
+          ),
+        if (busy && _otaSub == null) FilledButton(onPressed: _continueInBackground, child: const Text('Continuer en fond')),
+        if (p.state == 'failed') FilledButton(onPressed: _start, child: const Text('Réessayer')),
+        if (p.state == 'permission') FilledButton(onPressed: _start, child: const Text('Installer')),
+        if (p.state == 'installing') TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fermer')),
       ],
     );
   }

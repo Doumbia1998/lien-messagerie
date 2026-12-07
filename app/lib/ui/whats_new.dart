@@ -31,6 +31,13 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.15.3', [
+    NewsItem(Icons.system_update_rounded, 'Mises à jour plus rapides',
+        'Le fichier de mise à jour est bien plus léger. Si le réseau coupe, le téléchargement reprend tout seul là où il s’était arrêté, '
+            'et tu peux continuer à utiliser l’appli pendant ce temps.'),
+    NewsItem(Icons.wifi_rounded, 'Connexion plus stable',
+        'Avec un réseau lent, l’appli reste connectée au lieu de se reconnecter sans arrêt : le point en haut à droite reste vert.'),
+  ]),
   NewsRelease('1.15.0', [
     NewsItem(Icons.storefront_rounded, 'Axis Store',
         'La boutique d’Axis Free : touche l’icône boutique en haut de l’écran. Parcours les produits par catégorie, '
@@ -106,6 +113,18 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.15.3', [
+    NewsItem(Icons.system_update_rounded, 'Mise à jour Android fiable',
+        'Téléchargement par le gestionnaire de téléchargements d’Android (reprise après coupure, continue appli réduite, '
+            'progression dans les notifications), jusqu’à 4 nouvelles tentatives, puis bouton « Navigateur ». Nouvelle APK légère '
+            'AxisFree-android-arm64.apk (téléphones 64 bits) publiée à côté de l’APK complète (171 Mo), choisie automatiquement. '
+            'Les téléphones encore en 1.15.2 ou avant utilisent l’ancienne méthode une dernière fois.'),
+    NewsItem(Icons.wifi_rounded, 'Point de connexion orange',
+        'Causes : le serveur coupait une connexion lente dès qu’un ping restait sans réponse quelques secondes (surtout à '
+            'l’arrivée d’un message), l’appli coupait sa connexion si le serveur ne répondait pas en 4 s, et une requête bloquée '
+            'en 4G laissait la reconnexion figée. Maintenant : coupure seulement après ~1 min sans aucune réponse, vérification de 10 s, '
+            'délai maximum sur chaque requête et sur la reconnexion, signe de vie toutes les 25 s. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.15.2', ownerOnly: true, [
     NewsItem(Icons.speed_outlined, 'Ressources du serveur',
         'Espace propriétaire › État du serveur › Ressources du serveur : processeur, mémoire, disque et trafic du mois du VPS, '

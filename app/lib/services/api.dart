@@ -31,16 +31,21 @@ class Api {
     return body;
   }
 
-  Future<dynamic> get(String path) async => _handle(await http.get(Uri.parse('$baseUrl$path'), headers: _headers));
+  /// Délai maximum d'une petite requête (texte) : sans lui, une requête bloquée en 4G (réseau coupé sans
+  /// erreur) gelait la reconnexion, et le point de connexion restait orange.
+  static const jsonTimeout = Duration(seconds: 25);
+
+  Future<dynamic> get(String path) async =>
+      _handle(await http.get(Uri.parse('$baseUrl$path'), headers: _headers).timeout(jsonTimeout));
 
   Future<dynamic> post(String path, [Object? body]) async =>
-      _handle(await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body ?? {})));
+      _handle(await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body ?? {})).timeout(jsonTimeout));
 
   Future<dynamic> putJson(String path, Object body) async =>
-      _handle(await http.put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)));
+      _handle(await http.put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)).timeout(jsonTimeout));
 
-  Future<dynamic> delete(String path) async =>
-      _handle(await http.delete(Uri.parse('$baseUrl$path'), headers: {if (token != null) 'authorization': 'Bearer $token'}));
+  Future<dynamic> delete(String path) async => _handle(await http
+      .delete(Uri.parse('$baseUrl$path'), headers: {if (token != null) 'authorization': 'Bearer $token'}).timeout(jsonTimeout));
 
   /// Requête du propriétaire du serveur, authentifiée par son secret (AXIS_ADMIN_TOKEN).
   Future<dynamic> owner(String method, String path, String secret, [Object? body]) async {
