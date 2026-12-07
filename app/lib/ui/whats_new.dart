@@ -21,6 +21,11 @@ class NewsRelease {
 
 /// Du plus récent au plus ancien.
 const newsReleases = [
+  NewsRelease('1.14.4', [
+    NewsItem(Icons.toggle_on_rounded, 'Paiements réglables un par un',
+        'Dans l’Espace propriétaire, une case pour chaque paiement : stockage, offre Live et activation Business. '
+            'Tant qu’une case n’est pas cochée, l’offre affiche « Pas disponible pour le moment » et rien n’est demandé.'),
+  ]),
   NewsRelease('1.14.3', [
     NewsItem(Icons.system_update_rounded, 'Mises à jour plus fiables',
         'Plus d’erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, '

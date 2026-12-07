@@ -59,6 +59,7 @@ export function businessRoutes(deps: BusinessDeps) {
   const paymentsOpen = () => setting('paymentsOpen') === '1';
   const adminSettings = () => ({
     businessPayment: setting('businessPayment'), openRegistration: setting('openRegistration') === '1', paymentsOpen: paymentsOpen(),
+    storagePaymentsOpen: setting('storagePaymentsOpen') === '1', livePaymentsOpen: setting('livePaymentsOpen') === '1',
   });
 
   const ownItem = (req: FastifyRequest) => {
@@ -102,8 +103,11 @@ export function businessRoutes(deps: BusinessDeps) {
       const body = (req.body ?? {}) as Record<string, unknown>;
       if ('businessPayment' in body) q.putSetting.run('businessPayment', text(body.businessPayment, 1000) ?? '');
       if ('openRegistration' in body) q.putSetting.run('openRegistration', body.openRegistration === true ? '1' : '0');
-      // Bêta : les paiements (stockage, Business) restent fermés tant que le propriétaire ne les ouvre pas.
-      if ('paymentsOpen' in body) q.putSetting.run('paymentsOpen', body.paymentsOpen === true ? '1' : '0');
+      // Bêta : chaque paiement reste fermé tant que le propriétaire ne coche pas sa case.
+      // paymentsOpen : activation Business ; storagePaymentsOpen : offres de stockage ; livePaymentsOpen : offre Live.
+      for (const k of ['paymentsOpen', 'storagePaymentsOpen', 'livePaymentsOpen']) {
+        if (k in body) q.putSetting.run(k, body[k] === true ? '1' : '0');
+      }
       return adminSettings();
     });
   }

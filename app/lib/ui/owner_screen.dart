@@ -37,7 +37,9 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
   List<Map<String, dynamic>> _businesses = [];
   String? _payment;
   bool _openRegistration = false;
-  bool _paymentsOpen = false;
+  bool _paymentsOpen = false; // activation Business
+  bool _storagePaymentsOpen = false;
+  bool _livePaymentsOpen = false;
   Map<String, dynamic>? _storage; // espace gratuit, offres, texte de paiement
   Map<String, dynamic>? _lives; // Lives : LiveKit, prix et remise de l'offre Live, spectateurs
   bool _loading = true;
@@ -60,13 +62,15 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
       List biz = const [];
       String? payment;
       var open = false;
-      var paymentsOpen = false;
+      var paymentsOpen = false, storagePaymentsOpen = false, livePaymentsOpen = false;
       try {
         biz = await state.ownerCall('GET', '/api/admin/businesses') as List;
         final st = await state.ownerCall('GET', '/api/admin/settings');
         payment = st['businessPayment'] as String?;
         open = st['openRegistration'] == true;
         paymentsOpen = st['paymentsOpen'] == true;
+        storagePaymentsOpen = st['storagePaymentsOpen'] == true;
+        livePaymentsOpen = st['livePaymentsOpen'] == true;
       } catch (_) {} // serveur pas encore à jour
       Map<String, dynamic>? storage;
       try {
@@ -86,6 +90,8 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
         _payment = payment;
         _openRegistration = open;
         _paymentsOpen = paymentsOpen;
+        _storagePaymentsOpen = storagePaymentsOpen;
+        _livePaymentsOpen = livePaymentsOpen;
         _storage = storage;
         _loading = false;
       });
@@ -257,6 +263,39 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
     if (plans.isEmpty) return showError(context, 'Garde au moins une offre');
     await _saveStorage({'plans': plans});
   }
+
+  /// Case à cocher d'un paiement (stockage, Live, Business), enregistrée aussitôt sur le serveur.
+  Widget _paymentSwitch({
+    required IconData icon,
+    required String title,
+    required String on,
+    required String off,
+    required String key,
+    required bool value,
+    required void Function(bool) set,
+  }) =>
+      CheckboxListTile(
+        secondary: Icon(icon),
+        title: Text(title),
+        subtitle: Text(value ? on : off),
+        value: value,
+        onChanged: (v) async {
+          try {
+            final r = await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {key: v == true});
+            // Un serveur pas encore mis à jour ignore ce réglage : on le dit au lieu de faire semblant.
+            if (r is! Map || r[key] == null) {
+              if (mounted) {
+                showError(context, 'Le serveur n’est pas encore à jour (version 1.14.4 ou plus récente nécessaire). '
+                    'Fais « Redeploy » dans Coolify, puis réessaie.');
+              }
+              return;
+            }
+            setState(() => set(r[key] == true));
+          } catch (e) {
+            if (mounted) showError(context, e);
+          }
+        },
+      );
 
   // ---------- Lives ----------
   Future<void> _editLiveOffer() async {
@@ -757,29 +796,38 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                   const Divider(),
                 ],
                 _Header('Paiements'),
-                SwitchListTile(
-                  secondary: const Icon(Icons.payments_outlined),
-                  title: const Text('Paiements ouverts'),
-                  subtitle: Text(_paymentsOpen
-                      ? 'Ouvert : les utilisateurs peuvent demander une offre de stockage, l’offre Live et l’activation Business'
-                      : 'Fermé (bêta) : message « Version bêta » affiché, aucune demande de paiement possible, 1 Go gratuit pour tous'),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Text('Bêta : laisse ces cases décochées tant que les démarches officielles ne sont pas terminées. '
+                      'Décoché, l’offre reste visible avec « Pas disponible pour le moment » et aucune demande de paiement n’est possible.',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+                _paymentSwitch(
+                  icon: Icons.cloud_outlined,
+                  title: 'Paiement du stockage',
+                  on: 'Activé : les utilisateurs peuvent acheter plus d’espace',
+                  off: 'Pas disponible pour le moment : ${_plainNumber((_storage?['freeGb'] as num?) ?? 1)} Go gratuits pour tous',
+                  key: 'storagePaymentsOpen',
+                  value: _storagePaymentsOpen,
+                  set: (v) => _storagePaymentsOpen = v,
+                ),
+                _paymentSwitch(
+                  icon: Icons.videocam_outlined,
+                  title: 'Paiement de l’offre Live',
+                  on: 'Activé : les utilisateurs peuvent payer pour dépasser ${_lives?['freeViewers'] ?? 50} spectateurs',
+                  off: 'Pas disponible pour le moment : Live gratuit jusqu’à ${_lives?['freeViewers'] ?? 50} spectateurs',
+                  key: 'livePaymentsOpen',
+                  value: _livePaymentsOpen,
+                  set: (v) => _livePaymentsOpen = v,
+                ),
+                _paymentSwitch(
+                  icon: Icons.storefront_outlined,
+                  title: 'Paiement de l’activation Business',
+                  on: 'Activé : les commerces peuvent demander l’activation de leur compte Business',
+                  off: 'Pas disponible pour le moment : message « Version bêta » affiché',
+                  key: 'paymentsOpen',
                   value: _paymentsOpen,
-                  onChanged: (v) async {
-                    try {
-                      final r = await AppScope.read(context).ownerCall('PUT', '/api/admin/settings', {'paymentsOpen': v});
-                      // Un serveur pas encore mis à jour ignore ce réglage : on le dit au lieu de faire semblant.
-                      if (r is! Map || r['paymentsOpen'] == null) {
-                        if (context.mounted) {
-                          showError(context, 'Le serveur n’est pas encore à jour (version 1.11.1 ou plus récente nécessaire). '
-                              'Fais « Redeploy » dans Coolify, puis réessaie.');
-                        }
-                        return;
-                      }
-                      setState(() => _paymentsOpen = r['paymentsOpen'] == true);
-                    } catch (e) {
-                      if (context.mounted) showError(context, e);
-                    }
-                  },
+                  set: (v) => _paymentsOpen = v,
                 ),
                 const Divider(),
                 _Header('Inscriptions'),

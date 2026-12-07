@@ -2,6 +2,10 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.4
+
+- **Paiements réglables un par un** : dans l'Espace propriétaire, une case pour chaque paiement : stockage, offre Live et activation Business. Tant qu'une case n'est pas cochée, l'offre affiche « Pas disponible pour le moment » et rien n'est demandé.
+
 ## 1.14.3
 
 - **Mises à jour plus fiables** : plus d'erreur « Serveur des mises à jour indisponible (403) » : si GitHub limite les vérifications, l'appli passe par la page publique des versions.

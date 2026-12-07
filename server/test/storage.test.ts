@@ -58,8 +58,17 @@ test('bêta : paiements fermés par défaut, demande refusée, 1 Go gratuit, pui
   assert.match((await c.call('GET', '/api/business/info')).notice, /bêta/);
   assert.equal((await c.call('GET', '/api/business/info')).payment, null);
 
-  const r = await admin('PUT', '/api/admin/settings', { paymentsOpen: true });
+  // Chaque paiement a sa propre case : ouvrir le Business ou le Live n'ouvre pas le stockage.
+  let r = await admin('PUT', '/api/admin/settings', { paymentsOpen: true, livePaymentsOpen: true });
+  assert.equal(r.body.storagePaymentsOpen, false);
+  assert.equal((await c.call('GET', '/api/me/storage')).paymentsOpen, false);
+  await assert.rejects(c.call('POST', '/api/me/storage/request', { plan: 'p5' }), /bêta/);
+  assert.equal((await c.call('GET', '/api/me/live-offer')).paymentsOpen, true);
+  r = await admin('PUT', '/api/admin/settings', { livePaymentsOpen: false, storagePaymentsOpen: true });
   assert.equal(r.body.paymentsOpen, true);
+  assert.equal(r.body.storagePaymentsOpen, true);
+  assert.equal(r.body.livePaymentsOpen, false);
+  assert.equal((await c.call('GET', '/api/me/live-offer')).paymentsOpen, false);
   s = await c.call('GET', '/api/me/storage');
   assert.equal(s.paymentsOpen, true);
   assert.equal(s.notice, null);
