@@ -198,19 +198,22 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // sa connexion pour autant : un téléphone simplement lent la garde (le battement de cœur coupe les vraies mortes).
   // Heure de la dernière réponse de chaque connexion (pong ou n'importe quel message reçu).
   const lastSeen = new WeakMap<WebSocket, number>();
+  // Connexions questionnées par probe() qui n'ont encore rien répondu.
+  const unanswered = new WeakSet<WebSocket>();
+  const seen = (ws: WebSocket) => { lastSeen.set(ws, Date.now()); unanswered.delete(ws); };
   const probing = new Set<string>();
   const probeMs = opts.probeMs ?? 3000;
   function probe(userId: string, onAsleep: () => void) {
     if (probing.has(userId)) return;
     probing.add(userId);
     const targets = [...(sockets.get(userId) ?? [])];
-    const startedAt = Date.now();
     for (const ws of targets) {
+      unanswered.add(ws);
       try { ws.ping(); } catch { /* déjà fermée */ }
     }
     setTimeout(() => {
       probing.delete(userId);
-      if (targets.some((ws) => (lastSeen.get(ws) ?? 0) >= startedAt && ws.readyState === ws.OPEN)) return; // il répond : tout est arrivé
+      if (targets.some((ws) => !unanswered.has(ws) && ws.readyState === ws.OPEN)) return; // il répond : tout est arrivé
       onAsleep();
     }, probeMs).unref?.();
   }
@@ -883,7 +886,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       if (!sockets.has(uid)) sockets.set(uid, new Set());
       sockets.get(uid)!.add(socket);
       lastSeen.set(socket, Date.now());
-      socket.on('pong', () => lastSeen.set(socket, Date.now()));
+      socket.on('pong', () => seen(socket));
 
       const pending = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id').all(uid) as any[];
       for (const r of pending) socket.send(JSON.stringify({ type: 'event', qid: r.id, payload: JSON.parse(r.payload) }));
@@ -894,7 +897,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       }
 
       socket.on('message', (raw) => {
-        lastSeen.set(socket, Date.now());
+        seen(socket);
         let msg: any;
         try { msg = JSON.parse(String(raw)); } catch { return; }
         if (msg.type === 'ack' && Array.isArray(msg.ids)) {
