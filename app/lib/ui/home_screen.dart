@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../services/appearance.dart';
 import '../state/app_state.dart';
 import 'calls_tab.dart';
 import 'chat_screen.dart';
@@ -73,12 +74,16 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final totalUnread = state.unread.values.fold(0, (a, b) => a + b);
+    final gradient = Appearance.instance.headerGradient(Theme.of(context).brightness);
     return UpdateGate(
         child: ShareGate(
             child: ValueListenableBuilder<int>(
       valueListenable: state.tab,
       builder: (context, tab, _) => Scaffold(
         appBar: AppBar(
+          // Style Gradient : barre du haut aux couleurs de la marque.
+          flexibleSpace: gradient == null ? null : DecoratedBox(decoration: BoxDecoration(gradient: gradient)),
+          foregroundColor: gradient == null ? null : Colors.white,
           title: Row(children: [
             Image.asset('assets/icon-rounded.png', height: 32),
             const SizedBox(width: 8),

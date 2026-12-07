@@ -2,6 +2,11 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
+## 1.14.6
+
+- **Mode sombre** : dans Outils › Général, choisis l'apparence : clair, automatique (comme ton téléphone) ou sombre.
+- **Style Gradient ou Neutre** : Gradient garde les couleurs d'Axis Free avec une barre du haut en dégradé ; Neutre donne des fonds gris plus sobres.
+
 ## 1.14.5
 
 - **Son plus fort** : les vocaux et les appels s'entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, et le son des appels est plus fort sur Android.
