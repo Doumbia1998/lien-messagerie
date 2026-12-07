@@ -24,5 +24,7 @@ test('compte de service Firebase lu quelle que soit la façon dont il a été co
   const doubled = new FcmSender(JSON.stringify({ ...sa, private_key: key.replace(/\n/g, '\\n') }), () => {});
   assert.ok(doubled.sa.private_key.includes('\n-----END'));
   assert.throws(() => parseServiceAccount('pas du tout du json'), /JSON/);
-  assert.throws(() => new FcmSender('{"project_id":"x"}', () => {}), /incomplet/);
+  assert.throws(() => new FcmSender('{"project_id":"x"}', () => {}), /incomplet \(il manque client_email, private_key\)/);
+  // Erreur fréquente : google-services.json collé à la place du compte de service.
+  assert.throws(() => new FcmSender(JSON.stringify({ project_info: { project_id: 'x' }, client: [] }), () => {}), /google-services\.json/);
 });

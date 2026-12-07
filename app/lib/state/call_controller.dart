@@ -18,12 +18,14 @@ class CallLogEntry {
   final int ts; // début, millisecondes
   final int durationSec;
   final String outcome;
-  CallLogEntry({required this.peerId, required this.peerName, required this.video, required this.incoming, required this.missed, required this.ts, required this.durationSec, required this.outcome});
+  /// Appel de groupe : peerId est alors l'identifiant du groupe et peerName son nom.
+  final bool group;
+  CallLogEntry({required this.peerId, required this.peerName, required this.video, required this.incoming, required this.missed, required this.ts, required this.durationSec, required this.outcome, this.group = false});
 
-  Map<String, dynamic> toJson() => {'peerId': peerId, 'peerName': peerName, 'video': video, 'incoming': incoming, 'missed': missed, 'ts': ts, 'durationSec': durationSec, 'outcome': outcome};
+  Map<String, dynamic> toJson() => {'peerId': peerId, 'peerName': peerName, 'video': video, 'incoming': incoming, 'missed': missed, 'ts': ts, 'durationSec': durationSec, 'outcome': outcome, if (group) 'group': true};
   factory CallLogEntry.fromJson(Map<String, dynamic> j) => CallLogEntry(
       peerId: j['peerId'], peerName: j['peerName'] ?? '', video: j['video'] == true, incoming: j['incoming'] == true,
-      missed: j['missed'] == true, ts: j['ts'] ?? 0, durationSec: j['durationSec'] ?? 0, outcome: j['outcome'] ?? '');
+      missed: j['missed'] == true, ts: j['ts'] ?? 0, durationSec: j['durationSec'] ?? 0, outcome: j['outcome'] ?? '', group: j['group'] == true);
 }
 
 /// Envoie un message de signalisation chiffré de bout en bout à un utilisateur.

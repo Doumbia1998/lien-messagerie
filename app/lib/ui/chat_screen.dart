@@ -91,6 +91,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _groupCall(Conversation conv, {required bool video}) async {
+    try {
+      await _state.startGroupCall(conv, video: video);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   void _sendText() {
     final text = _input.text.trim();
     if (text.isEmpty) return;
@@ -567,12 +575,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       IconButton(
                           tooltip: 'Appel vidéo', icon: const Icon(Icons.videocam_outlined), onPressed: () => _call(conv, video: true)),
                       IconButton(tooltip: 'Appel audio', icon: const Icon(Icons.call_outlined), onPressed: () => _call(conv, video: false)),
-                    ] else
+                    ] else ...[
                       IconButton(
-                        tooltip: 'Appels de groupe : bientôt',
-                        icon: const Icon(Icons.call_outlined),
-                        onPressed: () => showError(context, 'Les appels de groupe arrivent bientôt. Les appels à deux fonctionnent déjà.'),
-                      ),
+                          tooltip: 'Appel vidéo de groupe',
+                          icon: const Icon(Icons.videocam_outlined),
+                          onPressed: () => _groupCall(conv, video: true)),
+                      IconButton(
+                          tooltip: 'Appel audio de groupe', icon: const Icon(Icons.call_outlined), onPressed: () => _groupCall(conv, video: false)),
+                    ],
                   ],
                 ),
           body: Column(children: [

@@ -28,6 +28,16 @@ export function parseServiceAccount(input: string): ServiceAccount {
   }
 }
 
+/// Explique en clair quel fichier a été collé à la place du compte de service (erreur la plus fréquente).
+export function describeWrongFile(j: Record<string, unknown>, missing: readonly string[]): string {
+  const how = 'Console Firebase > ⚙ Paramètres du projet > Comptes de service > « Générer une nouvelle clé privée » : '
+    + 'colle tout le contenu de ce fichier .json (il contient "type": "service_account", "client_email" et "private_key")';
+  if (j.project_info || j.client) return `ceci est le fichier google-services.json (configuration Android), pas le compte de service. ${how}`;
+  if (j.apiKey || j.authDomain || j.appId) return `ceci est la configuration web de Firebase, pas le compte de service. ${how}`;
+  if (j.type && j.type !== 'service_account') return `fichier de type « ${j.type} », pas un compte de service. ${how}`;
+  return `fichier de compte de service incomplet (il manque ${missing.join(', ')}) : le copier-coller a probablement été coupé. ${how}`;
+}
+
 function escapeNewlinesInStrings(json: string): string {
   let out = '', inStr = false, esc = false;
   for (const ch of json) {
@@ -53,7 +63,8 @@ export class FcmSender implements PushSender {
     this.sa = parseServiceAccount(serviceAccountJson);
     // Clé collée avec des « \n » écrits en toutes lettres : on remet de vrais retours à la ligne.
     if (typeof this.sa.private_key === 'string' && !this.sa.private_key.includes('\n')) this.sa.private_key = this.sa.private_key.replace(/\\n/g, '\n');
-    if (!this.sa.project_id || !this.sa.client_email || !this.sa.private_key) throw new Error('AXIS_FCM_SERVICE_ACCOUNT : fichier de compte de service incomplet');
+    const missing = (['project_id', 'client_email', 'private_key'] as const).filter((k) => !this.sa[k]);
+    if (missing.length) throw new Error(describeWrongFile(this.sa as any, missing));
     this.log = log;
   }
 
