@@ -17,16 +17,20 @@ class NewsItem {
 class NewsRelease {
   final String version;
   final List<NewsItem> items;
-  const NewsRelease(this.version, this.items);
+  /// Version qui ne change que l'Espace propriétaire (seulement dans [ownerNewsReleases]).
+  final bool ownerOnly;
+  const NewsRelease(this.version, this.items, {this.ownerOnly = false});
 }
 
 /// Ce que voient les utilisateurs, du plus récent au plus ancien.
 /// Seulement les fonctionnalités, en mots simples : rien de technique ni de réservé au propriétaire
 /// (serveur, Firebase, LiveKit, réglages des paiements, erreurs…). Ça, c'est dans [ownerNewsReleases].
+///
+/// Version qui ne change que l'Espace propriétaire : RIEN ici. On la met seulement dans [ownerNewsReleases]
+/// avec `ownerOnly: true`, et dans docs/NOUVEAUTES.md on écrit sous « ## x.y.z » la seule ligne
+/// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
+/// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
-  NewsRelease('1.15.1', [
-    NewsItem(Icons.system_update_rounded, 'Mise à jour', 'Mise à jour de la version 1.15.1.'),
-  ]),
   NewsRelease('1.15.0', [
     NewsItem(Icons.storefront_rounded, 'Axis Store',
         'La boutique d’Axis Free : touche l’icône boutique en haut de l’écran. Parcours les produits par catégorie, '
@@ -102,7 +106,21 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
-  NewsRelease('1.15.1', [
+  NewsRelease('1.15.2', ownerOnly: true, [
+    NewsItem(Icons.speed_outlined, 'Ressources du serveur',
+        'Espace propriétaire › État du serveur › Ressources du serveur : processeur, mémoire, disque et trafic du mois du VPS, '
+            'utilisateurs actifs (aujourd’hui, 30 jours, en ligne), et un repère vert / orange / rouge pour savoir quand passer '
+            'à l’offre Hostinger suivante (KVM 2 vers 5 000 utilisateurs actifs). Offre devinée d’après la mémoire, '
+            'ou fixée avec la variable AXIS_VPS_PLAN (ex. « KVM 2 »). Faire Redeploy dans Coolify.'),
+    NewsItem(Icons.visibility_off_outlined, 'Versions « propriétaire seulement »',
+        'Une version qui ne change que l’Espace propriétaire ne montre plus rien aux utilisateurs : pas d’écran Nouveautés, '
+            'pas de fenêtre de mise à jour (Android et iPhone). Le détail reste ici. La 1.15.1 a aussi été retirée des Nouveautés.'),
+    NewsItem(Icons.dns_outlined, 'Serveur',
+        'Nouveau module server/src/resources.ts et route /api/admin/resources. Le serveur garde seulement le jour de la dernière '
+            'activité de chaque compte (pas l’heure) pour compter les utilisateurs actifs. docs/NOUVEAUTES.md est copié à côté '
+            'de la version web (nouveautes.md).'),
+  ]),
+  NewsRelease('1.15.1', ownerOnly: true, [
     NewsItem(Icons.shield_outlined, 'Vie privée',
         'Android : sauvegarde automatique Google Drive désactivée (allowBackup=false), l’historique déchiffré ne part plus chez Google. '
             'Serveur : les journaux n’écrivent plus le jeton de connexion ni l’adresse IP, et seulement les avertissements et erreurs '
@@ -173,6 +191,9 @@ const ownerNewsReleases = [
 
 NewsRelease? newsFor(String version) => newsReleases.where((r) => r.version == version).firstOrNull;
 
+/// La version ne change-t-elle que l'Espace propriétaire ?
+bool isOwnerOnlyVersion(String version) => ownerNewsReleases.any((r) => r.version == version && r.ownerOnly);
+
 /// Montre les nouveautés de cette version une seule fois, au premier lancement après la mise à jour.
 Future<void> showWhatsNewIfUpdated(BuildContext context) async {
   final prefs = await SharedPreferences.getInstance();
@@ -203,7 +224,8 @@ class WhatsNewScreen extends StatelessWidget {
           if (only == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-              child: Text('Version ${r.version}${r.version == appVersion ? ' (installée)' : ''}',
+              child: Text('Version ${r.version}${r.version == appVersion ? ' (installée)' : ''}'
+                  '${r.ownerOnly && releases != newsReleases ? ' · propriétaire seulement' : ''}',
                   style: text.titleMedium?.copyWith(color: cs.primary, fontWeight: FontWeight.w700)),
             ),
           for (final i in r.items)

@@ -67,6 +67,10 @@ class _UpdateGateState extends State<UpdateGate> {
     try {
       final v = await Updater.checkWeb();
       if (v == null || !mounted) return;
+      // Version qui ne change que l'Espace propriétaire : rien à proposer aux utilisateurs
+      // (l'iPhone la chargera tout seul à la prochaine ouverture de l'appli).
+      if (AppScope.read(context).ownerSecret == null && await Updater.webOwnerOnly(v)) return;
+      if (!mounted) return;
       _webShown = true;
       final go = await showWebReloadDialog(context, v);
       if (!go) {
@@ -83,6 +87,8 @@ class _UpdateGateState extends State<UpdateGate> {
     try {
       final rel = await Updater.check();
       if (rel == null || !mounted) return;
+      // Version qui ne change que l'Espace propriétaire : proposée seulement au propriétaire.
+      if (rel.ownerOnly && AppScope.read(context).ownerSecret == null) return;
       // On ne repropose pas une version refusée avant 24 h.
       final prefs = await SharedPreferences.getInstance();
       final skipped = prefs.getString('update.skipped');
@@ -154,6 +160,7 @@ Future<void> showUpdateDialog(BuildContext context, AppRelease rel) async {
   final installed = await Updater.installedVersion();
   if (!context.mounted) return;
   final inApp = Updater.canInstallInApp && rel.apkUrl != null;
+  final isOwner = AppScope.read(context).ownerSecret != null;
   final go = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -167,6 +174,11 @@ Future<void> showUpdateDialog(BuildContext context, AppRelease rel) async {
             const Text('Nouveautés', style: TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
             Text(shortNotes(rel.notes)),
+          ],
+          if (rel.ownerOnly && isOwner) ...[
+            const SizedBox(height: 12),
+            const Text('Cette version ne change que l’Espace propriétaire : les utilisateurs ne voient rien. '
+                'Le détail est dans Espace propriétaire › Journal technique.'),
           ],
           const SizedBox(height: 12),
           Text(inApp

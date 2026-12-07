@@ -7,14 +7,35 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config.dart';
 
+/// Marque d'une version qui ne change que l'Espace propriétaire : à écrire sous « ## x.y.z » dans
+/// docs/NOUVEAUTES.md (au lieu d'une liste de nouveautés). Les utilisateurs ne voient alors ni nouveautés,
+/// ni fenêtre de mise à jour automatique ; ils l'auront avec la prochaine vraie version.
+const ownerOnlyMarker = '<!-- propriétaire seulement -->';
+
+bool isOwnerOnlyNotes(String notes) => notes.contains(ownerOnlyMarker);
+
+/// Notes sans les commentaires HTML (invisibles sur GitHub, à ne pas montrer dans l'appli).
+String visibleNotes(String notes) => notes.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '').trim();
+
+/// Section « ## x.y.z » de docs/NOUVEAUTES.md (vide si absente).
+String notesSection(String markdown, String version) {
+  final lines = markdown.split('\n');
+  final start = lines.indexWhere((l) => l.trim() == '## $version');
+  if (start < 0) return '';
+  return lines.skip(start + 1).takeWhile((l) => !l.startsWith('## ')).join('\n').trim();
+}
+
 /// Une version publiée plus récente que celle installée.
 class AppRelease {
   final String version; // ex. 1.5.0
   final String notes;
+  final bool ownerOnly; // seulement l'Espace propriétaire : pas proposée d'office aux utilisateurs
   final String pageUrl;
   final String? apkUrl;
   final String? apkSha256;
-  AppRelease(this.version, this.notes, this.pageUrl, this.apkUrl, this.apkSha256);
+  AppRelease(this.version, String notes, this.pageUrl, this.apkUrl, this.apkSha256)
+      : ownerOnly = isOwnerOnlyNotes(notes),
+        notes = visibleNotes(notes);
 }
 
 class Updater {
@@ -81,14 +102,7 @@ class Updater {
         final n = await client
             .get(Uri.parse('https://raw.githubusercontent.com/$releasesRepo/v$latest/docs/NOUVEAUTES.md'))
             .timeout(const Duration(seconds: 10));
-        if (n.statusCode == 200) {
-          final lines = n.body.split('\n');
-          final start = lines.indexWhere((l) => l.trim() == '## $latest');
-          if (start >= 0) {
-            final rest = lines.skip(start + 1).takeWhile((l) => !l.startsWith('## '));
-            notes = rest.join('\n').trim();
-          }
-        }
+        if (n.statusCode == 200) notes = notesSection(n.body, latest);
       } catch (_) {}
       return AppRelease(latest, notes, 'https://github.com/$releasesRepo/releases/tag/v$latest',
           'https://github.com/$releasesRepo/releases/download/v$latest/AxisFree-android.apk', null);
@@ -107,6 +121,17 @@ class Updater {
     if (r.statusCode != 200) return null;
     final v = (jsonDecode(r.body) as Map<String, dynamic>)['version'] as String?;
     return v != null && compare(v, appVersion) > 0 ? v : null;
+  }
+
+  /// Version web : la version [v] présente sur le serveur ne concerne-t-elle que l'Espace propriétaire ?
+  /// (docs/NOUVEAUTES.md est copié à côté de la version web, sous le nom nouveautes.md.)
+  static Future<bool> webOwnerOnly(String v) async {
+    try {
+      final r = await http.get(Uri.base.resolve('nouveautes.md?t=${DateTime.now().millisecondsSinceEpoch}')).timeout(const Duration(seconds: 10));
+      return r.statusCode == 200 && isOwnerOnlyNotes(notesSection(r.body, v));
+    } catch (_) {
+      return false;
+    }
   }
 
   static bool get canInstallInApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;

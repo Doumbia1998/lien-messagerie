@@ -20,6 +20,8 @@ COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
 COPY server/src ./src
 COPY --from=web /src/app/build/web ./web
+# Texte des versions : l'appli web y lit si une version ne concerne que l'Espace propriétaire.
+COPY docs/NOUVEAUTES.md ./web/nouveautes.md
 ENV AXIS_DATA_DIR=/data AXIS_WEB_DIR=/srv/web PORT=8080
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
