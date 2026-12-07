@@ -92,8 +92,9 @@ export function storageModule(deps: StorageDeps) {
     payment: db.prepare('SELECT * FROM storage_payments WHERE id = ?'),
   };
   const setting = (k: string) => (q.setting.get(k) as { value: string } | undefined)?.value ?? null;
-  // Bêta : paiements fermés tant que le propriétaire ne les ouvre pas (Espace propriétaire > Paiements).
-  const paymentsOpen = () => setting('paymentsOpen') === '1';
+  // Bêta : paiement du stockage fermé tant que le propriétaire ne coche pas « Paiement du stockage »
+  // (Espace propriétaire > Paiements). Réglage séparé de l'offre Live et de l'activation Business.
+  const paymentsOpen = () => setting('storagePaymentsOpen') === '1';
 
   const freeBytes = () => {
     const gb = Number(setting('storageFreeGb') ?? 1);

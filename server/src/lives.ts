@@ -86,7 +86,8 @@ export function livesModule(deps: LivesDeps) {
     const n = Number(setting(k));
     return setting(k) !== null && Number.isFinite(n) && n >= min && n <= max ? n : def;
   };
-  const paymentsOpen = () => setting('paymentsOpen') === '1';
+  // Paiement de l'offre Live : case séparée dans l'Espace propriétaire, fermée par défaut.
+  const paymentsOpen = () => setting('livePaymentsOpen') === '1';
   const settings = () => ({
     monthAmount: num('liveMonthAmount', LIVE_DEFAULTS.monthAmount, 1, 10_000_000),
     yearDiscount: num('liveYearDiscount', LIVE_DEFAULTS.yearDiscount, 0, 90),

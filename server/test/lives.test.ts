@@ -104,7 +104,7 @@ test('Live : contacts seulement, limite de spectateurs, diffuseur prévenu, offr
   await assert.rejects(host.call('POST', '/api/me/live-offer/request', { period: 'year' }), /pas disponible pour le moment/);
 
   // Paiements ouverts : demande d'un an, visible dans l'onglet Paiements, validée.
-  await admin('PUT', '/api/admin/settings', { paymentsOpen: true });
+  await admin('PUT', '/api/admin/settings', { livePaymentsOpen: true, storagePaymentsOpen: true });
   const o = await host.call('POST', '/api/me/live-offer/request', { period: 'year', payerName: 'Awa', payerPhone: '70 00 00 00' });
   assert.equal(o.request.period, 'year');
   const pay = (await admin('GET', '/api/admin/payments?status=pending')).body.payments.find((p: any) => p.product === 'live');
@@ -135,7 +135,7 @@ test('Live : contacts seulement, limite de spectateurs, diffuseur prévenu, offr
   assert.ok(livekitCalls.some((u) => u.endsWith('/twirp/livekit.RoomService/DeleteRoom')));
   assert.equal((await v1.call('GET', '/api/lives')).lives.length, 0);
   await assert.rejects(v2.call('POST', `/api/lives/${id}/ping`), /terminé/);
-  await admin('PUT', '/api/admin/settings', { paymentsOpen: false });
+  await admin('PUT', '/api/admin/settings', { livePaymentsOpen: false, storagePaymentsOpen: false });
 });
 
 test('sans LiveKit : Lives désactivés avec un message clair', async () => {
