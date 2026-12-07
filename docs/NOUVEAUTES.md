@@ -2,10 +2,14 @@
      montrée dans la fenêtre de mise à jour de l'appli. Garder identique à app/lib/ui/whats_new.dart. -->
 # Nouveautés d'Axis Free
 
-## 1.14.4
+## 1.14.5
 
 - **Son plus fort** : les vocaux et les appels s'entendent beaucoup mieux : le son est amplifié (sans saturer) sur iPhone et dans le navigateur, et le son des appels est plus fort sur Android.
 - **Vocaux enregistrés plus fort** : le micro règle lui-même le niveau de ta voix : tes vocaux arrivent à un bon volume, même si tu parles un peu loin du téléphone.
+
+## 1.14.4
+
+- **Paiements réglables un par un** : dans l'Espace propriétaire, une case pour chaque paiement : stockage, offre Live et activation Business. Tant qu'une case n'est pas cochée, l'offre affiche « Pas disponible pour le moment » et rien n'est demandé.
 
 ## 1.14.3
 
