@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.wallpaper_rounded, 'Fond des discussions',
+        'Nouveau fond Axis Free derrière tes messages. Tu peux aussi choisir une couleur ou ta propre photo dans Outils › Discussions › Fond d’écran.'),
+  ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.reply_rounded, 'Glisser pour répondre',
         'Fais glisser un message vers la droite : il s’affiche au-dessus de ta réponse.'),
@@ -131,6 +135,11 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.wallpaper_outlined, 'Fond d’écran des discussions',
+        'Motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie '
+            'réduite à 1280 px (JPEG) et gardée seulement sur l’appareil. Rien ne change sur le serveur.'),
+  ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.chat_outlined, 'Discussions et Cloud',
         'Nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : '

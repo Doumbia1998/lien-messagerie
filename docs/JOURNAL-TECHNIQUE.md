@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.18.0
+
+- **Fond d'écran des discussions** : motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie réduite à 1280 px (JPEG) et gardée seulement sur l'appareil. Rien ne change sur le serveur.
+
 ## 1.17.0
 
 - **Discussions et Cloud** : nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : Sauvegarder (sauvegarde chiffrée existante, comptée dans l'espace de stockage) et Importer (export WhatsApp .zip/.txt avec choix automatique de la discussion, ou restauration de la sauvegarde). Rien ne change sur le serveur.

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'config.dart';
 import 'services/app_lock.dart';
 import 'services/appearance.dart';
+import 'services/chat_wallpaper.dart';
 import 'state/app_state.dart';
 import 'ui/app_lock_ui.dart';
 import 'ui/call_screen.dart';
@@ -42,6 +43,7 @@ void main() {
   AppLock.instance.load();
   // Mode sombre et style choisis dans Outils › Général.
   Appearance.instance.load();
+  ChatWallpaper.instance.load();
   runApp(AppScope(notifier: state, child: const AxisApp()));
 }
 

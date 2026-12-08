@@ -12,6 +12,7 @@ import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/appearance.dart';
+import '../services/chat_wallpaper.dart';
 import '../services/translator.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystemText;
@@ -634,7 +635,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     ],
                   ],
                 ),
-          body: Column(children: [
+          body: ChatWallpaperView(
+            child: Column(children: [
             Expanded(
               child: ListenableBuilder(
                 listenable: state.translations,
@@ -735,6 +737,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             if (_emojiOpen && !_recording && !selecting) _emojiPanel(cs),
           ]),
+          ),
         ));
   }
 }
