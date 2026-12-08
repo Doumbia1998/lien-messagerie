@@ -31,6 +31,14 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.20.0', [
+    NewsItem(Icons.photo_camera_rounded, 'Caméra des Stories',
+        'Touche + dans Story : la caméra s’ouvre en plein écran. Touche pour une photo, maintiens pour une vidéo. Flash, minuteur et caméra avant ou arrière.'),
+    NewsItem(Icons.auto_fix_high_rounded, 'Retouche tes photos et vidéos',
+        'Ajoute du texte, des autocollants, un dessin, un filtre ou de la musique. Recadre une photo, coupe le début ou la fin d’une vidéo.'),
+    NewsItem(Icons.ios_share_rounded, 'Enregistre et partage',
+        'Enregistre ta création sur ton téléphone ou partage-la sur TikTok, WhatsApp, Instagram ou Facebook, avec le logo Axis Free.'),
+  ]),
   NewsRelease('1.19.0', [
     NewsItem(Icons.wallpaper_rounded, 'Fond des discussions',
         'Nouveau fond Axis Free derrière tes messages. Tu peux aussi choisir une couleur ou ta propre photo dans Outils › Discussions › Fond d’écran.'),
@@ -141,6 +149,13 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.20.0', [
+    NewsItem(Icons.photo_camera_outlined, 'Caméra et éditeur des Stories',
+        'Caméra plein écran (paquet camera : CameraX sur Android, getUserMedia sur la version web). Éditeur : filtres et réglages '
+            '(matrices de couleur), recadrage, textes, autocollants et dessin dessinés par le même code à l’écran et dans le fichier final. '
+            'Vidéo : montage sur le téléphone avec Media3 Transformer (Android) ou canvas + MediaRecorder (version web, en temps réel). '
+            'Logo Axis Free et @nom seulement sur les fichiers enregistrés ou partagés, pas sur la Story publiée. Rien ne change sur le serveur.'),
+  ]),
   NewsRelease('1.19.0', [
     NewsItem(Icons.wallpaper_outlined, 'Fond d’écran des discussions',
         'Motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie '

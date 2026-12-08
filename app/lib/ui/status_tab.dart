@@ -5,7 +5,6 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
@@ -16,6 +15,7 @@ import '../state/app_state.dart';
 import 'live_screens.dart';
 import 'media_viewer.dart' show videoMime;
 import 'scope.dart';
+import 'story_camera.dart';
 
 /// Couleurs de fond proposées pour une story texte.
 /// Réactions proposées (identiques côté serveur).
@@ -100,7 +100,7 @@ class StatusTab extends StatelessWidget {
           ]),
           title: const Text('Ma story', style: TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text(
-              mine.isEmpty ? 'Appuie pour publier une photo ou une vidéo' : '${statusTime(mine.last.createdAt)} · ${mine.length} en ligne'),
+              mine.isEmpty ? 'Appuie pour filmer, prendre une photo ou écrire' : '${statusTime(mine.last.createdAt)} · ${mine.length} en ligne'),
           trailing: IconButton(tooltip: 'Story texte', icon: const Icon(Icons.edit_outlined), onPressed: () => _openTextComposer(context)),
           onTap: () => mine.isEmpty ? addStatus(context) : openStatuses(context, state.myId!),
         ),
@@ -139,54 +139,21 @@ class StatusFab extends StatelessWidget {
         const SizedBox(height: 12),
         FloatingActionButton(
           heroTag: 'status-media',
-          tooltip: 'Photo ou vidéo',
-          onPressed: () => _pickMedia(context),
+          tooltip: 'Caméra',
+          onPressed: () => addStatus(context),
           child: const Icon(Icons.photo_camera_rounded),
         ),
       ]);
 }
 
-/// Choix du type de story à ajouter.
-Future<void> addStatus(BuildContext context) => showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Wrap(children: [
-          ListTile(
-            leading: const Icon(Icons.photo_library_outlined),
-            title: const Text('Photo ou vidéo'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _pickMedia(context);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.text_fields),
-            title: const Text('Texte'),
-            onTap: () {
-              Navigator.pop(ctx);
-              _openTextComposer(context);
-            },
-          ),
-        ]),
-      ),
-    );
+/// Ajouter une story : la caméra s'ouvre directement (galerie et texte y sont proposés).
+Future<void> addStatus(BuildContext context) async {
+  final r = await openStoryCamera(context);
+  if (r == 'text' && context.mounted) _openTextComposer(context);
+}
 
 void _openTextComposer(BuildContext context) =>
     Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => const TextStatusComposer()));
-
-Future<void> _pickMedia(BuildContext context) async {
-  final picked = await FilePicker.pickFiles(type: FileType.media);
-  if (picked.isEmpty || !context.mounted) return;
-  final f = picked.first;
-  final size = await f.length();
-  if (size != null && size > 50 * 1024 * 1024) {
-    if (context.mounted) showError(context, 'Fichier trop volumineux (50 Mo maximum)');
-    return;
-  }
-  final bytes = await f.readAsBytes();
-  if (!context.mounted) return;
-  await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => MediaStatusComposer(name: f.name, bytes: bytes)));
-}
 
 /// Ouvre les stories d'une personne, en commençant par le premier pas encore vu.
 Future<void> openStatuses(BuildContext context, String ownerId) {
@@ -314,90 +281,6 @@ class _TextStatusComposerState extends State<TextStatusComposer> {
               child:
                   _busy ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send),
             ),
-    );
-  }
-}
-
-class MediaStatusComposer extends StatefulWidget {
-  final String name;
-  final Uint8List bytes;
-  const MediaStatusComposer({super.key, required this.name, required this.bytes});
-  @override
-  State<MediaStatusComposer> createState() => _MediaStatusComposerState();
-}
-
-class _MediaStatusComposerState extends State<MediaStatusComposer> {
-  final _caption = TextEditingController();
-  bool _busy = false;
-
-  bool get _isVideo => const {'mp4', 'mov', 'webm', 'mkv', '3gp'}.contains(widget.name.split('.').last.toLowerCase());
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await AppScope.read(context).postMediaStatus(widget.name, widget.bytes, caption: _caption.text);
-      if (mounted) Navigator.pop(context);
-    } catch (e) {
-      if (mounted) {
-        setState(() => _busy = false);
-        showError(context, e);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: const Text('Nouvelle story')),
-      body: Column(children: [
-        Expanded(
-          child: Center(
-            child: _isVideo
-                ? _StatusVideo(bytes: widget.bytes, name: widget.name, id: 'draft', onEnded: null)
-                : Image.memory(widget.bytes, fit: BoxFit.contain),
-          ),
-        ),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-            child: Row(children: [
-              Expanded(
-                child: TextField(
-                  controller: _caption,
-                  maxLength: 300,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: 'Ajouter une légende…',
-                    hintStyle: const TextStyle(color: Colors.white60),
-                    filled: true,
-                    fillColor: Colors.white12,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide.none),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                tooltip: 'Publier',
-                onPressed: _send,
-                icon: _busy
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Icon(Icons.send_rounded),
-              ),
-            ]),
-          ),
-        ),
-      ]),
     );
   }
 }
