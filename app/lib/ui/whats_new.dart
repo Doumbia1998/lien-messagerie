@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.21.1', [
+    NewsItem(Icons.favorite_rounded, 'Boutons des Stories plus légers',
+        'Les boutons à droite d’une Story sont posés directement sur l’image, sans fond transparent derrière.'),
+  ]),
   NewsRelease('1.21.0', [
     NewsItem(Icons.favorite_rounded, 'Boutons des Stories',
         'Pendant une Story, la colonne à droite te permet d’aimer, de commenter, d’enregistrer et de partager, avec le nombre de j’aime, d’enregistrements et de partages. Touche deux fois l’écran pour aimer.'),
@@ -155,6 +159,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.21.1', [
+    NewsItem(Icons.favorite_outline_rounded, 'Colonne d’actions sans capsule',
+        'Capsule en verre dépoli retirée : icônes posées sur la story avec une ombre, remplies d’un dégradé quand elles sont actives. Rien ne change sur le serveur.'),
+  ]),
   NewsRelease('1.21.0', [
     NewsItem(Icons.favorite_outline_rounded, 'Colonne d’actions des Stories',
         'Lecteur de Story : colonne à droite (profil, j’aime, commentaires, vues pour l’auteur, enregistrer, partager) avec compteurs. '
