@@ -17,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
@@ -102,7 +103,7 @@ object StoryMedia {
             val raw = BitmapFactory.decodeFile(overlayPath)
             if (raw != null) {
                 val bmp = if (raw.width == outW && raw.height == outH) raw else Bitmap.createScaledBitmap(raw, outW, outH, true)
-                effects.add(OverlayEffect(ImmutableList.of(BitmapOverlay.createStaticBitmapOverlay(bmp))))
+                effects.add(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bmp))))
             }
         }
         val edited = EditedMediaItem.Builder(item).setEffects(Effects(listOf(), effects)).build()
