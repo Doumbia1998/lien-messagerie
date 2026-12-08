@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.19.0
+
+- **Fond d'écran des discussions** : motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie réduite à 1280 px (JPEG) et gardée seulement sur l'appareil. Rien ne change sur le serveur.
+
 ## 1.18.0
 
 - **Outils par rubriques et recherche** : Outils : profil en haut, barre de recherche (sans accents ni majuscules) puis 9 rubriques ouvrant chacune leur page. Discussion : ⋮ › Rechercher, mots surlignés, flèches pour passer d'un résultat à l'autre. Rien ne change sur le serveur.

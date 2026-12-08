@@ -2,13 +2,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/appearance.dart';
+import '../services/chat_wallpaper.dart';
 import '../services/whatsapp_import.dart';
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
 import 'share_gate.dart' show importWhatsAppExport;
 import 'storage_screen.dart';
+import 'wallpaper_screen.dart';
 
-/// Outils › Discussions : taille du texte, glisser pour répondre, sauvegarde et Cloud.
+/// Outils › Discussions : taille du texte, fond d'écran, glisser pour répondre, sauvegarde et Cloud.
 class ChatsSettingsScreen extends StatelessWidget {
   const ChatsSettingsScreen({super.key});
 
@@ -59,6 +61,16 @@ class ChatsSettingsScreen extends StatelessWidget {
                 decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(16)),
                 child: Text('Salut, ça va ?', style: TextStyle(fontSize: Appearance.instance.chatFontSize)),
               ),
+            ),
+          ),
+          ListenableBuilder(
+            listenable: ChatWallpaper.instance,
+            builder: (context, _) => ListTile(
+              leading: const Icon(Icons.wallpaper),
+              title: const Text('Fond d\'écran'),
+              subtitle: Text(ChatWallpaper.instance.label),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WallpaperScreen())),
             ),
           ),
           const ListTile(

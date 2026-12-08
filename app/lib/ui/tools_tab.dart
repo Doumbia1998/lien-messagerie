@@ -14,6 +14,7 @@ import 'chats_settings_screen.dart';
 import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'wake_guide.dart';
+import 'wallpaper_screen.dart';
 import 'whats_new.dart';
 import 'scheduled_screens.dart';
 import 'scope.dart';
@@ -266,9 +267,16 @@ class _ToolsTabState extends State<ToolsTab> {
       _Option(_Topic.chats, 'Réglages des discussions', 'discussions taille texte police sauvegarde import whatsapp historique', (ctx) => ListTile(
             leading: const Icon(Icons.chat_outlined),
             title: const Text('Réglages des discussions'),
-            subtitle: const Text('Taille du texte, sauvegarde, Cloud, import WhatsApp'),
+            subtitle: const Text('Fond d’écran, taille du texte, sauvegarde, Cloud'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const ChatsSettingsScreen())),
+          )),
+      _Option(_Topic.chats, 'Fond d’écran', 'fond ecran wallpaper arriere plan theme photo image couleur', (ctx) => ListTile(
+            leading: const Icon(Icons.wallpaper),
+            title: const Text('Fond d’écran'),
+            subtitle: const Text('Axis Free, couleur ou ta photo'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const WallpaperScreen())),
           )),
       // Notifications et appels
       _Option(_Topic.notifications, 'Activer les notifications', 'notifications alertes autoriser permission', (ctx) {
@@ -533,7 +541,7 @@ class _ToolsTabState extends State<ToolsTab> {
 enum _Topic {
   account(Icons.key_outlined, 'Compte', 'Mot de passe, numéro, nom et photo'),
   privacy(Icons.lock_outline, 'Confidentialité et sécurité', 'Chiffrement, verrouillage de l’appli'),
-  chats(Icons.chat_outlined, 'Discussions', 'Taille du texte, sauvegarde, import WhatsApp'),
+  chats(Icons.chat_outlined, 'Discussions', 'Fond d’écran, taille du texte, sauvegarde, import WhatsApp'),
   notifications(Icons.notifications_outlined, 'Notifications et appels', 'Sonnerie, appels appli fermée'),
   look(Icons.palette_outlined, 'Apparence', 'Mode sombre, style'),
   storage(Icons.cloud_outlined, 'Stockage et Cloud', 'Espace utilisé, sauvegarder, importer'),
