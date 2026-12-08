@@ -78,6 +78,10 @@ class MainActivity : FlutterFragmentActivity() {
                 result.error("update", e.message ?: e.toString(), null)
             }
         }
+        // Éditeur de Story : montage vidéo et enregistrement dans la galerie.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/story").setMethodCallHandler { call, result ->
+            StoryMedia.handle(this, call, result)
+        }
         handle(intent)
     }
 

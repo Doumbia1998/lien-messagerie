@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.20.0
+
+- **Caméra et éditeur des Stories** : caméra plein écran (paquet camera : CameraX sur Android, getUserMedia sur la version web). Éditeur : filtres et réglages (matrices de couleur), recadrage, textes, autocollants et dessin dessinés par le même code à l'écran et dans le fichier final. Vidéo : montage sur le téléphone avec Media3 Transformer (Android) ou canvas + MediaRecorder (version web, en temps réel). Logo Axis Free et @nom seulement sur les fichiers enregistrés ou partagés, pas sur la Story publiée. Rien ne change sur le serveur.
+
 ## 1.19.0
 
 - **Fond d'écran des discussions** : motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie réduite à 1280 px (JPEG) et gardée seulement sur l'appareil. Rien ne change sur le serveur.
