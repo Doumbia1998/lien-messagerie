@@ -88,6 +88,20 @@ class ConversationInfoScreen extends StatelessWidget {
               ]);
             },
           ),
+        if (!c.isGroup && c.other(state.myId!) != null)
+          SwitchListTile(
+            secondary: const Icon(Icons.campaign_outlined),
+            title: const Text('Recevoir ses annonces'),
+            subtitle: const Text('Annonces programmées (nouveautés, promos) envoyées en message privé'),
+            value: !state.announceMutes.contains(c.other(state.myId!)!.id),
+            onChanged: (v) async {
+              try {
+                await state.setAnnounceMute(c.other(state.myId!)!.id, !v);
+              } catch (e) {
+                if (context.mounted) showError(context, e);
+              }
+            },
+          ),
         if (c.other(state.myId!)?.verified == true)
           ListTile(
             leading: const Icon(Icons.storefront_outlined),

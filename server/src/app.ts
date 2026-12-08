@@ -13,6 +13,7 @@ import { storageModule } from './storage.ts';
 import { statusModule } from './status.ts';
 import { livesModule, type LiveKitConfig } from './lives.ts';
 import { resourcesModule } from './resources.ts';
+import { scheduledModule } from './scheduled.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -33,6 +34,7 @@ export interface AppOptions {
   heartbeatMs?: number; // vérification des connexions WebSocket « mortes » (téléphone gelé, réseau coupé)
   probeMs?: number; // délai de réponse d'un téléphone avant de le considérer comme endormi
   vpsPlan?: string; // offre Hostinger du VPS (« KVM 1 ») ; sinon devinée d'après la mémoire
+  schedulerMs?: number; // fréquence de vérification des envois programmés
 }
 
 // Préfixes de domaine : identiques côté client (voir docs/PROTOCOLE.md).
@@ -276,6 +278,56 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const business = businessRoutes({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, notifyProfile: notifyProfileChange });
   const store = storeModule({ db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, alertOwners,
     notify: (id, payload) => deliver(id, payload, false) });
+
+  // ---------- envoi d'un message chiffré (direct ou programmé) ----------
+  // « silent » : modification ou suppression d'un message, livrée sans réveiller le téléphone.
+  // « echo » : l'expéditeur reçoit aussi sa copie (message programmé : il apparaît dans sa discussion à l'heure d'envoi).
+  // « skip » : destinataires à ignorer (annonces coupées par le destinataire).
+  function sendMessage(userId: string, env: any, opts: { silent?: boolean; echo?: boolean; skip?: Set<string> } = {}) {
+    checkEnvelope(userId, env);
+    const { conv } = requireMember(env.conv, userId);
+    // Espace plein : plus d'envoi (sauf modifications et suppressions) tant qu'une offre n'est pas achetée.
+    if (!opts.silent) storage.chargeMessage(userId, env.ct.length);
+    const serverTs = now();
+    const members = (q.members.all(conv.id) as any[]).map((m) => m.id as string);
+    const delivered: string[] = [];
+    const base = { v: 1, id: env.id, conv: env.conv, sender: env.sender, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig };
+    for (const rid of members) {
+      if (rid === userId) continue;
+      const k = env.keys[rid];
+      if (!k) continue; // l'expéditeur n'a pas chiffré pour ce membre (liste de membres obsolète)
+      if (opts.skip?.has(rid)) continue;
+      delivered.push(rid);
+      deliver(rid, { kind: 'message', serverTs, envelope: { ...base, keys: { [rid]: k } } }, !opts.silent);
+    }
+    if (opts.echo && env.keys[userId]) deliver(userId, { kind: 'message', serverTs, envelope: { ...base, keys: { [userId]: env.keys[userId] } } }, false);
+    const missing = members.filter((m) => m !== userId && !env.keys[m]);
+    return { id: env.id as string, serverTs, delivered: delivered.length, missing };
+  }
+
+  /** Enveloppe chiffrée bien formée et signée par son expéditeur (le serveur ne peut pas lire le contenu). */
+  function checkEnvelope(userId: string, env: any) {
+    if (!env || typeof env !== 'object') fail(400, 'enveloppe manquante');
+    if (env.v !== 1 || !ID_RE.test(env.id ?? '') || env.sender !== userId || typeof env.conv !== 'string') fail(400, 'enveloppe invalide');
+    for (const f of ['eph', 'nonce', 'ct', 'sig']) if (typeof env[f] !== 'string' || !B64_RE.test(env[f])) fail(400, `champ ${f} invalide`);
+    if (!env.keys || typeof env.keys !== 'object') fail(400, 'clés manquantes');
+    const sender = q.userById.get(userId) as unknown as UserRow;
+    const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
+    if (!sender || !verifyEd25519(sender.identity_key, signed, env.sig)) fail(400, 'signature du message invalide');
+  }
+
+  // Envois programmés (messages et annonces des commerçants), libérés à l'heure prévue.
+  const scheduled = scheduledModule({
+    db, fail,
+    checkMessage: (uid, env) => checkEnvelope(uid, env),
+    sendMessage: (uid, env, o) => sendMessage(uid, env, o),
+    checkStatus: (uid, env, blob) => { statuses.checkStatus(uid, env, blob); },
+    publishStatus: (uid, env, blob) => statuses.publish(uid, env, blob),
+    removeBlob: (id) => statuses.removeBlob(id),
+    deliver: (id, payload) => deliver(id, payload, false),
+  });
+  const scheduleTimer = setInterval(() => { try { scheduled.releaseDue(); } catch { /* base fermée */ } }, opts.schedulerMs ?? 15_000);
+  scheduleTimer.unref();
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
   const setDisplayName = (userId: string, raw: unknown) => {
@@ -541,6 +593,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     storage.user(api);
     lives.user(api);
     statuses.routes(api);
+    scheduled.routes(api);
 
     api.get('/api/me', async (req) => {
       const u = q.userById.get(req.userId!) as unknown as UserRow;
@@ -747,39 +800,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
 
     // ----- messages chiffrés -----
-    api.post('/api/messages', async (req) => {
-      const env = (req.body as any)?.envelope;
-      if (!env || typeof env !== 'object') fail(400, 'enveloppe manquante');
-      if (env.v !== 1 || !ID_RE.test(env.id ?? '') || env.sender !== req.userId) fail(400, 'enveloppe invalide');
-      for (const f of ['eph', 'nonce', 'ct', 'sig']) if (typeof env[f] !== 'string' || !B64_RE.test(env[f])) fail(400, `champ ${f} invalide`);
-      if (!env.keys || typeof env.keys !== 'object') fail(400, 'clés manquantes');
-      const { conv } = requireMember(env.conv, req.userId!);
-
-      // Le serveur vérifie la signature (anti-usurpation), sans pouvoir lire le contenu.
-      const sender = q.userById.get(req.userId!) as unknown as UserRow;
-      const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
-      if (!verifyEd25519(sender.identity_key, signed, env.sig)) fail(400, 'signature du message invalide');
-
-      // « silent » : modification ou suppression d'un message, livrée sans réveiller le téléphone.
-      const silent = (req.body as any)?.silent === true;
-      // Espace plein : plus d'envoi (sauf modifications et suppressions) tant qu'une offre n'est pas achetée.
-      if (!silent) storage.chargeMessage(req.userId!, env.ct.length);
-      const serverTs = now();
-      const members = (q.members.all(conv.id) as any[]).map((m) => m.id as string);
-      const delivered: string[] = [];
-      for (const rid of members) {
-        if (rid === req.userId) continue;
-        const k = env.keys[rid];
-        if (!k) continue; // l'expéditeur n'a pas chiffré pour ce membre (liste de membres obsolète)
-        delivered.push(rid);
-        deliver(rid, {
-          kind: 'message', serverTs,
-          envelope: { v: 1, id: env.id, conv: env.conv, sender: env.sender, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig, keys: { [rid]: k } },
-        }, !silent);
-      }
-      const missing = members.filter((m) => m !== req.userId && !env.keys[m]);
-      return { id: env.id, serverTs, delivered: delivered.length, missing };
-    });
+    api.post('/api/messages', async (req) => sendMessage(req.userId!, (req.body as any)?.envelope, { silent: (req.body as any)?.silent === true }));
 
     api.get('/api/events', async (req) => {
       const rows = db.prepare('SELECT id, payload FROM queue WHERE recipient_id = ? ORDER BY id LIMIT 500').all(req.userId!) as any[];
@@ -968,6 +989,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }, heartbeatMs);
   heartbeat.unref();
 
-  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(scheduleTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });
   return app;
 }

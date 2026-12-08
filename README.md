@@ -27,6 +27,7 @@ vidéos, documents, et bientôt notes vocales et appels. Le serveur t'appartient
 - [ ] Appels de groupe (LiveKit)
 - [ ] Confidentialité persistante (MLS ou Signal), plusieurs appareils, sauvegarde chiffrée (phase 4)
 - [x] Notifications push (Android, via Firebase)
+- [x] Publication programmée : messages et annonces des commerçants (photos, texte, prix) envoyés seuls à l'heure choisie, en Story et en message privé aux contacts cochés ; limite par jour, et chacun peut couper les annonces d'un commerçant
 - [x] Axis Store (bêta) : boutiques validées par le propriétaire, produits vérifiés avant publication, catégories, panier, avis, signalement ; paiement Mobile Money en pause (Espace propriétaire > Paiements)
 - [x] Version bêta : paiements (stockage, Business) fermés par défaut, 1 Go gratuit pour tous ; le propriétaire les ouvre dans Espace propriétaire > Paiements
 

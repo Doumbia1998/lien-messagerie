@@ -41,6 +41,11 @@ class Api {
   Future<dynamic> post(String path, [Object? body]) async =>
       _handle(await http.post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body ?? {})).timeout(jsonTimeout));
 
+  /// Gros envoi JSON (annonce programmée chiffrée pour beaucoup de contacts) : plus de temps en réseau lent.
+  Future<dynamic> postLong(String path, Object body) async => _handle(await http
+      .post(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body))
+      .timeout(const Duration(minutes: 3)));
+
   Future<dynamic> putJson(String path, Object body) async =>
       _handle(await http.put(Uri.parse('$baseUrl$path'), headers: _headers, body: jsonEncode(body)).timeout(jsonTimeout));
 

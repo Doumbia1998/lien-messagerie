@@ -18,6 +18,7 @@ import '../state/app_state.dart';
 import 'business_screens.dart';
 import 'conversation_info_screen.dart';
 import 'media_viewer.dart';
+import 'scheduled_screens.dart';
 import 'scope.dart';
 import 'storage_screen.dart' show StorageBanner, isStorageFull, showStorageFullDialog;
 import 'translate_ui.dart';
@@ -112,6 +113,16 @@ class _ChatScreenState extends State<ChatScreen> {
       if (text != editing.content['text']) _run(() => _state.editMessage(editing, text));
     } else {
       _run(() => _state.sendText(widget.convId, text, replyTo: reply));
+    }
+  }
+
+  /// Programmer le message écrit : il partira tout seul à l'heure choisie.
+  Future<void> _scheduleText() async {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    if (await scheduleMessageFlow(context, widget.convId, text) && mounted) {
+      _input.clear();
+      setState(() => _replyTo = null);
     }
   }
 
@@ -367,7 +378,35 @@ class _ChatScreenState extends State<ChatScreen> {
       selected: _selected.contains(m.id),
       onLongPress: () => _toggleSelect(m),
       onTap: selecting ? () => _toggleSelect(m) : null,
+      // Annonce d'un commerçant reçue : on peut couper ses annonces.
+      onAnnounceMute: m.content['announceEnd'] == true && m.senderId != state.myId ? () => _toggleAnnounces(m) : null,
+      announcesMuted: state.announceMutes.contains(m.senderId),
     );
+  }
+
+  Future<void> _toggleAnnounces(ChatMessage m) async {
+    final muted = _state.announceMutes.contains(m.senderId);
+    if (!muted) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Ne plus recevoir ses annonces ?'),
+          content: Text('Tu ne recevras plus les annonces programmées de ${m.senderName} en message privé. '
+              'Vos discussions normales ne changent pas, et tu peux les réactiver quand tu veux.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Couper les annonces')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      await _state.setAnnounceMute(m.senderId, !muted);
+      if (mounted) showError(context, muted ? 'Annonces réactivées.' : 'Annonces coupées.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 
   Widget _composerBanner(ColorScheme cs) {
@@ -651,9 +690,14 @@ class _ChatScreenState extends State<ChatScreen> {
                           ),
                           const SizedBox(width: 6),
                           if (_hasText)
-                            IconButton.filled(
-                                onPressed: _sending ? null : _sendText,
-                                icon: Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded)),
+                            // Appui long : programmer l'envoi à une date et une heure.
+                            GestureDetector(
+                              onLongPress: _sending || _editing != null ? null : _scheduleText,
+                              child: IconButton.filled(
+                                  tooltip: _editing != null ? null : 'Envoyer (appui long : programmer)',
+                                  onPressed: _sending ? null : _sendText,
+                                  icon: Icon(_editing != null ? Icons.check_rounded : Icons.send_rounded)),
+                            ),
                         ],
                         if (!_hasText && (!_recording || _holding))
                           GestureDetector(
@@ -723,7 +767,11 @@ class _Bubble extends StatelessWidget {
   final String? senderLabel; // nom affiché actuel de l'expéditeur (groupes)
   final TranslationEntry? translation;
   final String targetLang;
+  final VoidCallback? onAnnounceMute;
+  final bool announcesMuted;
   const _Bubble({
+    this.onAnnounceMute,
+    this.announcesMuted = false,
     this.senderLabel,
     this.translation,
     this.targetLang = 'fr',
@@ -805,6 +853,22 @@ class _Bubble extends StatelessWidget {
                       ),
                   ],
                   if (translation != null && !message.isDeleted) _TranslationView(translation!, targetLang, fg),
+                  if (onAnnounceMute != null && !message.isDeleted)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: InkWell(
+                        onTap: onAnnounceMute,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(announcesMuted ? Icons.campaign_outlined : Icons.notifications_off_outlined,
+                              size: 15, color: fg.withValues(alpha: 0.75)),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(announcesMuted ? 'Annonce · réactiver ses annonces' : 'Annonce · ne plus recevoir ses annonces',
+                                style: TextStyle(fontSize: 12, decoration: TextDecoration.underline, color: fg.withValues(alpha: 0.75))),
+                          ),
+                        ]),
+                      ),
+                    ),
                   const SizedBox(height: 2),
                   Text(
                     '${c['edited'] != null && !message.isDeleted ? 'Modifié · ' : ''}${_hour(message.ts)}',

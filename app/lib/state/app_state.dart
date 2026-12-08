@@ -861,6 +861,7 @@ class AppState extends ChangeNotifier {
       unawaited(refreshStorageStatus());
       unawaited(refreshStatuses());
       unawaited(refreshLives());
+      unawaited(loadAnnounceMutes());
       await loadChatFilters();
       await _wsSub?.cancel();
       final ws = api!.openSocket();
@@ -969,6 +970,11 @@ class AppState extends ChangeNotifier {
         storeVersion++;
         notifyListeners();
         await notifier.showOwnerAlert(title: '${payload['title'] ?? 'Axis Store'}', body: '${payload['body'] ?? ''}');
+      } else if (payload['kind'] == 'scheduled') {
+        // Un envoi programmé vient de partir : la liste et les stories se mettent à jour.
+        scheduledVersion++;
+        notifyListeners();
+        _scheduleStatusRefresh();
       } else if (payload['kind'] == 'store') {
         storeVersion++;
         notifyListeners();
@@ -1111,7 +1117,7 @@ class AppState extends ChangeNotifier {
     // Photo reçue : on la télécharge tout de suite, elle sera prête à l'ouverture de la discussion.
     if (content['type'] == 'image' && content['blob'] != null) unawaited(fetchAttachment(content).then((_) {}, onError: (_) {}));
     final visible = inForeground && openConversation == convId;
-    if (!visible) unread[convId] = (unread[convId] ?? 0) + 1;
+    if (!visible && sender.id != myId) unread[convId] = (unread[convId] ?? 0) + 1;
     notifyListeners();
     if (!visible && sender.id != myId && content['type'] != 'system') {
       final c = conv(convId);
@@ -1730,6 +1736,174 @@ class AppState extends ChangeNotifier {
     }
     return out;
   }
+
+  // ---------- publication programmée : messages et annonces envoyés automatiquement ----------
+  // Tout est chiffré ici, au moment où l'on programme : le serveur garde les enveloppes chiffrées
+  // et les libère à l'heure prévue, même si ce téléphone est éteint. Il ne peut rien lire.
+  int scheduledVersion = 0;
+  final Set<String> announceMutes = {}; // commerçants dont j'ai coupé les annonces
+
+  Future<void> loadAnnounceMutes() async {
+    try {
+      final list = await api!.get('/api/announce/mutes') as List;
+      announceMutes
+        ..clear()
+        ..addAll(list.cast<String>());
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Couper (ou réactiver) les annonces d'un commerçant : on ne les reçoit plus en message privé.
+  Future<void> setAnnounceMute(String merchantId, bool muted) async {
+    await api!.putJson('/api/announce/mutes/$merchantId', {'muted': muted});
+    muted ? announceMutes.add(merchantId) : announceMutes.remove(merchantId);
+    notifyListeners();
+  }
+
+  /// Aperçu chiffré pour moi seul (affiché dans la liste des envois programmés).
+  Future<Map<String, dynamic>> _scheduleNote(Map<String, dynamic> note) async =>
+      encryptMessage(identity!, myId!, 'scheduled', [await peer(myId!)], {...note, 'ts': DateTime.now().millisecondsSinceEpoch});
+
+  Future<Map<String, dynamic>> _schedule(Map<String, dynamic> body) async {
+    try {
+      final r = Map<String, dynamic>.from(await api!.postLong('/api/scheduled', body));
+      scheduledVersion++;
+      notifyListeners();
+      return r;
+    } on ApiException catch (e) {
+      if (e.status == 402) unawaited(refreshStorageStatus());
+      rethrow;
+    }
+  }
+
+  /// Message texte programmé dans une discussion (contact ou groupe).
+  Future<void> scheduleText(String convId, String text, DateTime at) async {
+    final c = Conversation.fromJson(await api!.get('/api/conversations/$convId'));
+    // Chiffré aussi pour moi : à l'heure prévue, le message apparaît dans ma discussion.
+    final recipients = <PeerKeys>[for (final m in c.members) await peer(m.id)];
+    final env = await encryptMessage(identity!, myId!, convId, recipients,
+        {'type': 'text', 'text': text, 'ts': DateTime.now().millisecondsSinceEpoch});
+    await _schedule({
+      'kind': 'message',
+      'sendAt': at.millisecondsSinceEpoch,
+      'messages': [env],
+      'note': await _scheduleNote({'kind': 'message', 'conv': convId, 'title': c.title(myId!), 'text': text}),
+    });
+  }
+
+  /// Annonce d'un commerçant : à l'heure choisie, les photos sont publiées en Story (si [toStory])
+  /// et envoyées en message privé à chaque contact de [convIds] (discussions privées).
+  Future<void> scheduleAnnouncement({
+    required List<({String name, Uint8List bytes})> photos,
+    required String text,
+    required String price,
+    required DateTime at,
+    required bool toStory,
+    required List<String> convIds,
+    void Function(String step)? progress,
+  }) async {
+    final caption = [text.trim(), if (price.trim().isNotEmpty) 'Prix : ${price.trim()}'].where((s) => s.isNotEmpty).join('\n');
+    final blobs = <String>[];
+    // Photos allégées puis chiffrées. La Story a ses propres copies : elles s'effacent après 24 h,
+    // alors que celles envoyées en message restent dans les discussions.
+    final prepared = <PreparedImage>[];
+    for (final p in photos) {
+      prepared.add(await prepareImageForSending(p.bytes, p.name));
+    }
+    Future<Map<String, dynamic>> upload(PreparedImage p) async {
+      final enc = await encryptFile(p.bytes);
+      final id = await api!.uploadBlob(enc.blob);
+      blobs.add(id);
+      unawaited(_media.put(id, p.bytes));
+      return {'type': 'image', 'name': p.name, 'size': p.bytes.length, 'blob': id, 'key': enc.key, 'nonce': enc.nonce,
+        if (p.width != null) 'w': p.width, if (p.height != null) 'h': p.height, if (p.thumb != null) 'thumb': p.thumb};
+    }
+
+    final statuses = <Map<String, dynamic>>[];
+    if (toStory) {
+      final audience = await _statusAudience();
+      for (var i = 0; i < prepared.length; i++) {
+        progress?.call('Story : photo ${i + 1} sur ${prepared.length}');
+        final c = await upload(prepared[i]);
+        c.remove('thumb');
+        if (caption.isNotEmpty) c['caption'] = caption;
+        c['ts'] = DateTime.now().millisecondsSinceEpoch;
+        statuses.add({'envelope': await encryptMessage(identity!, myId!, 'status', audience, c), 'blob': c['blob']});
+      }
+    }
+    final messages = <Map<String, dynamic>>[];
+    if (convIds.isNotEmpty) {
+      final sent = <Map<String, dynamic>>[];
+      for (var i = 0; i < prepared.length; i++) {
+        progress?.call('Message : photo ${i + 1} sur ${prepared.length}');
+        sent.add(await upload(prepared[i]));
+      }
+      final me = await peer(myId!);
+      var n = 0;
+      for (final convId in convIds) {
+        progress?.call('Chiffrement pour chaque contact (${++n} sur ${convIds.length})');
+        final other = conv(convId)?.other(myId!);
+        if (other == null) continue;
+        final recipients = [me, await peer(other.id)];
+        for (var i = 0; i < sent.length; i++) {
+          final last = i == sent.length - 1;
+          final content = {
+            ...sent[i],
+            'announce': true,
+            if (last) 'announceEnd': true,
+            if (last && caption.isNotEmpty) 'caption': caption,
+            'ts': DateTime.now().millisecondsSinceEpoch,
+          };
+          messages.add(await encryptMessage(identity!, myId!, convId, recipients, content));
+        }
+      }
+    }
+    progress?.call('Envoi au serveur');
+    await _schedule({
+      'kind': 'announce',
+      'sendAt': at.millisecondsSinceEpoch,
+      'statuses': statuses,
+      'messages': messages,
+      'blobs': blobs,
+      'note': await _scheduleNote({
+        'kind': 'announce',
+        'text': text.trim(),
+        'price': price.trim(),
+        'photos': photos.length,
+        'story': toStory,
+        'contacts': convIds.length,
+      }),
+    });
+    unawaited(refreshStorageStatus());
+  }
+
+  /// Mes envois programmés, avec leur aperçu déchiffré.
+  Future<List<Map<String, dynamic>>> scheduledList() async {
+    final out = <Map<String, dynamic>>[];
+    final me = await peer(myId!);
+    for (final raw in await api!.get('/api/scheduled') as List) {
+      final j = Map<String, dynamic>.from(raw);
+      Map<String, dynamic> note = const {};
+      if (j['note'] != null) {
+        try {
+          note = await decryptMessage(identity!, myId!, Map<String, dynamic>.from(j['note']), me);
+        } catch (_) {}
+      }
+      out.add({...j, 'note': note});
+    }
+    return out;
+  }
+
+  Future<void> cancelScheduled(String id) async {
+    await api!.delete('/api/scheduled/$id');
+    scheduledVersion++;
+    notifyListeners();
+    unawaited(refreshStorageStatus());
+  }
+
+  /// Limites des annonces (anti-spam) pour le jour [at].
+  Future<Map<String, dynamic>> announceLimits(DateTime at) async =>
+      Map<String, dynamic>.from(await api!.get('/api/announce/limits?at=${at.millisecondsSinceEpoch}'));
 
   // ---------- filtres des discussions : favoris et listes personnalisées (gardés sur cet appareil) ----------
   final Set<String> favorites = {};

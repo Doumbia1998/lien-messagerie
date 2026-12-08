@@ -14,6 +14,7 @@ import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'wake_guide.dart';
 import 'whats_new.dart';
+import 'scheduled_screens.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
 import 'store_screens.dart' show AxisStoreScreen;
@@ -288,6 +289,13 @@ class _ToolsTabState extends State<ToolsTab> {
           subtitle: const Text('Badge ✓, profil pro et catalogue pour ton commerce'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBusinessScreen())),
+        ),
+        ListTile(
+          leading: const Icon(Icons.schedule_send_outlined),
+          title: const Text('Publication programmée'),
+          subtitle: const Text('Annonce tes nouveautés à l’heure choisie : Story et message à tes clients'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScheduledScreen())),
         ),
         ListTile(
           leading: const Icon(Icons.admin_panel_settings_outlined),
