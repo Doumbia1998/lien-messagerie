@@ -643,7 +643,9 @@ class AppState extends ChangeNotifier {
     } catch (_) {} // serveur pas encore à jour
   }
 
-  Future<Map<String, dynamic>> startLive(String title) async => Map<String, dynamic>.from(await api!.post('/api/lives', {'title': title}));
+  /// [isPublic] : visible par tous les utilisateurs (réservé à l'offre Live), sinon par les contacts.
+  Future<Map<String, dynamic>> startLive(String title, {bool isPublic = false}) async =>
+      Map<String, dynamic>.from(await api!.post('/api/lives', {'title': title, if (isPublic) 'public': true}));
   Future<Map<String, dynamic>> joinLive(String id) async => Map<String, dynamic>.from(await api!.post('/api/lives/$id/join'));
   Future<Map<String, dynamic>> pingLive(String id, {int hearts = 0}) async =>
       Map<String, dynamic>.from(await api!.post('/api/lives/$id/ping', {if (hearts > 0) 'hearts': hearts}));
@@ -675,7 +677,7 @@ class AppState extends ChangeNotifier {
   Future<void> _onLiveEvent(Map<String, dynamic> p) async {
     if (p['action'] == 'start') {
       await notifier.showLive(
-          title: '${p['name'] ?? 'Un contact'} est en direct',
+          title: '${p['name'] ?? 'Un contact'} est en direct${p['public'] == true ? ' 🌍' : ''}',
           body: (p['title'] as String?)?.isNotEmpty == true ? '${p['title']} · touche pour regarder' : 'Touche pour regarder le Live');
     }
     await refreshLives();

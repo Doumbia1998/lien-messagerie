@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.22.0
+
+- **Live public** : avec l'offre Live, lance un Live visible par tous les utilisateurs d'Axis Free : ils sont prévenus que tu es en direct et peuvent te regarder. Sans l'offre, ton Live reste visible par tes contacts.
+
 ## 1.21.1
 
 - **Boutons des Stories plus légers** : les boutons à droite d'une Story sont posés directement sur l'image, sans fond transparent derrière.

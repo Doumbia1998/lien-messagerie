@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.22.0
+
+- **Live public (offre Live)** : POST /api/lives accepte public: true seulement si l'offre Live est active (ou pour le propriétaire), sinon 402. Un Live public est visible par tous les comptes et annoncé à tous (événement live start). L'offre Live renvoie canPublic. Faire Redeploy dans Coolify.
+
 ## 1.21.1
 
 - **Colonne d'actions sans capsule** : capsule en verre dépoli retirée : icônes posées sur la story avec une ombre, remplies d'un dégradé quand elles sont actives. Rien ne change sur le serveur.

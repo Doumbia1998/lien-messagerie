@@ -138,6 +138,38 @@ test('Live : contacts seulement, limite de spectateurs, diffuseur prévenu, offr
   await admin('PUT', '/api/admin/settings', { livePaymentsOpen: false, storagePaymentsOpen: false });
 });
 
+test('Live public : réservé à l’offre Live, visible et annoncé à tous les utilisateurs', async () => {
+  const host = await user('star');
+  const contact = await user('ami');
+  const other = await user('public1');
+  await host.call('POST', '/api/conversations', { type: 'direct', peer: 'ami' });
+  // Sans l'offre : refusé, mais le Live pour les contacts reste possible.
+  assert.equal((await host.call('GET', '/api/me/live-offer')).canPublic, false);
+  await assert.rejects(host.call('POST', '/api/lives', { public: true }), /offre Live/);
+  const priv = await host.call('POST', '/api/lives', { title: 'privé' });
+  assert.equal(priv.live.public, false);
+  assert.equal((await other.call('GET', '/api/lives')).lives.length, 0);
+  await host.call('DELETE', `/api/lives/${priv.live.id}`);
+
+  // Offre Live validée : Live public.
+  await admin('PUT', '/api/admin/settings', { livePaymentsOpen: true });
+  await host.call('POST', '/api/me/live-offer/request', { period: 'month' });
+  const pay = (await admin('GET', '/api/admin/payments?status=pending')).body.payments.find((p: any) => p.product === 'live' && p.username === 'star');
+  assert.equal((await admin('POST', `/api/admin/payments/${pay.id}/validate`, {})).status, 200);
+  assert.equal((await host.call('GET', '/api/me/live-offer')).canPublic, true);
+  await other.call('GET', '/api/events').then((ev: any[]) => other.call('POST', '/api/events/ack', { ids: ev.map((e) => e.qid) }));
+  const pub = await host.call('POST', '/api/lives', { title: 'Pour tout le monde', public: true });
+  assert.equal(pub.live.public, true);
+  // Une personne sans discussion avec le diffuseur est prévenue, voit le Live et peut entrer.
+  const ev = await other.call('GET', '/api/events');
+  assert.ok(ev.some((e: any) => e.payload.kind === 'live' && e.payload.action === 'start' && e.payload.public === true));
+  assert.equal((await other.call('GET', '/api/lives')).lives[0].title, 'Pour tout le monde');
+  await other.call('POST', `/api/lives/${pub.live.id}/join`);
+  await contact.call('POST', `/api/lives/${pub.live.id}/join`);
+  await host.call('DELETE', `/api/lives/${pub.live.id}`);
+  await admin('PUT', '/api/admin/settings', { livePaymentsOpen: false });
+});
+
 test('sans LiveKit : Lives désactivés avec un message clair', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'axis-lives2-'));
   const app2 = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN });

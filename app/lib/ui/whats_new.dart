@@ -31,6 +31,11 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.22.0', [
+    NewsItem(Icons.public_rounded, 'Live public',
+        'Avec l’offre Live, lance un Live visible par tous les utilisateurs d’Axis Free : ils sont prévenus que tu es en direct et peuvent te regarder. '
+            'Sans l’offre, ton Live reste visible par tes contacts.'),
+  ]),
   NewsRelease('1.21.1', [
     NewsItem(Icons.favorite_rounded, 'Boutons des Stories plus légers',
         'Les boutons à droite d’une Story sont posés directement sur l’image, sans fond transparent derrière.'),
@@ -159,6 +164,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.22.0', [
+    NewsItem(Icons.public_rounded, 'Live public (offre Live)',
+        'POST /api/lives accepte public: true seulement si l’offre Live est active (ou pour le propriétaire), sinon 402. '
+            'Un Live public est visible par tous les comptes et annoncé à tous (événement live start). '
+            'L’offre Live renvoie canPublic. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.21.1', [
     NewsItem(Icons.favorite_outline_rounded, 'Colonne d’actions sans capsule',
         'Capsule en verre dépoli retirée : icônes posées sur la story avec une ombre, remplies d’un dégradé quand elles sont actives. Rien ne change sur le serveur.'),

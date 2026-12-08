@@ -13,7 +13,8 @@ Axis Free garde le contrôle : il donne les autorisations d'entrer, compte les s
 - Quand le 51e essaie d'entrer, il voit « Ce Live est complet ». Le diffuseur est prévenu (« Limite de spectateurs atteinte »)
   avec le bouton **Voir l'offre Live**.
 - Offre Live : **2 000 FCFA par mois**, ou **un an avec 10 % de remise** (21 600 FCFA au lieu de 24 000, calculé tout seul).
-  Avec l'offre, jusqu'à **300 spectateurs** (réglable selon la puissance du VPS).
+  Avec l'offre, jusqu'à **300 spectateurs** (réglable selon la puissance du VPS) et le **Live public** :
+  visible par tous les utilisateurs d'Axis Free, qui sont prévenus qu'un Live commence. Sans l'offre, un Live est visible par les contacts seulement.
 - Paiement : même parcours que le stockage (demande, notification avec sonnerie pour le propriétaire, validation dans
   **Espace propriétaire > Paiements**). Il respecte l'interrupteur **Paiements ouverts** : en bêta, l'offre affiche
   « Pas disponible pour le moment ».
