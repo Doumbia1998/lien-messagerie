@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.21.0
+
+- **Boutons des Stories** : pendant une Story, la colonne à droite te permet d'aimer, de commenter, d'enregistrer et de partager, avec le nombre de j'aime, d'enregistrements et de partages. Touche deux fois l'écran pour aimer.
+- **Écris à l'auteur** : touche sa photo dans la colonne pour ouvrir votre discussion.
+
 ## 1.20.0
 
 - **Caméra des Stories** : touche + dans Story : la caméra s'ouvre en plein écran. Touche pour une photo, maintiens pour une vidéo. Flash, minuteur et caméra avant ou arrière.

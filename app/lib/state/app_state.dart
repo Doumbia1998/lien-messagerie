@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show Random;
+import 'dart:math' show Random, max;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState;
@@ -111,6 +111,10 @@ class StatusItem {
   int reactions; // pour mes stories : nombre de réactions
   int comments; // pour mes stories : nombre de commentaires
   String? myReaction; // pour les stories des autres : ma réaction (❤️, 👍…)
+  int likes; // pour tout le monde : nombre de « j'aime » (réactions)
+  int saves; // nombre d'enregistrements
+  int shares; // nombre de partages
+  bool saved; // je l'ai enregistrée
   final Map<String, dynamic> content;
   StatusItem(
       {required this.id,
@@ -122,6 +126,10 @@ class StatusItem {
       this.reactions = 0,
       this.comments = 0,
       this.myReaction,
+      this.likes = 0,
+      this.saves = 0,
+      this.shares = 0,
+      this.saved = false,
       required this.content});
 
   String get type => content['type'] as String? ?? 'text';
@@ -1617,6 +1625,10 @@ class AppState extends ChangeNotifier {
               reactions: (j['reactions'] as int?) ?? 0,
               comments: (j['comments'] as int?) ?? 0,
               myReaction: j['myReaction'] as String?,
+              likes: (j['likes'] as int?) ?? (j['reactions'] as int?) ?? 0,
+              saves: (j['saves'] as int?) ?? 0,
+              shares: (j['shares'] as int?) ?? 0,
+              saved: j['saved'] == true,
               content: content));
         } catch (e) {
           debugPrint('Statut ignoré : $e');
@@ -1698,9 +1710,27 @@ class AppState extends ChangeNotifier {
     unawaited(refreshStorageStatus());
   }
 
+  /// Story enregistrée ou partagée ([kind] : save ou share), comptée une fois par personne.
+  Future<void> recordStatusAction(StatusItem s, String kind) async {
+    if (kind == 'save') {
+      if (s.saved) return;
+      s.saved = true;
+      s.saves++;
+    } else {
+      s.shares++;
+    }
+    notifyListeners();
+    try {
+      await api!.post('/api/statuses/${s.id}/actions', {'kind': kind});
+    } catch (_) {}
+  }
+
   /// Réagir à une story (❤️, 👍…) ; null pour retirer sa réaction.
   Future<void> reactToStatus(StatusItem s, String? emoji) async {
     final before = s.myReaction;
+    final beforeLikes = s.likes;
+    if (before == null && emoji != null) s.likes++;
+    if (before != null && emoji == null) s.likes = max(0, s.likes - 1);
     s.myReaction = emoji;
     s.seen = true;
     notifyListeners();
@@ -1708,6 +1738,7 @@ class AppState extends ChangeNotifier {
       await api!.putJson('/api/statuses/${s.id}/reaction', {'emoji': emoji ?? ''});
     } catch (e) {
       s.myReaction = before;
+      s.likes = beforeLikes;
       notifyListeners();
       rethrow;
     }
