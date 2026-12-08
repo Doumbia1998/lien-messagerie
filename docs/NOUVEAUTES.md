@@ -5,6 +5,12 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.17.0
+
+- **Glisser pour répondre** : fais glisser un message vers la droite : il s'affiche au-dessus de ta réponse.
+- **Cloud** : dans Outils › Cloud : sauvegarde tes discussions, ou importe une discussion exportée de WhatsApp.
+- **Taille du texte** : dans Outils › Discussions, choisis des messages en petit, moyen ou grand.
+
 ## 1.16.0
 
 - **Annonces programmées** : pour les commerçants : prépare les photos de ta nouvelle marchandise avec un texte et un prix, choisis le jour et l'heure. À l'heure prévue, elles partent toutes seules dans ta Story et chez les contacts que tu as cochés. Dans Outils › Publication programmée.

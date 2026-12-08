@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.17.0
+
+- **Discussions et Cloud** : nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : Sauvegarder (sauvegarde chiffrée existante, comptée dans l'espace de stockage) et Importer (export WhatsApp .zip/.txt avec choix automatique de la discussion, ou restauration de la sauvegarde). Rien ne change sur le serveur.
+
 ## 1.16.0
 
 - **Publication programmée** : messages et annonces chiffrés sur le téléphone au moment où on programme ; le serveur garde seulement les enveloppes chiffrées et les libère à l'heure prévue (vérification toutes les 15 s), même téléphone éteint. Annonce : jusqu'à 6 photos publiées en Story (copies effacées après 24 h) et envoyées en message privé aux contacts cochés.

@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
+import '../services/appearance.dart';
 import '../services/translator.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystemText;
@@ -20,6 +21,7 @@ import 'conversation_info_screen.dart';
 import 'media_viewer.dart';
 import 'scheduled_screens.dart';
 import 'scope.dart';
+import 'swipe_to_reply.dart';
 import 'storage_screen.dart' show StorageBanner, isStorageFull, showStorageFullDialog;
 import 'translate_ui.dart';
 
@@ -199,6 +201,11 @@ class _ChatScreenState extends State<ChatScreen> {
   void _reply() {
     final m = _selectedMessages().firstOrNull;
     if (m == null) return;
+    _replyWith(m);
+  }
+
+  /// Répondre à ce message : il s'affiche au-dessus de la zone de saisie.
+  void _replyWith(ChatMessage m) {
     setState(() {
       _replyTo = m;
       _editing = null;
@@ -368,7 +375,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final tr = state.translations;
     if (tr.isAuto(conv.id)) _autoTranslate(m);
-    return _Bubble(
+    final bubble = _Bubble(
       translation: tr.entry(m.id),
       targetLang: tr.target,
       message: m,
@@ -382,6 +389,9 @@ class _ChatScreenState extends State<ChatScreen> {
       onAnnounceMute: m.content['announceEnd'] == true && m.senderId != state.myId ? () => _toggleAnnounces(m) : null,
       announcesMuted: state.announceMutes.contains(m.senderId),
     );
+    // Glisser le message vers la droite : y répondre (pas pendant une sélection).
+    if (selecting || m.isDeleted || _recording) return bubble;
+    return SwipeToReply(key: ValueKey('swipe-${m.id}'), onReply: () => _replyWith(m), child: bubble);
   }
 
   Future<void> _toggleAnnounces(ChatMessage m) async {
@@ -427,7 +437,7 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(editing != null ? 'Modifier le message' : (m.senderId == _state.myId ? 'Vous' : m.senderName),
                 style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700, fontSize: 13)),
-            Text(m.preview, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
+            Text(m.preview, maxLines: editing != null ? 1 : 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13)),
           ]),
         ),
         IconButton(
@@ -843,13 +853,13 @@ class _Bubble extends StatelessWidget {
                       ),
                     ])
                   else if (message.type == 'text')
-                    Text(c['text'] ?? '', style: TextStyle(color: fg, fontSize: 15))
+                    Text(c['text'] ?? '', style: TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize))
                   else ...[
                     _Attachment(message: message, fg: fg),
                     if ((c['caption'] as String?)?.isNotEmpty == true)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text((c['caption'] as String).trim(), style: TextStyle(color: fg, fontSize: 15)),
+                        child: Text((c['caption'] as String).trim(), style: TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize)),
                       ),
                   ],
                   if (translation != null && !message.isDeleted) _TranslationView(translation!, targetLang, fg),
@@ -913,7 +923,7 @@ class _TranslationView extends StatelessWidget {
           const SizedBox(width: 4),
           Flexible(child: Text(label, style: TextStyle(fontSize: 11.5, fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.75)))),
         ]),
-        if (tr.text != null && !same) Text(tr.text!, style: TextStyle(color: fg, fontSize: 15)),
+        if (tr.text != null && !same) Text(tr.text!, style: TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize)),
       ]),
     );
   }
