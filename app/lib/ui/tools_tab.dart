@@ -9,7 +9,7 @@ import '../services/appearance.dart';
 import '../services/updater.dart';
 import 'app_lock_ui.dart';
 import 'business_screens.dart';
-import 'home_screen.dart' show formatTime;
+import 'chats_settings_screen.dart';
 import 'owner_screen.dart';
 import 'update_ui.dart';
 import 'wake_guide.dart';
@@ -35,7 +35,6 @@ class _ToolsTabState extends State<ToolsTab> {
   void _onTab() {
     if (_tab?.value == 3 && mounted) {
       setState(() {
-        _backupInfo = null;
         _storageTick++;
       });
     }
@@ -68,38 +67,7 @@ class _ToolsTabState extends State<ToolsTab> {
     }
   }
 
-  Future<Map<String, dynamic>>? _backupInfo;
   int _storageTick = 0;
-
-  Future<void> _backup() async {
-    try {
-      final n = await AppScope.read(context).backupHistory();
-      if (mounted) showError(context, 'Sauvegarde terminée : $n messages.');
-    } catch (e) {
-      if (!mounted) return;
-      if (isStorageFull(e)) {
-        await showStorageFullDialog(context, e);
-      } else {
-        showError(context, 'Sauvegarde impossible : $e');
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _backupInfo = null;
-          _storageTick++;
-        });
-      }
-    }
-  }
-
-  Future<void> _restore() async {
-    try {
-      final n = await AppScope.read(context).restoreHistory();
-      if (mounted) showError(context, n == 0 ? 'Rien de nouveau à restaurer.' : '$n messages restaurés.');
-    } catch (e) {
-      if (mounted) showError(context, 'Restauration impossible : $e');
-    }
-  }
 
   Future<void> _editName() async {
     final state = AppScope.read(context);
@@ -354,46 +322,21 @@ class _ToolsTabState extends State<ToolsTab> {
             onChanged: state.setBackgroundService,
           ),
         const Divider(),
-        _Section('Sauvegarde des discussions'),
+        _Section('Discussions'),
         StorageTile(refresh: _storageTick + state.storageVersion * 1000),
-        FutureBuilder<Map<String, dynamic>>(
-          future: _backupInfo ??= state.historyBackupInfo(),
-          builder: (_, snap) {
-            final info = snap.data;
-            final exists = info?['exists'] == true;
-            String size(int b) => b > 1024 * 1024 ? '${(b / 1024 / 1024).toStringAsFixed(1)} Mo' : '${(b / 1024).ceil()} Ko';
-            return ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: const Text('Sauvegarder maintenant'),
-              subtitle: Text(info == null
-                  ? 'Messages, vocaux, photos et vidéos, chiffrés sur ton appareil'
-                  : exists
-                      ? 'Dernière sauvegarde : ${formatTime(info['updatedAt'] as int)} · ${size(info['size'] as int)}'
-                      : 'Aucune sauvegarde pour l’instant'),
-              trailing: state.backingUp ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2)) : null,
-              onTap: state.backingUp ? null : _backup,
-            );
-          },
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.schedule),
-          title: const Text('Sauvegarde automatique chaque jour'),
-          subtitle: const Text('Quand l’appli est ouverte, au plus une fois par jour'),
-          value: state.autoBackup,
-          onChanged: state.setAutoBackup,
+        ListTile(
+          leading: const Icon(Icons.chat_outlined),
+          title: const Text('Discussions'),
+          subtitle: const Text('Taille du texte, sauvegarde, Cloud, import WhatsApp'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatsSettingsScreen())),
         ),
         ListTile(
-          leading: const Icon(Icons.settings_backup_restore),
-          title: const Text('Restaurer depuis la sauvegarde'),
-          subtitle: const Text('Ajoute les messages sauvegardés à ceux de cet appareil'),
-          onTap: _restore,
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(
-              'La sauvegarde est chiffrée avec les clés de ton compte : ni le serveur ni personne d’autre ne peut la lire. '
-              'Sur un nouveau téléphone, reconnecte-toi avec ton mot de passe : tes discussions reviennent toutes seules.',
-              style: TextStyle(fontSize: 12)),
+          leading: const Icon(Icons.cloud_outlined),
+          title: const Text('Cloud'),
+          subtitle: const Text('Sauvegarder tes discussions ou en importer (WhatsApp)'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
         ),
         const Divider(),
         _Section('Sécurité'),

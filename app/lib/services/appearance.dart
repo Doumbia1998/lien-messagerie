@@ -6,6 +6,9 @@ import '../config.dart';
 /// Style de l'appli : couleurs de la marque en dégradé, ou fonds gris neutres.
 enum AppStyle { gradient, neutral }
 
+/// Taille du texte des messages (Outils › Discussions).
+enum ChatTextSize { small, medium, large }
+
 /// Apparence choisie dans Outils › Général (mémorisée sur cet appareil).
 class Appearance extends ChangeNotifier {
   Appearance._();
@@ -13,10 +16,17 @@ class Appearance extends ChangeNotifier {
 
   static const _modeKey = 'axis_theme_mode';
   static const _styleKey = 'axis_theme_style';
+  static const _textKey = 'axis_chat_text_size';
 
   /// Clair, automatique (suit le téléphone) ou sombre.
   ThemeMode mode = ThemeMode.system;
   AppStyle style = AppStyle.gradient;
+  ChatTextSize textSize = ChatTextSize.medium;
+
+  /// Taille du texte des bulles de message, selon le choix.
+  double get chatFontSize => switch (textSize) { ChatTextSize.small => 13.5, ChatTextSize.medium => 15, ChatTextSize.large => 18 };
+
+  static String textSizeLabel(ChatTextSize t) => switch (t) { ChatTextSize.small => 'Petite', ChatTextSize.medium => 'Moyenne', ChatTextSize.large => 'Grande' };
 
   Future<void> load() async {
     try {
@@ -27,6 +37,7 @@ class Appearance extends ChangeNotifier {
         _ => ThemeMode.system,
       };
       style = prefs.getString(_styleKey) == 'neutral' ? AppStyle.neutral : AppStyle.gradient;
+      textSize = ChatTextSize.values.where((t) => t.name == prefs.getString(_textKey)).firstOrNull ?? ChatTextSize.medium;
       notifyListeners();
     } catch (_) {}
   }
@@ -46,6 +57,15 @@ class Appearance extends ChangeNotifier {
     notifyListeners();
     try {
       (await SharedPreferences.getInstance()).setString(_styleKey, s.name);
+    } catch (_) {}
+  }
+
+  Future<void> setTextSize(ChatTextSize t) async {
+    if (t == textSize) return;
+    textSize = t;
+    notifyListeners();
+    try {
+      (await SharedPreferences.getInstance()).setString(_textKey, t.name);
     } catch (_) {}
   }
 

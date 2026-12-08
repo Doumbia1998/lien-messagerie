@@ -31,6 +31,14 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.17.0', [
+    NewsItem(Icons.reply_rounded, 'Glisser pour répondre',
+        'Fais glisser un message vers la droite : il s’affiche au-dessus de ta réponse.'),
+    NewsItem(Icons.cloud_rounded, 'Cloud',
+        'Dans Outils › Cloud : sauvegarde tes discussions, ou importe une discussion exportée de WhatsApp.'),
+    NewsItem(Icons.format_size_rounded, 'Taille du texte',
+        'Dans Outils › Discussions, choisis des messages en petit, moyen ou grand.'),
+  ]),
   NewsRelease('1.16.0', [
     NewsItem(Icons.campaign_rounded, 'Annonces programmées',
         'Pour les commerçants : prépare les photos de ta nouvelle marchandise avec un texte et un prix, choisis le jour et l’heure. '
@@ -123,6 +131,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.17.0', [
+    NewsItem(Icons.chat_outlined, 'Discussions et Cloud',
+        'Nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : '
+            'Sauvegarder (sauvegarde chiffrée existante, comptée dans l’espace de stockage) et Importer (export WhatsApp .zip/.txt '
+            'avec choix automatique de la discussion, ou restauration de la sauvegarde). Rien ne change sur le serveur.'),
+  ]),
   NewsRelease('1.16.0', [
     NewsItem(Icons.schedule_send_rounded, 'Publication programmée',
         'Messages et annonces chiffrés sur le téléphone au moment où on programme ; le serveur garde seulement les enveloppes '
