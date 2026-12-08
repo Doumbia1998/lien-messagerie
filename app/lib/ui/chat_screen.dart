@@ -12,6 +12,7 @@ import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/appearance.dart';
+import '../services/search_text.dart';
 import '../services/translator.dart';
 import '../services/voice.dart';
 import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystemText;
@@ -46,6 +47,13 @@ class _ChatScreenState extends State<ChatScreen> {
   ChatMessage? _editing;
   final _focus = FocusNode();
   bool _emojiOpen = false;
+  // Recherche dans la discussion : texte cherché, message trouvé affiché, et
+  // une clé par message pour pouvoir faire défiler la liste jusqu'à lui.
+  bool _searching = false;
+  final _search = TextEditingController();
+  String? _hitId;
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
 
   @override
   void initState() {
@@ -63,6 +71,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_state.openConversation == widget.convId) _state.openConversation = null;
     _input.dispose();
     _focus.dispose();
+    _search.dispose();
+    _scroll.dispose();
     _tick?.cancel();
     if (_recording) _recorder.cancel();
     _recorder.dispose();
@@ -328,6 +338,123 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  /// Texte d'un message parcouru par la recherche (texte, légende, nom de fichier).
+  static String searchableText(ChatMessage m) {
+    if (m.isDeleted || m.type == 'system') return '';
+    final c = m.content;
+    return [c['text'], c['caption'], if (m.type != 'text' && m.type != 'voice') c['name']].whereType<String>().join(' ');
+  }
+
+  /// Messages trouvés, du plus récent au plus ancien.
+  List<String> _hits(List<ChatMessage> msgs) {
+    final q = _search.text.trim();
+    if (!_searching || q.isEmpty) return const [];
+    return [
+      for (final m in msgs.reversed)
+        if (textMatches(searchableText(m), q)) m.id
+    ];
+  }
+
+  void _openSearch() {
+    setState(() {
+      _searching = true;
+      _emojiOpen = false;
+    });
+  }
+
+  void _closeSearch() {
+    _search.clear();
+    setState(() {
+      _searching = false;
+      _hitId = null;
+    });
+  }
+
+  void _onSearchChanged(String _) {
+    final hits = _hits(_state.messages[widget.convId] ?? const []);
+    setState(() => _hitId = hits.firstOrNull);
+    if (_hitId != null) _goTo(_hitId!);
+  }
+
+  /// Résultat suivant : [older] vers les messages plus anciens (vers le haut).
+  void _step(bool older) {
+    final hits = _hits(_state.messages[widget.convId] ?? const []);
+    if (hits.isEmpty) return;
+    final i = hits.indexOf(_hitId ?? '');
+    final next = i < 0 ? 0 : (older ? i + 1 : i - 1);
+    if (next < 0 || next >= hits.length) {
+      showError(context, older ? 'Pas d’autre résultat plus ancien' : 'C’est le résultat le plus récent');
+      return;
+    }
+    setState(() => _hitId = hits[next]);
+    _goTo(hits[next]);
+  }
+
+  /// Fait défiler la liste jusqu'au message [id], même s'il n'est pas encore affiché.
+  Future<void> _goTo(String id) async {
+    final msgs = _state.messages[widget.convId] ?? const <ChatMessage>[];
+    // Position dans la liste affichée (inversée : 0 = message le plus récent).
+    final pos = {for (var k = 0; k < msgs.length; k++) msgs[k].id: msgs.length - 1 - k};
+    final target = pos[id];
+    if (target == null) return;
+    for (var n = 0; n < 400 && mounted && _hitId == id; n++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      final ctx = _keys[id]?.currentContext;
+      if (ctx != null) {
+        if (ctx.mounted) {
+          await Scrollable.ensureVisible(ctx, alignment: 0.5, duration: const Duration(milliseconds: 250));
+        }
+        return;
+      }
+      // Messages actuellement construits : on avance dans la bonne direction.
+      int? lo, hi;
+      for (final e in _keys.entries) {
+        final p = pos[e.key];
+        if (p == null || e.value.currentContext == null) continue;
+        if (lo == null || p < lo) lo = p;
+        if (hi == null || p > hi) hi = p;
+      }
+      final sp = _scroll.position;
+      final stepPx = sp.viewportDimension * 0.9;
+      if (lo == null || target > hi!) {
+        if (sp.pixels >= sp.maxScrollExtent) return;
+        _scroll.jumpTo((sp.pixels + stepPx).clamp(0.0, sp.maxScrollExtent));
+      } else {
+        if (sp.pixels <= 0) return;
+        _scroll.jumpTo((sp.pixels - stepPx).clamp(0.0, sp.maxScrollExtent));
+      }
+    }
+  }
+
+  AppBar _searchBar(List<String> hits) {
+    final i = hits.indexOf(_hitId ?? '');
+    final hasQuery = _search.text.trim().isNotEmpty;
+    return AppBar(
+      leading: IconButton(tooltip: 'Fermer la recherche', icon: const Icon(Icons.arrow_back), onPressed: _closeSearch),
+      titleSpacing: 0,
+      title: TextField(
+        controller: _search,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        onChanged: _onSearchChanged,
+        onSubmitted: (_) => _step(true),
+        decoration: const InputDecoration(hintText: 'Rechercher dans la discussion', border: InputBorder.none),
+      ),
+      actions: [
+        if (hasQuery)
+          Center(
+            child: Text(hits.isEmpty ? '0' : '${i < 0 ? '–' : i + 1}/${hits.length}',
+                style: Theme.of(context).textTheme.bodyMedium),
+          ),
+        IconButton(
+            tooltip: 'Plus ancien', icon: const Icon(Icons.keyboard_arrow_up), onPressed: hits.isEmpty ? null : () => _step(true)),
+        IconButton(
+            tooltip: 'Plus récent', icon: const Icon(Icons.keyboard_arrow_down), onPressed: hits.isEmpty ? null : () => _step(false)),
+      ],
+    );
+  }
+
   AppBar _selectionBar() {
     final list = _selectedMessages();
     final one = list.length == 1 ? list.first : null;
@@ -388,6 +515,8 @@ class _ChatScreenState extends State<ChatScreen> {
       // Annonce d'un commerçant reçue : on peut couper ses annonces.
       onAnnounceMute: m.content['announceEnd'] == true && m.senderId != state.myId ? () => _toggleAnnounces(m) : null,
       announcesMuted: state.announceMutes.contains(m.senderId),
+      highlight: _searching ? _search.text.trim() : null,
+      current: _searching && m.id == _hitId,
     );
     // Glisser le message vers la droite : y répondre (pas pendant une sélection).
     if (selecting || m.isDeleted || _recording) return bubble;
@@ -573,11 +702,13 @@ class _ChatScreenState extends State<ChatScreen> {
     _selected.removeWhere((id) => !msgs.any((m) => m.id == id));
     final selecting = _selected.isNotEmpty;
     return PopScope(
-        canPop: !selecting && !_emojiOpen,
+        canPop: !selecting && !_emojiOpen && !_searching,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           if (_emojiOpen) {
             setState(() => _emojiOpen = false);
+          } else if (_searching && !selecting) {
+            _closeSearch();
           } else {
             _clearSelection();
           }
@@ -585,7 +716,9 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Scaffold(
           appBar: selecting
               ? _selectionBar()
-              : AppBar(
+              : _searching
+                  ? _searchBar(_hits(msgs))
+                  : AppBar(
                   titleSpacing: 0,
                   title: InkWell(
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id))),
@@ -632,6 +765,18 @@ class _ChatScreenState extends State<ChatScreen> {
                       IconButton(
                           tooltip: 'Appel audio de groupe', icon: const Icon(Icons.call_outlined), onPressed: () => _groupCall(conv, video: false)),
                     ],
+                    PopupMenuButton<String>(
+                      onSelected: (v) {
+                        if (v == 'search') _openSearch();
+                        if (v == 'info') {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id)));
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'search', child: Text('Rechercher')),
+                        PopupMenuItem(value: 'info', child: Text('Infos de la discussion')),
+                      ],
+                    ),
                   ],
                 ),
           body: Column(children: [
@@ -639,6 +784,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: ListenableBuilder(
                 listenable: state.translations,
                 builder: (context, _) => ListView.builder(
+                controller: _scroll,
                 reverse: true,
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 itemCount: msgs.length + 1,
@@ -646,7 +792,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   if (i == msgs.length) return const _E2eeBanner();
                   final idx = msgs.length - 1 - i;
                   final m = msgs[idx];
-                  final item = _item(m, conv, state, selecting);
+                  // Clé stable par message : permet à la recherche d'aller jusqu'à lui.
+                  final item = KeyedSubtree(key: _keys.putIfAbsent(m.id, GlobalKey.new), child: _item(m, conv, state, selecting));
                   // Séparateur de jour au-dessus du premier message de chaque journée.
                   if (idx == 0 || !_sameDay(msgs[idx - 1].ts, m.ts)) {
                     return Column(children: [_DayChip(m.ts), item]);
@@ -779,7 +926,11 @@ class _Bubble extends StatelessWidget {
   final String targetLang;
   final VoidCallback? onAnnounceMute;
   final bool announcesMuted;
+  final String? highlight; // texte cherché, surligné dans le message
+  final bool current; // résultat de recherche affiché en ce moment
   const _Bubble({
+    this.highlight,
+    this.current = false,
     this.onAnnounceMute,
     this.announcesMuted = false,
     this.senderLabel,
@@ -793,6 +944,21 @@ class _Bubble extends StatelessWidget {
     this.onTap,
   });
 
+  /// Texte avec le mot cherché surligné en jaune.
+  Widget _marked(String text, TextStyle style) {
+    final ranges = highlight == null ? const <(int, int)>[] : matchRanges(text, highlight!);
+    if (ranges.isEmpty) return Text(text, style: style);
+    final mark = style.copyWith(backgroundColor: const Color(0xFFFFE066), color: Colors.black);
+    var at = 0;
+    return Text.rich(TextSpan(style: style, children: [
+      for (final (a, b) in ranges) ...[
+        if (a > at) TextSpan(text: text.substring(at, a)),
+        TextSpan(text: text.substring(a, at = b), style: mark),
+      ],
+      if (at < text.length) TextSpan(text: text.substring(at)),
+    ]));
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -805,7 +971,11 @@ class _Bubble extends StatelessWidget {
       onLongPress: onLongPress,
       onTap: onTap,
       child: Container(
-        color: selected ? cs.primary.withValues(alpha: 0.18) : Colors.transparent,
+        color: selected
+            ? cs.primary.withValues(alpha: 0.18)
+            : current
+                ? cs.tertiary.withValues(alpha: 0.22)
+                : Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Align(
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
@@ -853,13 +1023,13 @@ class _Bubble extends StatelessWidget {
                       ),
                     ])
                   else if (message.type == 'text')
-                    Text(c['text'] ?? '', style: TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize))
+                    _marked(c['text'] ?? '', TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize))
                   else ...[
                     _Attachment(message: message, fg: fg),
                     if ((c['caption'] as String?)?.isNotEmpty == true)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text((c['caption'] as String).trim(), style: TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize)),
+                        child: _marked((c['caption'] as String).trim(), TextStyle(color: fg, fontSize: Appearance.instance.chatFontSize)),
                       ),
                   ],
                   if (translation != null && !message.isDeleted) _TranslationView(translation!, targetLang, fg),

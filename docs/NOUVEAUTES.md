@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.18.0
+
+- **Outils mieux rangés** : les réglages sont classés par rubriques : Compte, Confidentialité, Discussions, Notifications, Commerce…
+- **Recherche** : trouve un réglage avec la barre de recherche des Outils, et un message dans une discussion avec ⋮ › Rechercher.
+
 ## 1.17.0
 
 - **Glisser pour répondre** : fais glisser un message vers la droite : il s'affiche au-dessus de ta réponse.

@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.tune_rounded, 'Outils mieux rangés',
+        'Les réglages sont classés par rubriques : Compte, Confidentialité, Discussions, Notifications, Commerce…'),
+    NewsItem(Icons.search_rounded, 'Recherche',
+        'Trouve un réglage avec la barre de recherche des Outils, et un message dans une discussion avec ⋮ › Rechercher.'),
+  ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.reply_rounded, 'Glisser pour répondre',
         'Fais glisser un message vers la droite : il s’affiche au-dessus de ta réponse.'),
@@ -131,6 +137,11 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.tune_rounded, 'Outils par rubriques et recherche',
+        'Outils : profil en haut, barre de recherche (sans accents ni majuscules) puis 9 rubriques ouvrant chacune leur page. '
+            'Discussion : ⋮ › Rechercher, mots surlignés, flèches pour passer d’un résultat à l’autre. Rien ne change sur le serveur.'),
+  ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.chat_outlined, 'Discussions et Cloud',
         'Nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : '

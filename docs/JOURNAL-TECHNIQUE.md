@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.18.0
+
+- **Outils par rubriques et recherche** : Outils : profil en haut, barre de recherche (sans accents ni majuscules) puis 9 rubriques ouvrant chacune leur page. Discussion : ⋮ › Rechercher, mots surlignés, flèches pour passer d'un résultat à l'autre. Rien ne change sur le serveur.
+
 ## 1.17.0
 
 - **Discussions et Cloud** : nouvel écran Outils › Discussions (taille du texte, liens vers la sauvegarde et le stockage) et écran Cloud à deux onglets : Sauvegarder (sauvegarde chiffrée existante, comptée dans l'espace de stockage) et Importer (export WhatsApp .zip/.txt avec choix automatique de la discussion, ou restauration de la sauvegarde). Rien ne change sur le serveur.

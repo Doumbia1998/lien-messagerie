@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
 import '../services/image_utils.dart';
+import '../services/search_text.dart';
 import '../services/app_lock.dart';
 import '../services/appearance.dart';
 import '../services/updater.dart';
@@ -19,7 +20,8 @@ import 'scope.dart';
 import 'storage_screen.dart';
 import 'store_screens.dart' show AxisStoreScreen;
 
-/// Onglet Outils : profil, notifications, connexion, appareil.
+/// Onglet Outils : profil en haut, barre de recherche, puis les réglages
+/// rangés par rubriques (Compte, Confidentialité, Discussions…).
 class ToolsTab extends StatefulWidget {
   final VoidCallback onLogout;
   const ToolsTab({super.key, required this.onLogout});
@@ -28,7 +30,8 @@ class ToolsTab extends StatefulWidget {
 }
 
 class _ToolsTabState extends State<ToolsTab> {
-  bool _busy = false;
+  final _busy = ValueNotifier(false); // photo ou mot de passe en cours d'enregistrement
+  final _query = TextEditingController();
   ValueNotifier<int>? _tab;
 
   // Infos de sauvegarde rechargées à chaque ouverture de l'onglet Outils.
@@ -49,6 +52,8 @@ class _ToolsTabState extends State<ToolsTab> {
   @override
   void dispose() {
     _tab?.removeListener(_onTab);
+    _busy.dispose();
+    _query.dispose();
     super.dispose();
   }
 
@@ -56,14 +61,14 @@ class _ToolsTabState extends State<ToolsTab> {
     final state = AppScope.read(context);
     final picked = await FilePicker.pickFiles(type: FileType.image);
     if (picked.isEmpty || !mounted) return;
-    setState(() => _busy = true);
+    _busy.value = true;
     try {
       final bytes = await picked.first.readAsBytes();
       await state.setMyAvatar(await squareThumbnail(bytes));
     } catch (e) {
       if (mounted) showError(context, 'Photo non enregistrée : $e');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _busy.value = false;
     }
   }
 
@@ -147,14 +152,14 @@ class _ToolsTabState extends State<ToolsTab> {
       showError(context, p1.text.length < 8 ? '8 caractères minimum' : 'Les deux mots de passe sont différents');
       return;
     }
-    setState(() => _busy = true);
+    _busy.value = true;
     try {
       await AppScope.read(context).setBackupPassword(p1.text);
       if (mounted) showError(context, 'Mot de passe enregistré : tu peux te reconnecter partout');
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _busy.value = false;
     }
   }
 
@@ -185,41 +190,269 @@ class _ToolsTabState extends State<ToolsTab> {
     if (mounted) await Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerScreen()));
   }
 
+  /// Toutes les options des Outils, chacune rangée dans une rubrique.
+  /// La recherche en haut de l'onglet parcourt cette liste.
+  List<_Option> _options() {
+    final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    return [
+      // Compte
+      _Option(_Topic.account, 'Mot de passe', 'reconnexion connexion compte perdu securite', (ctx) {
+        final state = AppScope.of(ctx);
+        return ValueListenableBuilder<bool>(
+          valueListenable: _busy,
+          builder: (_, busy, __) => ListTile(
+            leading: const Icon(Icons.password),
+            title: Text(state.hasBackup ? 'Changer le mot de passe' : 'Définir un mot de passe'),
+            subtitle: const Text('Pour te reconnecter sur un autre appareil'),
+            onTap: busy ? null : _setPassword,
+          ),
+        );
+      }),
+      _Option(_Topic.account, 'Numéro de téléphone', 'telephone numero contacts trouver', (ctx) {
+        final state = AppScope.of(ctx);
+        return ListTile(
+          leading: const Icon(Icons.phone_outlined),
+          title: Text(state.hasPhone ? 'Changer mon numéro' : 'Ajouter mon numéro de téléphone'),
+          subtitle: const Text('Pour que tes contacts te trouvent. Le serveur n’en garde qu’une empreinte.'),
+          onTap: _setPhone,
+        );
+      }),
+      _Option(_Topic.account, 'Mon nom', 'nom pseudo profil modifier affiche', (ctx) {
+        final state = AppScope.of(ctx);
+        return ListTile(
+          leading: const Icon(Icons.badge_outlined),
+          title: const Text('Modifier mon nom'),
+          subtitle: Text(state.myName),
+          onTap: _editName,
+        );
+      }),
+      _Option(_Topic.account, 'Photo de profil', 'photo avatar image profil retirer changer', (ctx) {
+        final state = AppScope.of(ctx);
+        final hasPhoto = state.avatarVers[state.myId] != null;
+        return ValueListenableBuilder<bool>(
+          valueListenable: _busy,
+          builder: (_, busy, __) => ListTile(
+            leading: const Icon(Icons.account_circle_outlined),
+            title: const Text('Photo de profil'),
+            subtitle: Text(hasPhoto ? 'Changer ou retirer ta photo' : 'Ajouter une photo'),
+            trailing: busy
+                ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                : hasPhoto
+                    ? TextButton(onPressed: _removePhoto, child: const Text('Retirer'))
+                    : null,
+            onTap: busy ? null : _pickPhoto,
+          ),
+        );
+      }),
+      // Confidentialité et sécurité
+      _Option(_Topic.privacy, 'Chiffrement de bout en bout', 'chiffrement securite prive confidentialite serveur', (_) => const ListTile(
+            leading: Icon(Icons.lock_outline),
+            title: Text('Chiffrement de bout en bout'),
+            subtitle: Text('Messages, fichiers et appels sont chiffrés sur ton appareil. Le serveur ne peut pas les lire.'),
+          )),
+      _Option(_Topic.privacy, 'Verrouillage de l’appli', 'verrouillage code empreinte face id securite cadenas', (ctx) => ListenableBuilder(
+            listenable: AppLock.instance,
+            builder: (context, _) => ListTile(
+              leading: const Icon(Icons.phonelink_lock_outlined),
+              title: const Text('Verrouillage de l’appli'),
+              subtitle: Text(AppLock.instance.enabled
+                  ? 'Activé · ${AppLock.delayLabel(AppLock.instance.delaySeconds).toLowerCase()}'
+                  : 'Désactivé · demander un code à l’ouverture'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const AppLockSettingsScreen())),
+            ),
+          )),
+      // Discussions
+      _Option(_Topic.chats, 'Réglages des discussions', 'discussions taille texte police sauvegarde import whatsapp historique', (ctx) => ListTile(
+            leading: const Icon(Icons.chat_outlined),
+            title: const Text('Réglages des discussions'),
+            subtitle: const Text('Taille du texte, sauvegarde, Cloud, import WhatsApp'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const ChatsSettingsScreen())),
+          )),
+      // Notifications et appels
+      _Option(_Topic.notifications, 'Activer les notifications', 'notifications alertes autoriser permission', (ctx) {
+        final state = AppScope.of(ctx);
+        return state.notifier.webNeedsPermission
+            ? ListTile(
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('Activer les notifications'),
+                subtitle: const Text('Messages et appels, même quand l’onglet est en arrière-plan'),
+                onTap: _askNotifications,
+              )
+            : ListTile(
+                leading: const Icon(Icons.notifications_outlined),
+                title: const Text('Autoriser les notifications'),
+                subtitle: const Text('Si tu ne reçois rien, touche ici puis vérifie les réglages de l’appareil'),
+                onTap: _askNotifications,
+              );
+      }),
+      _Option(_Topic.notifications, 'Recevoir les appels appli fermée', 'appels sonnerie batterie arriere-plan fermee guide', (ctx) => ListTile(
+            leading: const Icon(Icons.ring_volume_outlined),
+            title: const Text('Recevoir les appels appli fermée'),
+            subtitle: Text(android
+                ? 'Guide batterie et autorisations, pour que ton téléphone sonne comme un vrai appel'
+                : 'Ce qui marche sur iPhone et sur ordinateur'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const WakeGuideScreen())),
+          )),
+      _Option(_Topic.notifications, 'Tester la sonnerie et les notifications', 'tester sonnerie son notification', (ctx) => ListTile(
+            leading: const Icon(Icons.music_note_outlined),
+            title: const Text('Tester la sonnerie et les notifications'),
+            onTap: () async {
+              final st = AppScope.read(ctx);
+              await st.notifier.requestPermission();
+              final err = await st.notifier.test();
+              await st.ringer.ring();
+              await Future.delayed(const Duration(seconds: 3));
+              await st.ringer.stop();
+              if (mounted) showError(context, err ?? 'Notification envoyée et sonnerie jouée.');
+            },
+          )),
+      if (android)
+        _Option(_Topic.notifications, 'Rester connecté en arrière-plan', 'arriere-plan connexion service batterie google', (ctx) {
+          final state = AppScope.of(ctx);
+          return SwitchListTile(
+            secondary: const Icon(Icons.sync),
+            title: const Text('Rester connecté en arrière-plan'),
+            subtitle: const Text('Recevoir messages et appels quand l’appli est réduite, sans passer par Google'),
+            value: state.backgroundService,
+            onChanged: state.setBackgroundService,
+          );
+        }),
+      // Apparence
+      _Option(_Topic.look, 'Mode sombre et style', 'theme sombre clair nuit couleur style gradient neutre apparence',
+          (_) => const _AppearanceSettings()),
+      // Stockage et Cloud
+      _Option(_Topic.storage, 'Espace de stockage', 'stockage espace memoire plein quota acheter', (ctx) {
+        final state = AppScope.of(ctx);
+        return StorageTile(refresh: _storageTick + state.storageVersion * 1000);
+      }),
+      _Option(_Topic.storage, 'Cloud', 'cloud sauvegarde sauvegarder importer restaurer whatsapp', (ctx) => ListTile(
+            leading: const Icon(Icons.cloud_outlined),
+            title: const Text('Cloud'),
+            subtitle: const Text('Sauvegarder tes discussions ou en importer (WhatsApp)'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const CloudScreen())),
+          )),
+      // Commerce
+      _Option(_Topic.business, 'Axis Store', 'store boutique acheter vendre produits panier magasin', (ctx) => ListTile(
+            leading: const Icon(Icons.shopping_basket_outlined),
+            title: const Text('Axis Store (bêta)'),
+            subtitle: const Text('Acheter, ou vendre tes produits dans ta propre boutique'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+                ctx, MaterialPageRoute(settings: const RouteSettings(name: 'axis-store'), builder: (_) => const AxisStoreScreen())),
+          )),
+      _Option(_Topic.business, 'Compte Business', 'business badge certifie professionnel catalogue commerce entreprise', (ctx) => ListTile(
+            leading: const Icon(Icons.storefront_outlined),
+            title: const Text('Compte Business'),
+            subtitle: const Text('Badge ✓, profil pro et catalogue pour ton commerce'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const MyBusinessScreen())),
+          )),
+      _Option(_Topic.business, 'Publication programmée', 'programmer programmee annonce story message heure clients', (ctx) => ListTile(
+            leading: const Icon(Icons.schedule_send_outlined),
+            title: const Text('Publication programmée'),
+            subtitle: const Text('Annonce tes nouveautés à l’heure choisie : Story et message à tes clients'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const ScheduledScreen())),
+          )),
+      // Aide et mises à jour
+      _Option(_Topic.help, 'Nouveautés', 'nouveautes nouveau quoi de neuf', (ctx) => ListTile(
+            leading: const Icon(Icons.new_releases_outlined),
+            title: const Text('Nouveautés'),
+            subtitle: const Text('Ce qui vient d’être ajouté dans Axis Free'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const WhatsNewScreen())),
+          )),
+      _Option(_Topic.help, 'Rechercher une mise à jour', 'mise a jour version installer telecharger update', (ctx) => ListTile(
+            leading: const Icon(Icons.system_update_outlined),
+            title: const Text('Rechercher une mise à jour'),
+            subtitle: FutureBuilder<String>(
+              future: Updater.installedVersion(),
+              builder: (_, v) => Text('Version installée : ${v.data ?? '…'}'),
+            ),
+            onTap: () => checkForUpdateManually(ctx),
+          )),
+      // Propriétaire du serveur
+      _Option(_Topic.owner, 'Espace propriétaire', 'proprietaire admin administration invitations comptes serveur', (ctx) {
+        final state = AppScope.of(ctx);
+        return ListTile(
+          leading: const Icon(Icons.admin_panel_settings_outlined),
+          title: const Text('Espace propriétaire'),
+          subtitle: Text(state.ownerSecret != null ? 'Invitations et comptes du serveur' : 'Réservé au propriétaire du serveur'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _owner,
+        );
+      }),
+    ];
+  }
+
+  void _openTopic(_Topic topic) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _TopicScreen(topic: topic, options: () => _options().where((o) => o.topic == topic).toList()),
+      ),
+    );
+  }
+
+  Widget _profileHeader(BuildContext context) {
+    final state = AppScope.of(context);
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+      child: Row(children: [
+        GestureDetector(
+          onTap: _pickPhoto,
+          child: Stack(children: [
+            Avatar(state.myUsername ?? '', userId: state.myId, radius: 36),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _busy,
+                builder: (_, busy, __) => CircleAvatar(
+                  radius: 13,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  child: busy
+                      ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.photo_camera, size: 14, color: Colors.white),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(state.myName, style: text.titleLarge, overflow: TextOverflow.ellipsis),
+            if (state.myDisplayName != null)
+              Text('Identifiant : ${state.myUsername}', style: text.bodySmall, overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+        IconButton(tooltip: 'Modifier mon nom', icon: const Icon(Icons.edit_outlined), onPressed: _editName),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
-    final hasPhoto = state.avatarVers[state.myId] != null;
-    final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final query = _query.text.trim();
+    final options = _options();
+    final found = query.isEmpty
+        ? const <_Option>[]
+        : options.where((o) => allWordsMatch([o.title, o.words, o.topic.title, o.topic.summary], query)).toList();
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.only(top: 8, bottom: 16),
       children: [
-        Center(
-          child: Stack(children: [
-            Avatar(state.myUsername ?? '', userId: state.myId, radius: 56),
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: _busy
-                  ? const SizedBox(width: 40, height: 40, child: CircularProgressIndicator())
-                  : IconButton.filled(tooltip: 'Changer la photo', icon: const Icon(Icons.photo_camera), onPressed: _pickPhoto),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 12),
-        Center(
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Flexible(child: Text(state.myName, style: Theme.of(context).textTheme.titleLarge, overflow: TextOverflow.ellipsis)),
-            IconButton(tooltip: 'Modifier mon nom', icon: const Icon(Icons.edit_outlined, size: 20), onPressed: _editName),
-          ]),
-        ),
-        if (state.myDisplayName != null)
-          Center(child: Text('Identifiant de connexion : ${state.myUsername}', style: Theme.of(context).textTheme.bodySmall)),
-        if (hasPhoto) Center(child: TextButton(onPressed: _removePhoto, child: const Text('Retirer la photo'))),
-        const SizedBox(height: 8),
+        _profileHeader(context),
         if (!state.hasBackup)
           Card(
-            margin: const EdgeInsets.all(16),
+            margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             color: cs.errorContainer,
             child: ListTile(
               leading: Icon(Icons.warning_amber_rounded, color: cs.onErrorContainer),
@@ -229,164 +462,115 @@ class _ToolsTabState extends State<ToolsTab> {
               onTap: _setPassword,
             ),
           ),
-        const Divider(),
-        _Section('Compte'),
-        ListTile(
-          leading: const Icon(Icons.password),
-          title: Text(state.hasBackup ? 'Changer le mot de passe' : 'Définir un mot de passe'),
-          subtitle: const Text('Pour te reconnecter sur un autre appareil'),
-          onTap: _busy ? null : _setPassword,
-        ),
-        ListTile(
-          leading: const Icon(Icons.phone_outlined),
-          title: Text(state.hasPhone ? 'Changer mon numéro' : 'Ajouter mon numéro de téléphone'),
-          subtitle: const Text('Pour que tes contacts te trouvent. Le serveur n’en garde qu’une empreinte.'),
-          onTap: _setPhone,
-        ),
-        ListTile(
-          leading: const Icon(Icons.shopping_basket_outlined),
-          title: const Text('Axis Store (bêta)'),
-          subtitle: const Text('Acheter, ou vendre tes produits dans ta propre boutique'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(
-              context, MaterialPageRoute(settings: const RouteSettings(name: 'axis-store'), builder: (_) => const AxisStoreScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.storefront_outlined),
-          title: const Text('Compte Business'),
-          subtitle: const Text('Badge ✓, profil pro et catalogue pour ton commerce'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyBusinessScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.schedule_send_outlined),
-          title: const Text('Publication programmée'),
-          subtitle: const Text('Annonce tes nouveautés à l’heure choisie : Story et message à tes clients'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ScheduledScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.admin_panel_settings_outlined),
-          title: const Text('Espace propriétaire'),
-          subtitle: Text(state.ownerSecret != null ? 'Invitations et comptes du serveur' : 'Réservé au propriétaire du serveur'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: _owner,
-        ),
-        const Divider(),
-        _Section('Général'),
-        const _AppearanceSettings(),
-        const Divider(),
-        _Section('Notifications'),
-        if (state.notifier.webNeedsPermission)
-          ListTile(
-            leading: const Icon(Icons.notifications_active_outlined),
-            title: const Text('Activer les notifications'),
-            subtitle: const Text('Messages et appels, même quand l’onglet est en arrière-plan'),
-            onTap: _askNotifications,
-          )
-        else
-          ListTile(
-            leading: const Icon(Icons.notifications_outlined),
-            title: const Text('Autoriser les notifications'),
-            subtitle: const Text('Si tu ne reçois rien, touche ici puis vérifie les réglages de l’appareil'),
-            onTap: _askNotifications,
-          ),
-        ListTile(
-          leading: const Icon(Icons.ring_volume_outlined),
-          title: const Text('Recevoir les appels appli fermée'),
-          subtitle: Text(android
-              ? 'Guide batterie et autorisations, pour que ton téléphone sonne comme un vrai appel'
-              : 'Ce qui marche sur iPhone et sur ordinateur'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WakeGuideScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.music_note_outlined),
-          title: const Text('Tester la sonnerie et les notifications'),
-          onTap: () async {
-            final st = AppScope.read(context);
-            await st.notifier.requestPermission();
-            final err = await st.notifier.test();
-            await st.ringer.ring();
-            await Future.delayed(const Duration(seconds: 3));
-            await st.ringer.stop();
-            if (context.mounted) showError(context, err ?? 'Notification envoyée et sonnerie jouée.');
-          },
-        ),
-        if (android)
-          SwitchListTile(
-            secondary: const Icon(Icons.sync),
-            title: const Text('Rester connecté en arrière-plan'),
-            subtitle: const Text('Recevoir messages et appels quand l’appli est réduite, sans passer par Google'),
-            value: state.backgroundService,
-            onChanged: state.setBackgroundService,
-          ),
-        const Divider(),
-        _Section('Discussions'),
-        StorageTile(refresh: _storageTick + state.storageVersion * 1000),
-        ListTile(
-          leading: const Icon(Icons.chat_outlined),
-          title: const Text('Discussions'),
-          subtitle: const Text('Taille du texte, sauvegarde, Cloud, import WhatsApp'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatsSettingsScreen())),
-        ),
-        ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: const Text('Cloud'),
-          subtitle: const Text('Sauvegarder tes discussions ou en importer (WhatsApp)'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CloudScreen())),
-        ),
-        const Divider(),
-        _Section('Sécurité'),
-        ListTile(
-          leading: const Icon(Icons.lock_outline),
-          title: const Text('Chiffrement de bout en bout'),
-          subtitle: const Text('Messages, fichiers et appels sont chiffrés sur ton appareil. Le serveur ne peut pas les lire.'),
-        ),
-        ListenableBuilder(
-          listenable: AppLock.instance,
-          builder: (context, _) => ListTile(
-            leading: const Icon(Icons.phonelink_lock_outlined),
-            title: const Text('Verrouillage de l’appli'),
-            subtitle: Text(AppLock.instance.enabled
-                ? 'Activé · ${AppLock.delayLabel(AppLock.instance.delaySeconds).toLowerCase()}'
-                : 'Désactivé · demander un code à l’ouverture'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AppLockSettingsScreen())),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.new_releases_outlined),
-          title: const Text('Nouveautés'),
-          subtitle: const Text('Ce qui vient d’être ajouté dans Axis Free'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WhatsNewScreen())),
-        ),
-        ListTile(
-            leading: const Icon(Icons.system_update_outlined),
-            title: const Text('Rechercher une mise à jour'),
-            subtitle: FutureBuilder<String>(
-              future: Updater.installedVersion(),
-              builder: (_, v) => Text('Version installée : ${v.data ?? '…'}'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            controller: _query,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: 'Rechercher un réglage',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Effacer',
+                      icon: const Icon(Icons.close),
+                      onPressed: () {
+                        _query.clear();
+                        FocusScope.of(context).unfocus();
+                        setState(() {});
+                      },
+                    ),
+              filled: true,
+              fillColor: cs.surfaceContainerHighest,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(28), borderSide: BorderSide.none),
             ),
-            onTap: () => checkForUpdateManually(context),
-          ),
-        const Divider(),
-        ListTile(
-          leading: Icon(Icons.logout, color: cs.error),
-          title: Text('Se déconnecter de cet appareil', style: TextStyle(color: cs.error)),
-          onTap: widget.onLogout,
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: FutureBuilder<String>(
-            future: Updater.installedVersion(),
-            builder: (_, v) => Text('$appName · ${v.data ?? ''}', style: Theme.of(context).textTheme.bodySmall),
           ),
         ),
+        if (query.isNotEmpty) ...[
+          if (found.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text('Aucun réglage ne correspond à « $query ».', textAlign: TextAlign.center),
+            ),
+          for (final topic in _Topic.values)
+            if (found.any((o) => o.topic == topic)) ...[
+              _Section(topic.title),
+              for (final o in found.where((o) => o.topic == topic)) o.build(context),
+            ],
+        ] else ...[
+          for (final topic in _Topic.values)
+            if (options.any((o) => o.topic == topic))
+              ListTile(
+                leading: Icon(topic.icon),
+                title: Text(topic.title),
+                subtitle: Text(topic.summary),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _openTopic(topic),
+              ),
+          const Divider(),
+          ListTile(
+            leading: Icon(Icons.logout, color: cs.error),
+            title: Text('Se déconnecter de cet appareil', style: TextStyle(color: cs.error)),
+            onTap: widget.onLogout,
+          ),
+          const SizedBox(height: 16),
+          Center(
+            child: FutureBuilder<String>(
+              future: Updater.installedVersion(),
+              builder: (_, v) => Text('$appName · ${v.data ?? ''}', style: Theme.of(context).textTheme.bodySmall),
+            ),
+          ),
+        ],
       ],
+    );
+  }
+}
+
+/// Les rubriques des Outils, dans l'ordre d'affichage.
+enum _Topic {
+  account(Icons.key_outlined, 'Compte', 'Mot de passe, numéro, nom et photo'),
+  privacy(Icons.lock_outline, 'Confidentialité et sécurité', 'Chiffrement, verrouillage de l’appli'),
+  chats(Icons.chat_outlined, 'Discussions', 'Taille du texte, sauvegarde, import WhatsApp'),
+  notifications(Icons.notifications_outlined, 'Notifications et appels', 'Sonnerie, appels appli fermée'),
+  look(Icons.palette_outlined, 'Apparence', 'Mode sombre, style'),
+  storage(Icons.cloud_outlined, 'Stockage et Cloud', 'Espace utilisé, sauvegarder, importer'),
+  business(Icons.storefront_outlined, 'Commerce', 'Axis Store, Compte Business, Publication programmée'),
+  help(Icons.help_outline, 'Aide et mises à jour', 'Nouveautés, rechercher une mise à jour'),
+  owner(Icons.admin_panel_settings_outlined, 'Propriétaire du serveur', 'Invitations et comptes');
+
+  final IconData icon;
+  final String title;
+  final String summary;
+  const _Topic(this.icon, this.title, this.summary);
+}
+
+/// Une option des Outils : sa rubrique, des mots pour la retrouver, et son affichage.
+class _Option {
+  final _Topic topic;
+  final String title;
+  final String words;
+  final Widget Function(BuildContext) build;
+  const _Option(this.topic, this.title, this.words, this.build);
+}
+
+/// Page d'une rubrique (ex. Outils › Compte).
+class _TopicScreen extends StatelessWidget {
+  final _Topic topic;
+  final List<_Option> Function() options;
+  const _TopicScreen({required this.topic, required this.options});
+
+  @override
+  Widget build(BuildContext context) {
+    AppScope.of(context); // se met à jour quand le compte change
+    return Scaffold(
+      appBar: AppBar(title: Text(topic.title)),
+      body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [for (final o in options()) o.build(context)],
+      ),
     );
   }
 }
