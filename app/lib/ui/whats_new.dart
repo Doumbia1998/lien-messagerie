@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.21.0', [
+    NewsItem(Icons.favorite_rounded, 'Boutons des Stories',
+        'Pendant une Story, la colonne à droite te permet d’aimer, de commenter, d’enregistrer et de partager, avec le nombre de j’aime, d’enregistrements et de partages. Touche deux fois l’écran pour aimer.'),
+    NewsItem(Icons.chat_bubble_rounded, 'Écris à l’auteur',
+        'Touche sa photo dans la colonne pour ouvrir votre discussion.'),
+  ]),
   NewsRelease('1.20.0', [
     NewsItem(Icons.photo_camera_rounded, 'Caméra des Stories',
         'Touche + dans Story : la caméra s’ouvre en plein écran. Touche pour une photo, maintiens pour une vidéo. Flash, minuteur et caméra avant ou arrière.'),
@@ -149,6 +155,13 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.21.0', [
+    NewsItem(Icons.favorite_outline_rounded, 'Colonne d’actions des Stories',
+        'Lecteur de Story : colonne à droite (profil, j’aime, commentaires, vues pour l’auteur, enregistrer, partager) avec compteurs. '
+            'Serveur : table status_actions (enregistrements et partages, un par personne) et route POST /api/statuses/:id/actions ; '
+            'nombres de j’aime, d’enregistrements et de partages visibles par tous (jamais qui), vues et commentaires toujours réservés à l’auteur. '
+            'Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.20.0', [
     NewsItem(Icons.photo_camera_outlined, 'Caméra et éditeur des Stories',
         'Caméra plein écran (paquet camera : CameraX sur Android, getUserMedia sur la version web). Éditeur : filtres et réglages '

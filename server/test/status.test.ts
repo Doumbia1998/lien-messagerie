@@ -135,7 +135,23 @@ test('réactions et commentaires chiffrés sur une story', async () => {
   assert.ok(!JSON.stringify(db.prepare('SELECT envelope FROM status_comments').all()).includes('4242'));
   db.close();
 
+  // Enregistrer et partager : comptés une fois par personne, nombres visibles par tous.
+  await bob.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'save' });
+  await bob.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'save' });
+  await bob.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'share' });
+  await alice.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'share' });
+  await assert.rejects(bob.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'pirate' }), /inconnue/);
+  await assert.rejects(eve.call('POST', `/api/statuses/${r.id}/actions`, { kind: 'save' }), /introuvable/);
+  const seenByBob = (await bob.call('GET', '/api/statuses'))[0];
+  assert.equal(seenByBob.likes, 1);
+  assert.equal(seenByBob.saves, 1);
+  assert.equal(seenByBob.shares, 2);
+  assert.equal(seenByBob.saved, true);
+  assert.equal(seenByBob.views, undefined, 'les vues restent réservées à l’auteur');
+  assert.equal(seenByBob.comments, undefined, 'les commentaires restent privés');
+
   const mine = (await alice.call('GET', '/api/statuses'))[0];
+  assert.equal(mine.saved, false);
   assert.equal(mine.views, 1);
   assert.equal(mine.reactions, 1);
   assert.equal(mine.comments, 1);

@@ -67,6 +67,14 @@ export function statusModule(deps: StatusDeps) {
     at         INTEGER NOT NULL
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS status_comments_status ON status_comments(status_id, at)');
+  // Enregistrements et partages d'une story (un par personne et par action) : seuls les nombres sont montrés.
+  db.exec(`CREATE TABLE IF NOT EXISTS status_actions (
+    status_id  TEXT NOT NULL REFERENCES statuses(id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,   -- 'save' ou 'share'
+    at         INTEGER NOT NULL,
+    PRIMARY KEY (status_id, user_id, kind)
+  )`);
 
   /** Contacts : personnes avec qui on a une discussion privée. Ce sont elles qui voient nos statuts. */
   const contactsOf = (uid: string) =>
@@ -99,10 +107,17 @@ export function statusModule(deps: StatusDeps) {
     const reactions = mine ? count('status_reactions') : undefined;
     const comments = mine ? count('status_comments') : undefined;
     const seen = mine ? true : !!db.prepare('SELECT 1 FROM status_views WHERE status_id = ? AND viewer_id = ?').get(s.id, viewer);
+    // Pour tout le monde : nombre de « j'aime », d'enregistrements et de partages (jamais qui).
+    const likes = count('status_reactions');
+    const action = (kind: string) =>
+      (db.prepare('SELECT COUNT(*) AS n FROM status_actions WHERE status_id = ? AND kind = ?').get(s.id, kind) as { n: number }).n;
+    const saves = action('save');
+    const shares = action('share');
+    const saved = !!db.prepare("SELECT 1 FROM status_actions WHERE status_id = ? AND user_id = ? AND kind = 'save'").get(s.id, viewer);
     const myReaction = mine ? undefined
       : (db.prepare('SELECT emoji FROM status_reactions WHERE status_id = ? AND user_id = ?').get(s.id, viewer) as { emoji: string } | undefined)?.emoji ?? null;
     return {
-      id: s.id, owner: s.owner_id, createdAt: s.created_at, expiresAt: s.expires_at, seen, views, reactions, comments, myReaction,
+      id: s.id, owner: s.owner_id, createdAt: s.created_at, expiresAt: s.expires_at, seen, views, reactions, comments, myReaction, likes, saves, shares, saved,
       envelope: { ...env, keys: { [viewer]: key } },
     };
   };
@@ -185,6 +200,17 @@ export function statusModule(deps: StatusDeps) {
       if (!s || !viewFor(s, me)) fail(404, 'story introuvable ou expirée');
       return s!;
     };
+
+    // Enregistrer ou partager une story : compté une fois par personne.
+    api.post('/api/statuses/:id/actions', async (req) => {
+      const me = req.userId!;
+      const s = visible((req.params as any).id, me);
+      const kind = String((req.body as any)?.kind ?? '');
+      if (kind !== 'save' && kind !== 'share') fail(400, 'action inconnue');
+      db.prepare('INSERT INTO status_actions (status_id, user_id, kind, at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(s.id, me, kind, now());
+      if (s.owner_id !== me) deps.deliver(s.owner_id, { kind: 'status', action: kind, id: s.id });
+      return { ok: true };
+    });
 
     // Réaction (❤️, 👍…) : une par personne, remplaçable ; vide pour la retirer. L'auteur est prévenu.
     api.put('/api/statuses/:id/reaction', async (req) => {

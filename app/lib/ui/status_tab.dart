@@ -15,6 +15,8 @@ import '../state/app_state.dart';
 import 'live_screens.dart';
 import 'media_viewer.dart' show videoMime;
 import 'scope.dart';
+import 'chat_screen.dart' show ChatScreen;
+import 'story_actions.dart';
 import 'story_camera.dart';
 
 /// Couleurs de fond proposées pour une story texte.
@@ -307,7 +309,41 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> with SingleTick
   Object? _error;
   int _loadToken = 0;
 
+  final _bursts = <int, Offset>{};
+  int _burstSeq = 0;
+  Offset _doubleTapAt = Offset.zero;
+
   StatusItem get _item => widget.items[_index];
+
+  /// Double toucher : grand cœur et « j'aime » (sans retirer un j'aime déjà mis).
+  void _doubleTapLike() {
+    setState(() => _bursts[_burstSeq++] = _doubleTapAt);
+    if (!_mine && _item.myReaction == null) _react('❤️');
+  }
+
+  Future<void> _openOwnerChat() async {
+    if (_mine) return;
+    _progress.stop();
+    final state = AppScope.read(context);
+    try {
+      final keys = await state.peer(widget.ownerId);
+      final c = await state.directWith(widget.ownerId, keys.username);
+      if (!mounted) return;
+      await Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(convId: c.id)));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    if (mounted) _resume();
+  }
+
+  Future<void> _saveOrShare({required bool share}) async {
+    _progress.stop();
+    await saveOrShareStory(context, _item, _bytes, share: share);
+    if (mounted) {
+      setState(() {});
+      _resume();
+    }
+  }
   bool get _mine => widget.ownerId == AppScope.read(context).myId;
 
   @override
@@ -596,48 +632,50 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> with SingleTick
             if (_mine) IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline, color: Colors.white), onPressed: _delete),
           ]),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onLongPressStart: (_) => _progress.stop(),
-              onLongPressEnd: (_) => _resume(),
-              onTapUp: (d) {
-                final w = MediaQuery.sizeOf(context).width;
-                if (d.localPosition.dx < w / 3) {
-                  _previous();
-                } else {
-                  _next();
-                }
-              },
-              child: _content(),
-            ),
+            child: Stack(children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onLongPressStart: (_) => _progress.stop(),
+                  onLongPressEnd: (_) => _resume(),
+                  onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
+                  onDoubleTap: _doubleTapLike,
+                  onTapUp: (d) {
+                    final w = MediaQuery.sizeOf(context).width;
+                    if (d.localPosition.dx < w / 3) {
+                      _previous();
+                    } else {
+                      _next();
+                    }
+                  },
+                  child: _content(),
+                ),
+              ),
+              for (final b in _bursts.entries) HeartBurst(key: ValueKey(b.key), at: b.value, onDone: () => setState(() => _bursts.remove(b.key))),
+              Positioned(
+                right: 10,
+                bottom: 14,
+                child: StoryActionRail(
+                  ownerId: widget.ownerId,
+                  mine: _mine,
+                  item: item,
+                  onProfile: _openOwnerChat,
+                  onLike: _mine ? () => _showViewers() : () => _react('❤️'),
+                  onLikeLong: _mine ? () => _showViewers() : _pickReaction,
+                  onComment: _mine ? () => _showViewers(initialTab: 1) : () => _replyFocus.requestFocus(),
+                  onViews: _mine ? () => _showViewers() : null,
+                  onSave: () => _saveOrShare(share: false),
+                  onShare: () => _saveOrShare(share: true),
+                ),
+              ),
+            ]),
           ),
           if (caption != null && caption.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Text(caption, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 16)),
             ),
-          if (_mine)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                TextButton.icon(
-                  onPressed: _showViewers,
-                  icon: const Icon(Icons.visibility_outlined, color: Colors.white),
-                  label: Text('${item.views}', style: const TextStyle(color: Colors.white)),
-                ),
-                TextButton.icon(
-                  onPressed: _showViewers,
-                  icon: const Icon(Icons.favorite, color: Colors.redAccent),
-                  label: Text('${item.reactions}', style: const TextStyle(color: Colors.white)),
-                ),
-                TextButton.icon(
-                  onPressed: () => _showViewers(initialTab: 1),
-                  icon: const Icon(Icons.mode_comment_outlined, color: Colors.white),
-                  label: Text('${item.comments}', style: const TextStyle(color: Colors.white)),
-                ),
-              ]),
-            )
-          else
+          if (!_mine)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 4, 8),
               child: Row(children: [
@@ -662,22 +700,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen> with SingleTick
                     ),
                   ),
                 ),
-                // J'aime (cœur) d'un geste ; appui long pour choisir une autre réaction.
-                GestureDetector(
-                  onLongPress: _pickReaction,
-                  child: IconButton(
-                    tooltip: 'J’aime (appui long : autres réactions)',
-                    onPressed: () => _react('❤️'),
-                    icon: item.myReaction == null
-                        ? const Icon(Icons.favorite_border, color: Colors.white, size: 28)
-                        : Text(item.myReaction!, style: const TextStyle(fontSize: 26)),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Réactions',
-                  onPressed: _pickReaction,
-                  icon: const Icon(Icons.add_reaction_outlined, color: Colors.white),
-                ),
+                const SizedBox(width: 86), // place de la colonne d'actions
               ]),
             ),
         ]),
