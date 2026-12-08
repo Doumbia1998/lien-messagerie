@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.21.1
+
+- **Colonne d'actions sans capsule** : capsule en verre dépoli retirée : icônes posées sur la story avec une ombre, remplies d'un dégradé quand elles sont actives. Rien ne change sur le serveur.
+
 ## 1.21.0
 
 - **Colonne d'actions des Stories** : lecteur de Story : colonne à droite (profil, j'aime, commentaires, vues pour l'auteur, enregistrer, partager) avec compteurs. Serveur : table status_actions (enregistrements et partages, un par personne) et route POST /api/statuses/:id/actions ; nombres de j'aime, d'enregistrements et de partages visibles par tous (jamais qui), vues et commentaires toujours réservés à l'auteur. Faire Redeploy dans Coolify.

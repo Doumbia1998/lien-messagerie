@@ -1,6 +1,6 @@
 // Colonne d'actions de la Story (à droite pendant la lecture) : profil, j'aime, commentaires,
-// enregistrer et partager, avec leurs nombres. Style propre à Axis Free : une capsule en verre
-// dépoli, anneau aux couleurs du logo, boutons qui s'allument en dégradé.
+// enregistrer et partager, avec leurs nombres. Icônes posées directement sur la story (ombre
+// légère), anneau aux couleurs du logo, icônes qui se remplissent d'un dégradé quand elles sont actives.
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -18,6 +18,9 @@ import '../state/app_state.dart';
 import 'scope.dart';
 
 const _teal = Color(0xFF00B3A6);
+
+/// Ombre légère : les icônes restent lisibles sur une photo claire comme sombre.
+const _iconShadow = [Shadow(color: Color(0xB3000000), blurRadius: 10, offset: Offset(0, 1))];
 const _likeGradient = [Color(0xFFFF7A45), Color(0xFFFF3D7F)];
 const _saveGradient = [_teal, brandSeed];
 const _shareGradient = [brandSeed, Color(0xFF6A5AE0)];
@@ -64,23 +67,9 @@ class StoryActionRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final reaction = item.myReaction;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(34),
-      child: BackdropFilter(
-        filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          width: 68,
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(34),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.white.withValues(alpha: 0.20), Colors.white.withValues(alpha: 0.06)],
-            ),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+    return SizedBox(
+      width: 68,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
             _ProfileBubble(
               name: state.nameOf(ownerId),
               userId: ownerId,
@@ -128,9 +117,7 @@ class StoryActionRail extends StatelessWidget {
               tooltip: 'Partager',
               onTap: onShare,
             ),
-          ]),
-        ),
-      ),
+      ]),
     );
   }
 }
@@ -248,26 +235,31 @@ class _RailButtonState extends State<RailButton> with SingleTickerProviderStateM
                 final s = 1 + 0.25 * math.sin(t * math.pi) * (1 - t * 0.4);
                 return Transform.scale(scale: s, child: child);
               },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: on ? LinearGradient(colors: widget.gradient, begin: Alignment.topLeft, end: Alignment.bottomRight) : null,
-                  color: on ? null : Colors.black.withValues(alpha: 0.25),
-                  boxShadow: on ? [BoxShadow(color: widget.gradient.last.withValues(alpha: 0.55), blurRadius: 14)] : null,
+              child: SizedBox(
+                width: 46,
+                height: 42,
+                child: Center(
+                  child: widget.emoji != null
+                      ? Text(widget.emoji!, style: const TextStyle(fontSize: 30, shadows: _iconShadow))
+                      : on
+                          ? Stack(alignment: Alignment.center, children: [
+                              // Ombre de l'icône, puis l'icône remplie du dégradé.
+                              Icon(widget.icon, size: 34, color: Colors.transparent, shadows: _iconShadow),
+                              ShaderMask(
+                                shaderCallback: (r) => LinearGradient(
+                                        colors: widget.gradient, begin: Alignment.topLeft, end: Alignment.bottomRight)
+                                    .createShader(r),
+                                child: Icon(widget.icon, size: 34, color: Colors.white),
+                              ),
+                            ])
+                          : Icon(widget.icon, size: 34, color: Colors.white, shadows: _iconShadow),
                 ),
-                alignment: Alignment.center,
-                child: widget.emoji != null
-                    ? Text(widget.emoji!, style: const TextStyle(fontSize: 22))
-                    : Icon(widget.icon, color: Colors.white, size: 23),
               ),
             ),
             const SizedBox(height: 3),
             Text(widget.label,
                 style: const TextStyle(
-                    color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 4, color: Colors.black54)])),
+                    color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: _iconShadow)),
           ]),
         ),
       ),
