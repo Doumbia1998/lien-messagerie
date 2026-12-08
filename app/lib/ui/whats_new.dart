@@ -31,9 +31,15 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
-  NewsRelease('1.18.0', [
+  NewsRelease('1.19.0', [
     NewsItem(Icons.wallpaper_rounded, 'Fond des discussions',
         'Nouveau fond Axis Free derrière tes messages. Tu peux aussi choisir une couleur ou ta propre photo dans Outils › Discussions › Fond d’écran.'),
+  ]),
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.tune_rounded, 'Outils mieux rangés',
+        'Les réglages sont classés par rubriques : Compte, Confidentialité, Discussions, Notifications, Commerce…'),
+    NewsItem(Icons.search_rounded, 'Recherche',
+        'Trouve un réglage avec la barre de recherche des Outils, et un message dans une discussion avec ⋮ › Rechercher.'),
   ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.reply_rounded, 'Glisser pour répondre',
@@ -135,10 +141,15 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
-  NewsRelease('1.18.0', [
+  NewsRelease('1.19.0', [
     NewsItem(Icons.wallpaper_outlined, 'Fond d’écran des discussions',
         'Motif « Doodle Axis » original (dessins + logo) en tuile PNG clair/sombre, couleurs unies, ou photo de la galerie '
             'réduite à 1280 px (JPEG) et gardée seulement sur l’appareil. Rien ne change sur le serveur.'),
+  ]),
+  NewsRelease('1.18.0', [
+    NewsItem(Icons.tune_rounded, 'Outils par rubriques et recherche',
+        'Outils : profil en haut, barre de recherche (sans accents ni majuscules) puis 9 rubriques ouvrant chacune leur page. '
+            'Discussion : ⋮ › Rechercher, mots surlignés, flèches pour passer d’un résultat à l’autre. Rien ne change sur le serveur.'),
   ]),
   NewsRelease('1.17.0', [
     NewsItem(Icons.chat_outlined, 'Discussions et Cloud',

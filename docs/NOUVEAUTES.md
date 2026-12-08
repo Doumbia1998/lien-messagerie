@@ -5,9 +5,14 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
-## 1.18.0
+## 1.19.0
 
 - **Fond des discussions** : nouveau fond Axis Free derrière tes messages. Tu peux aussi choisir une couleur ou ta propre photo dans Outils › Discussions › Fond d'écran.
+
+## 1.18.0
+
+- **Outils mieux rangés** : les réglages sont classés par rubriques : Compte, Confidentialité, Discussions, Notifications, Commerce…
+- **Recherche** : trouve un réglage avec la barre de recherche des Outils, et un message dans une discussion avec ⋮ › Rechercher.
 
 ## 1.17.0
 
