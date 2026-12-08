@@ -5,6 +5,12 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.16.0
+
+- **Annonces programmées** : pour les commerçants : prépare les photos de ta nouvelle marchandise avec un texte et un prix, choisis le jour et l'heure. À l'heure prévue, elles partent toutes seules dans ta Story et chez les contacts que tu as cochés. Dans Outils › Publication programmée.
+- **Messages programmés** : écris ton message, puis appuie longtemps sur le bouton d'envoi pour choisir quand il part.
+- **Tu choisis ce que tu reçois** : tu reçois trop d'annonces d'un commerçant ? Touche « ne plus recevoir ses annonces » sous son message.
+
 ## 1.15.3
 
 - **Mises à jour plus rapides** : le fichier de mise à jour est bien plus léger. Si le réseau coupe, le téléchargement reprend tout seul là où il s'était arrêté, et tu peux continuer à utiliser l'appli pendant ce temps.

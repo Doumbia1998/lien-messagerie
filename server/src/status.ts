@@ -107,40 +107,47 @@ export function statusModule(deps: StatusDeps) {
     };
   };
 
+  /** Publie un statut chiffré pour soi et ses contacts (+ identifiant de la photo ou vidéo chiffrée). */
+  function checkStatus(me: string, env: any, blobArg?: unknown) {
+    if (!env || typeof env !== 'object') fail(400, 'enveloppe manquante');
+    if (env.v !== 1 || !ID_RE.test(env.id ?? '') || env.sender !== me || env.conv !== 'status') fail(400, 'enveloppe invalide');
+    for (const f of ['eph', 'nonce', 'ct', 'sig']) if (typeof env[f] !== 'string' || !B64_RE.test(env[f])) fail(400, `champ ${f} invalide`);
+    if (!env.keys || typeof env.keys !== 'object' || !env.keys[me]) fail(400, 'clés manquantes');
+    const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
+    if (!deps.verify(me, signed, env.sig)) fail(400, 'signature du statut invalide');
+    if (db.prepare('SELECT 1 FROM statuses WHERE id = ?').get(env.id)) fail(409, 'statut déjà publié');
+    let blob: string | null = null;
+    if (blobArg !== undefined && blobArg !== null) {
+      blob = String(blobArg);
+      if (!ID_RE.test(blob) || !db.prepare('SELECT 1 FROM blobs WHERE id = ? AND owner_id = ?').get(blob, me)) fail(400, 'pièce jointe inconnue');
+    }
+    return blob;
+  }
+
+  function publish(me: string, env: any, blobArg?: unknown) {
+    const blob = checkStatus(me, env, blobArg);
+    purge();
+    const active = (db.prepare('SELECT COUNT(*) AS n FROM statuses WHERE owner_id = ?').get(me) as { n: number }).n;
+    if (active >= MAX_ACTIVE) fail(429, `${MAX_ACTIVE} statuts en ligne au maximum : supprime-en un ou attends qu’ils expirent`);
+    // Seuls les contacts gardent une clé : le serveur n'envoie le statut à personne d'autre.
+    const contacts = new Set(contactsOf(me));
+    const keys: Record<string, unknown> = {};
+    for (const [id, k] of Object.entries(env.keys as Record<string, unknown>)) if (id === me || contacts.has(id)) keys[id] = k;
+    deps.ensureRoom(me, env.ct.length);
+    const at = now();
+    const stored = { v: 1, id: env.id, conv: 'status', sender: me, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig, keys };
+    db.prepare('INSERT INTO statuses (id, owner_id, envelope, blob_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(env.id, me, JSON.stringify(stored), blob, at, at + STATUS_TTL);
+    if (blob) db.prepare("UPDATE blobs SET kind = 'status' WHERE id = ?").run(blob);
+    for (const id of Object.keys(keys)) if (id !== me) deps.deliver(id, { kind: 'status', action: 'new', owner: me });
+    return { id: env.id as string, createdAt: at, expiresAt: at + STATUS_TTL, audience: Object.keys(keys).length - 1 };
+  }
+
   function routes(api: FastifyInstance) {
     // Publier : enveloppe chiffrée pour soi et ses contacts, + identifiant de la photo ou vidéo chiffrée.
     api.post('/api/statuses', async (req) => {
-      const me = req.userId!;
       const b = (req.body ?? {}) as { envelope?: any; blob?: unknown };
-      const env = b.envelope;
-      if (!env || typeof env !== 'object') fail(400, 'enveloppe manquante');
-      if (env.v !== 1 || !ID_RE.test(env.id ?? '') || env.sender !== me || env.conv !== 'status') fail(400, 'enveloppe invalide');
-      for (const f of ['eph', 'nonce', 'ct', 'sig']) if (typeof env[f] !== 'string' || !B64_RE.test(env[f])) fail(400, `champ ${f} invalide`);
-      if (!env.keys || typeof env.keys !== 'object' || !env.keys[me]) fail(400, 'clés manquantes');
-      const signed = Buffer.from(`axis-sig-v1|${env.id}|${env.conv}|${env.sender}|${env.eph}|${env.nonce}|${env.ct}`);
-      if (!deps.verify(me, signed, env.sig)) fail(400, 'signature du statut invalide');
-      if (db.prepare('SELECT 1 FROM statuses WHERE id = ?').get(env.id)) fail(409, 'statut déjà publié');
-      purge();
-      const active = (db.prepare('SELECT COUNT(*) AS n FROM statuses WHERE owner_id = ?').get(me) as { n: number }).n;
-      if (active >= MAX_ACTIVE) fail(429, `${MAX_ACTIVE} statuts en ligne au maximum : supprime-en un ou attends qu’ils expirent`);
-
-      let blob: string | null = null;
-      if (b.blob !== undefined && b.blob !== null) {
-        blob = String(b.blob);
-        if (!ID_RE.test(blob) || !db.prepare('SELECT 1 FROM blobs WHERE id = ? AND owner_id = ?').get(blob, me)) fail(400, 'pièce jointe inconnue');
-      }
-      // Seuls les contacts gardent une clé : le serveur n'envoie le statut à personne d'autre.
-      const contacts = new Set(contactsOf(me));
-      const keys: Record<string, unknown> = {};
-      for (const [id, k] of Object.entries(env.keys as Record<string, unknown>)) if (id === me || contacts.has(id)) keys[id] = k;
-      deps.ensureRoom(me, env.ct.length);
-      const at = now();
-      const stored = { v: 1, id: env.id, conv: 'status', sender: me, eph: env.eph, nonce: env.nonce, ct: env.ct, sig: env.sig, keys };
-      db.prepare('INSERT INTO statuses (id, owner_id, envelope, blob_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(env.id, me, JSON.stringify(stored), blob, at, at + STATUS_TTL);
-      if (blob) db.prepare("UPDATE blobs SET kind = 'status' WHERE id = ?").run(blob);
-      for (const id of Object.keys(keys)) if (id !== me) deps.deliver(id, { kind: 'status', action: 'new', owner: me });
-      return { id: env.id, createdAt: at, expiresAt: at + STATUS_TTL, audience: Object.keys(keys).length - 1 };
+      return publish(req.userId!, b.envelope, b.blob);
     });
 
     // Statuts en ligne : les miens et ceux de mes contacts (chaque enveloppe ne contient que ma clé).
@@ -246,5 +253,5 @@ export function statusModule(deps: StatusDeps) {
     });
   }
 
-  return { routes, purge, contactsOf };
+  return { routes, purge, contactsOf, publish, checkStatus, removeBlob };
 }

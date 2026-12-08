@@ -2,6 +2,12 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.16.0
+
+- **Publication programmée** : messages et annonces chiffrés sur le téléphone au moment où on programme ; le serveur garde seulement les enveloppes chiffrées et les libère à l'heure prévue (vérification toutes les 15 s), même téléphone éteint. Annonce : jusqu'à 6 photos publiées en Story (copies effacées après 24 h) et envoyées en message privé aux contacts cochés.
+- **Anti-spam** : par commerçant et par jour : 5 annonces et 200 personnes en message privé au maximum. 100 envois en attente au maximum par personne, jusqu'à 60 jours à l'avance. Chaque destinataire peut couper les annonces d'un commerçant (table announce_mutes) : il ne les reçoit plus en message privé, la Story reste visible.
+- **Serveur** : nouveau module server/src/scheduled.ts : tables scheduled et announce_mutes, routes /api/scheduled et /api/announce/*. Historique des envois gardé 30 jours. Faire Redeploy dans Coolify.
+
 ## 1.15.3
 
 - **Mise à jour Android fiable** : téléchargement par le gestionnaire de téléchargements d'Android (reprise après coupure, continue appli réduite, progression dans les notifications), jusqu'à 4 nouvelles tentatives, puis bouton « Navigateur ». Nouvelle APK légère AxisFree-android-arm64.apk (téléphones 64 bits) publiée à côté de l'APK complète (171 Mo), choisie automatiquement. Les téléphones encore en 1.15.2 ou avant utilisent l'ancienne méthode une dernière fois.

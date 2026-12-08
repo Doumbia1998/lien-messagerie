@@ -31,6 +31,16 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.16.0', [
+    NewsItem(Icons.campaign_rounded, 'Annonces programmées',
+        'Pour les commerçants : prépare les photos de ta nouvelle marchandise avec un texte et un prix, choisis le jour et l’heure. '
+            'À l’heure prévue, elles partent toutes seules dans ta Story et chez les contacts que tu as cochés. '
+            'Dans Outils › Publication programmée.'),
+    NewsItem(Icons.schedule_send_rounded, 'Messages programmés',
+        'Écris ton message, puis appuie longtemps sur le bouton d’envoi pour choisir quand il part.'),
+    NewsItem(Icons.notifications_off_rounded, 'Tu choisis ce que tu reçois',
+        'Tu reçois trop d’annonces d’un commerçant ? Touche « ne plus recevoir ses annonces » sous son message.'),
+  ]),
   NewsRelease('1.15.3', [
     NewsItem(Icons.system_update_rounded, 'Mises à jour plus rapides',
         'Le fichier de mise à jour est bien plus léger. Si le réseau coupe, le téléchargement reprend tout seul là où il s’était arrêté, '
@@ -113,6 +123,19 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.16.0', [
+    NewsItem(Icons.schedule_send_rounded, 'Publication programmée',
+        'Messages et annonces chiffrés sur le téléphone au moment où on programme ; le serveur garde seulement les enveloppes '
+            'chiffrées et les libère à l’heure prévue (vérification toutes les 15 s), même téléphone éteint. Annonce : jusqu’à '
+            '6 photos publiées en Story (copies effacées après 24 h) et envoyées en message privé aux contacts cochés.'),
+    NewsItem(Icons.shield_outlined, 'Anti-spam',
+        'Par commerçant et par jour : 5 annonces et 200 personnes en message privé au maximum. 100 envois en attente au maximum '
+            'par personne, jusqu’à 60 jours à l’avance. Chaque destinataire peut couper les annonces d’un commerçant '
+            '(table announce_mutes) : il ne les reçoit plus en message privé, la Story reste visible.'),
+    NewsItem(Icons.dns_outlined, 'Serveur',
+        'Nouveau module server/src/scheduled.ts : tables scheduled et announce_mutes, routes /api/scheduled et /api/announce/*. '
+            'Historique des envois gardé 30 jours. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.15.3', [
     NewsItem(Icons.system_update_rounded, 'Mise à jour Android fiable',
         'Téléchargement par le gestionnaire de téléchargements d’Android (reprise après coupure, continue appli réduite, '
