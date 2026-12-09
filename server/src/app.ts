@@ -395,6 +395,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return opts.adminToken.length >= 16 && given.length === expected.length && timingSafeEqual(given, expected);
   }
 
+  // En-têtes de sécurité sur toutes les réponses (l'appli web ne peut pas être affichée dans le cadre
+  // d'un autre site, et le navigateur ne devine pas le type d'un fichier).
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('content-security-policy', "frame-ancestors 'none'");
+    reply.header('referrer-policy', 'no-referrer');
+    return payload;
+  });
+
   app.get('/health', async () => ({ ok: true }));
 
   if (opts.webDir && existsSync(join(opts.webDir, 'index.html'))) {
@@ -574,7 +584,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!u) fail(404, b.phoneHash ? 'aucun compte avec ce numéro : vérifie-le, ou crée un compte' : 'aucun compte avec ce nom');
     if (!u!.backup) fail(404, 'aucune sauvegarde pour ce compte : il ne peut être récupéré que sur l’appareil où il a été créé');
     const bk = JSON.parse(u!.backup!);
-    return { salt: bk.salt, iter: bk.iter, kdf: bk.kdf, username: u!.username };
+    // Pas de nom d'utilisateur ici : sinon n'importe qui retrouverait le compte d'un numéro de téléphone
+    // sans connaître le mot de passe. Le nom est donné par /api/backup/fetch, après le bon mot de passe.
+    return { salt: bk.salt, iter: bk.iter, kdf: bk.kdf };
   });
 
   app.post('/api/backup/fetch', async (req) => {
