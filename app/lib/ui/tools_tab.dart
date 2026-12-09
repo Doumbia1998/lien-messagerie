@@ -115,6 +115,43 @@ class _ToolsTabState extends State<ToolsTab> {
     }
   }
 
+  Future<void> _deleteAccount() async {
+    final confirm = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          icon: Icon(Icons.delete_forever_outlined, color: Theme.of(ctx).colorScheme.error),
+          title: const Text('Supprimer mon compte'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Ton compte, ton nom, ta photo, ta sauvegarde, tes fichiers envoyés et tes messages en attente '
+                'seront effacés définitivement du serveur et de ce téléphone. Tu ne pourras pas revenir en arrière.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: confirm,
+              decoration: const InputDecoration(labelText: 'Écris SUPPRIMER pour confirmer'),
+              onChanged: (_) => setLocal(() {}),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
+              onPressed: confirm.text.trim().toUpperCase() == 'SUPPRIMER' ? () => Navigator.pop(ctx, true) : null,
+              child: const Text('Supprimer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).deleteAccount();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
   Future<void> _askNotifications() async {
     final ok = await AppScope.read(context).notifier.requestPermission();
     if (mounted) {
@@ -245,6 +282,12 @@ class _ToolsTabState extends State<ToolsTab> {
           ),
         );
       }),
+      _Option(_Topic.account, 'Supprimer mon compte', 'supprimer effacer compte definitivement fermer quitter', (ctx) => ListTile(
+            leading: Icon(Icons.delete_forever_outlined, color: Theme.of(ctx).colorScheme.error),
+            title: Text('Supprimer mon compte', style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+            subtitle: const Text('Efface définitivement ton compte et tes données'),
+            onTap: _deleteAccount,
+          )),
       // Confidentialité et sécurité
       _Option(_Topic.privacy, 'Chiffrement de bout en bout', 'chiffrement securite prive confidentialite serveur', (_) => const ListTile(
             leading: Icon(Icons.lock_outline),

@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.23.0', [
+    NewsItem(Icons.delete_forever_outlined, 'Supprimer mon compte',
+        'Dans Outils › Compte, tu peux supprimer définitivement ton compte et toutes tes données du serveur.'),
+  ]),
   NewsRelease('1.22.0', [
     NewsItem(Icons.public_rounded, 'Live public',
         'Avec l’offre Live, lance un Live visible par tous les utilisateurs d’Axis Free : ils sont prévenus que tu es en direct et peuvent te regarder. '
@@ -164,6 +168,16 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.23.0', [
+    NewsItem(Icons.shop_outlined, 'Version Google Play Store',
+        'La CI construit aussi AxisFree-playstore.aab (PLAY_STORE=true, --dart-define=PLAY_STORE=true) : pas de mise à jour par APK dans l’appli, '
+            'permission REQUEST_INSTALL_PACKAGES retirée (manifeste src/play). Le bouton « Rechercher une mise à jour » ouvre la page Play Store.'),
+    NewsItem(Icons.delete_forever_outlined, 'Suppression de compte',
+        'DELETE /api/me, exigée par Google Play. La suppression par le propriétaire réutilise la même fonction, '
+            'qui ne bloque plus sur les discussions créées par le compte (passées à un autre membre). Faire Redeploy dans Coolify.'),
+    NewsItem(Icons.policy_outlined, 'Pages publiques',
+        'confidentialite.html et suppression-compte.html, liens à donner dans la Play Console.'),
+  ]),
   NewsRelease('1.22.0', [
     NewsItem(Icons.public_rounded, 'Live public (offre Live)',
         'POST /api/lives accepte public: true seulement si l’offre Live est active (ou pour le propriétaire), sinon 402. '

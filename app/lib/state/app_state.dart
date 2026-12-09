@@ -788,6 +788,13 @@ class AppState extends ChangeNotifier {
   Future<dynamic> ownerCall(String method, String path, [Object? body]) => api!.owner(method, path, ownerSecret!, body);
   Future<Uint8List> ownerBytes(String path) => api!.ownerBytes(path, ownerSecret!);
 
+  /// Supprime définitivement le compte sur le serveur, puis efface tout sur cet appareil.
+  Future<void> deleteAccount() async {
+    await api!.delete('/api/me');
+    tab.value = 0;
+    await logoutAndWipe(eraseHistory: true);
+  }
+
   Future<void> logoutAndWipe({bool eraseHistory = false}) async {
     await calls.hangup();
     await groupCalls.hangup();

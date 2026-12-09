@@ -1,0 +1,7 @@
+<!-- Ajouts au manifeste pour la version Play Store (PLAY_STORE=true, voir build.gradle.kts).
+     Google Play interdit à une appli de s'installer elle-même une mise à jour : on retire la permission
+     d'installer des APK (aussi celle ajoutée par le module ota_update). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove"/>
+</manifest>

@@ -362,3 +362,18 @@ test('sauvegarde des discussions : stockée chiffrée, réservée à son propri�
   assert.deepEqual(Buffer.from(await r.arrayBuffer()), blob);
   assert.equal((await b.call('GET', '/api/me/history/info')).exists, false);
 });
+
+test('un utilisateur peut supprimer son compte (exigé par Google Play)', async () => {
+  const del = await user('partant1');
+  const reste = await user('reste1');
+  const g = await del.call('POST', '/api/conversations', { type: 'group', name: 'Club', members: ['reste1'] });
+  await del.call('POST', '/api/conversations', { type: 'group', name: 'Seul' });
+  await del.call('POST', '/api/blobs', undefined, Buffer.from('fichier'));
+  assert.deepEqual(await del.call('DELETE', '/api/me'), { ok: true });
+  await assert.rejects(del.call('GET', '/api/me'), (e: any) => e.status === 401);
+  // La discussion de groupe reste pour les autres membres.
+  const convs = await reste.call('GET', '/api/conversations');
+  assert.ok(JSON.stringify(convs).includes(g.id));
+  const r = await fetch(base + '/api/users/partant1', { headers: { authorization: `Bearer ${reste.token}` } });
+  assert.equal(r.status, 404);
+});

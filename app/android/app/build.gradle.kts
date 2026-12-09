@@ -47,6 +47,11 @@ android {
         }
     }
 
+    // Version Play Store (variable d'environnement PLAY_STORE=true) : manifeste sans installation d'APK.
+    if (System.getenv("PLAY_STORE") == "true") {
+        sourceSets.getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
+    }
+
     buildTypes {
         release {
             signingConfig = if (keystorePropertiesFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")

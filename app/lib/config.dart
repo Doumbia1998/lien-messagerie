@@ -11,5 +11,12 @@ const androidApkUrl = 'https://github.com/Doumbia1998/lien-messagerie/releases/l
 /// Dépôt GitHub public où sont publiées les versions (mises à jour dans l'appli).
 const releasesRepo = 'Doumbia1998/lien-messagerie';
 
+/// Version Play Store (construite avec --dart-define=PLAY_STORE=true) : les mises à jour passent
+/// par le Play Store, jamais par une APK téléchargée dans l'appli (interdit par Google Play).
+const playStoreBuild = bool.fromEnvironment('PLAY_STORE');
+
+/// Page de l'appli sur le Play Store.
+const playStoreUrl = 'https://play.google.com/store/apps/details?id=app.axisfree.chat';
+
 /// Version de l'appli (identique à pubspec.yaml, vérifié par test/version_test.dart).
-const appVersion = '1.22.0';
+const appVersion = '1.23.0';

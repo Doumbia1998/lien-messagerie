@@ -71,9 +71,16 @@ jobs:
       # Même numéro de version que l'APK complète (pas de --split-per-abi, qui le modifierait).
       - run: cd app && flutter build apk --release --target-platform android-arm64
       - run: mv app/build/app/outputs/flutter-apk/app-release.apk AxisFree-android-arm64.apk
-      - run: ls -lh AxisFree-android*.apk
+      # Version Google Play Store : fichier AAB signé, sans mise à jour par APK dans l'appli (interdit par Google Play).
+      # À envoyer dans la Play Console (Tester et publier › Créer une release).
+      - name: Version Play Store (AAB)
+        run: |
+          test -f app/android/key.properties || [ "${{ github.event_name }}" = pull_request ] || { echo "Clé de signature absente (secrets ANDROID_KEYSTORE_*) : le Play Store refuserait l'AAB."; exit 1; }
+          cd app && PLAY_STORE=true flutter build appbundle --release --dart-define=PLAY_STORE=true
+          mv build/app/outputs/bundle/release/app-release.aab ../AxisFree-playstore.aab
+      - run: ls -lh AxisFree-android*.apk AxisFree-playstore.aab 2>/dev/null || true
       - uses: actions/upload-artifact@v4
-        with: { name: android, path: AxisFree-android*.apk }
+        with: { name: android, path: "AxisFree-android*.apk\nAxisFree-playstore.aab" }
 
   windows:
     name: Windows
@@ -204,6 +211,7 @@ jobs:
           files: |
             AxisFree-android.apk
             AxisFree-android-arm64.apk
+            AxisFree-playstore.aab
             AxisFree-windows.zip
             AxisFree-macos.zip
             AxisFree-ios-unsigned.ipa

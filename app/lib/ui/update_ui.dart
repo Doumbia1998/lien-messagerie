@@ -7,7 +7,7 @@ import 'package:ota_update/ota_update.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../config.dart' show appVersion;
+import '../config.dart' show appVersion, playStoreBuild, playStoreUrl;
 import '../services/updater.dart';
 import 'scope.dart';
 import 'wake_guide.dart';
@@ -142,6 +142,10 @@ Future<void> checkForUpdateManually(BuildContext context) async {
     } catch (e) {
       if (context.mounted) showError(context, e);
     }
+    return;
+  }
+  if (playStoreBuild) {
+    await launchUrl(Uri.parse(playStoreUrl), mode: LaunchMode.externalApplication);
     return;
   }
   try {

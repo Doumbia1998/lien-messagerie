@@ -2,6 +2,12 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.23.0
+
+- Version Google Play Store : la CI construit aussi `AxisFree-playstore.aab` (`PLAY_STORE=true`, `--dart-define=PLAY_STORE=true`) : pas de mise à jour par APK dans l'appli, permission REQUEST_INSTALL_PACKAGES retirée (manifeste `src/play`). Le bouton « Rechercher une mise à jour » ouvre la page Play Store.
+- Suppression de compte par l'utilisateur (`DELETE /api/me`), exigée par Google Play. La suppression par le propriétaire réutilise la même fonction, qui ne bloque plus sur les discussions créées par le compte (passées à un autre membre).
+- Pages web publiques `confidentialite.html` et `suppression-compte.html` (liens à donner dans la Play Console). Faire Redeploy dans Coolify.
+
 ## 1.22.0
 
 - **Live public (offre Live)** : POST /api/lives accepte public: true seulement si l'offre Live est active (ou pour le propriétaire), sinon 402. Un Live public est visible par tous les comptes et annoncé à tous (événement live start). L'offre Live renvoie canPublic. Faire Redeploy dans Coolify.
