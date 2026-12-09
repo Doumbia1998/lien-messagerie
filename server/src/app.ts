@@ -556,6 +556,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Une seconde clé tirée du même mot de passe (« auth ») prouve qu'on le connaît : le serveur
   // n'en garde que l'empreinte et bloque après 10 essais ratés, pour empêcher de deviner en ligne.
   const backupFailures = new Map<string, { count: number; until: number }>();
+  // Recherche de contacts par numéro : numéros différents cherchés aujourd'hui, par compte.
+  const LOOKUP_PER_DAY = 10_000;
+  const lookupQuota = new Map<string, { day: number; seen: Set<string> }>();
   // Connexion avec le nom d'utilisateur ou le numéro de téléphone (son empreinte, comme à l'inscription).
   const accountFor = (b: { username?: unknown; phoneHash?: unknown }) => {
     const h = String(b.phoneHash ?? '');
@@ -597,6 +600,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const { username } = (req.body ?? {}) as { username?: string };
     if (!username || !q.userByName.get(username)) fail(404, 'utilisateur inconnu');
     db.prepare('DELETE FROM challenges WHERE expires_at < ?').run(now());
+    // Pas plus de 20 défis en attente par compte (sinon on pourrait remplir la base en boucle).
+    if ((db.prepare('SELECT COUNT(*) AS n FROM challenges WHERE username = ?').get(username!) as { n: number }).n >= 20) fail(429, 'trop d’essais : réessaie dans 2 minutes');
     const nonce = token(24);
     db.prepare('INSERT INTO challenges (nonce, username, expires_at) VALUES (?, ?, ?)').run(nonce, username!, now() + 120_000);
     return { nonce };
@@ -685,9 +690,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     api.post('/api/users/lookup', async (req) => {
       const hashes = ((req.body as any)?.hashes ?? []) as unknown[];
       if (!Array.isArray(hashes) || hashes.length > 5000) fail(400, 'liste invalide (5000 numéros maximum)');
+      const wanted = new Set(hashes.filter((x) => typeof x === 'string' && HASH_RE.test(x)) as string[]);
+      // Les numéros n'ont que quelques millions de valeurs possibles : sans limite, quelqu'un pourrait les essayer
+      // tous et retrouver le numéro de chaque compte. Limite : LOOKUP_PER_DAY numéros différents par jour et par compte
+      // (un répertoire normal en a beaucoup moins ; les recherches répétées des mêmes numéros ne comptent pas).
+      const day = Math.floor(now() / 86_400_000);
+      let quota = lookupQuota.get(req.userId!);
+      if (!quota || quota.day !== day) { quota = { day, seen: new Set() }; lookupQuota.set(req.userId!, quota); }
+      const fresh = [...wanted].filter((h) => !quota!.seen.has(h));
+      if (quota.seen.size + fresh.length > LOOKUP_PER_DAY) fail(429, 'trop de numéros recherchés aujourd’hui : réessaie demain');
+      for (const h of fresh) quota.seen.add(h);
       const stmt = db.prepare('SELECT id, username, display_name, avatar_ver FROM users WHERE phone_hash = ?');
       const out: object[] = [];
-      for (const h of new Set(hashes.filter((x) => typeof x === 'string' && HASH_RE.test(x)) as string[])) {
+      for (const h of wanted) {
         const u = stmt.get(h) as any;
         if (u && u.id !== req.userId) out.push({ hash: h, id: u.id, username: u.username, displayName: u.display_name ?? null, avatarVer: u.avatar_ver ?? null });
       }

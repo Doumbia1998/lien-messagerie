@@ -56,3 +56,13 @@ Sans ces variables, Axis Free fonctionne comme avant et l'onglet Story indique q
 Chaque spectateur reçoit la vidéo (environ 1 à 1,5 Mbit/s). 50 spectateurs demandent donc environ 75 Mbit/s en sortie,
 300 spectateurs environ 450 Mbit/s. Vérifie le débit et le trafic mensuel inclus dans l'offre de ton VPS, et baisse
 le nombre de spectateurs de l'offre Live dans l'Espace propriétaire si besoin.
+
+## Invités (écran partagé)
+
+Pendant un Live, le diffuseur peut inviter un spectateur à passer en direct avec lui (bouton **Inviter**), et un
+spectateur peut demander à monter (le diffuseur accepte ou refuse). 3 invités au plus en même temps : l'écran est
+partagé entre le diffuseur et ses invités. Seul un invité accepté reçoit le droit de diffuser (caméra et micro
+seulement) ; quand il est retiré, Axis Free le lui retire aussi dans LiveKit.
+
+Chaque invité envoie aussi sa vidéo à tous les spectateurs : avec 3 invités, la sortie du serveur LiveKit est
+environ 4 fois plus grande qu'avec le diffuseur seul.

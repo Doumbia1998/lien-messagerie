@@ -67,7 +67,15 @@ interface Live {
   public: boolean; // Live public (offre Live) : visible par tous les utilisateurs, sinon seulement les contacts
   viewers: Map<string, number>; // spectateur → dernier signe de vie
   hearts: number; peak: number; lastFullAlert: number; refused: number;
+  // Invités : spectateurs montés en direct avec le diffuseur (caméra + micro, écran partagé).
+  guests: Set<string>;
+  requests: Map<string, number>; // spectateur qui demande à monter → heure de la demande
+  invites: Set<string>; // spectateurs invités par le diffuseur, qui n'ont pas encore répondu
+  declined: Map<string, number>; // demande refusée → heure (pas de nouvelle demande pendant 1 min)
 }
+
+/** Nombre maximum d'invités en même temps que le diffuseur (écran partagé en 4 au plus). */
+export const MAX_GUESTS = 3;
 
 const VIEWER_TIMEOUT = 45_000; // un spectateur qui ne donne plus signe de vie libère sa place
 const HOST_TIMEOUT = 90_000; // un diffuseur qui ne donne plus signe de vie : Live terminé
@@ -130,7 +138,7 @@ export function livesModule(deps: LivesDeps) {
   function sweep() {
     const t = now();
     for (const live of lives.values()) {
-      for (const [v, seen] of live.viewers) if (seen < t - VIEWER_TIMEOUT) live.viewers.delete(v);
+      for (const [v, seen] of live.viewers) if (seen < t - VIEWER_TIMEOUT) dropViewer(live, v);
       if (live.hostSeen < t - HOST_TIMEOUT) end(live, 'timeout');
     }
   }
@@ -138,7 +146,28 @@ export function livesModule(deps: LivesDeps) {
   const liveView = (live: Live) => ({
     id: live.id, hostId: live.hostId, hostName: deps.displayName(live.hostId), title: live.title,
     startedAt: live.startedAt, viewers: live.viewers.size, hearts: live.hearts, public: live.public,
+    guests: [...live.guests].map((id) => ({ id, name: deps.displayName(id) })),
   });
+
+  /** Événement « invités » envoyé au diffuseur, aux invités et à la personne concernée. */
+  function stageEvent(live: Live, action: string, userId: string, to: string[]) {
+    const payload = { kind: 'live-stage', action, liveId: live.id, userId, name: deps.displayName(userId), hostName: deps.displayName(live.hostId), guests: liveView(live).guests };
+    for (const id of new Set(to)) deps.deliver(id, payload);
+  }
+
+  /** Retire un invité de l'écran : il redevient spectateur et LiveKit lui retire le droit de diffuser. */
+  function dropGuest(live: Live, uid: string) {
+    if (!live.guests.delete(uid)) return;
+    void livekitApi('UpdateParticipant', { room: live.id, identity: uid, permission: { canSubscribe: true, canPublish: false, canPublishData: true } });
+    stageEvent(live, 'removed', uid, [live.hostId, uid, ...live.guests]);
+  }
+
+  function dropViewer(live: Live, uid: string) {
+    live.viewers.delete(uid);
+    live.requests.delete(uid);
+    live.invites.delete(uid);
+    dropGuest(live, uid);
+  }
 
   const canWatch = (uid: string, live: Live) => uid === live.hostId || live.public || deps.contactsOf(live.hostId).includes(uid);
   /** Personnes prévenues du début et de la fin du Live (hors diffuseur). */
@@ -209,7 +238,10 @@ export function livesModule(deps: LivesDeps) {
       if (isPublic && !canGoPublic(uid)) {
         fail(402, 'Le Live public (visible par tous les utilisateurs d’Axis Free) fait partie de l’offre Live. Sans l’offre, ton Live est visible par tes contacts.');
       }
-      const live: Live = { id: randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), public: isPublic, viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0 };
+      const live: Live = {
+        id: randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), public: isPublic, viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0,
+        guests: new Set(), requests: new Map(), invites: new Set(), declined: new Map(),
+      };
       lives.set(live.id, live);
       for (const id of audience(live)) deps.deliver(id, { kind: 'live', action: 'start', liveId: live.id, userId: uid, name: deps.displayName(uid), title, public: isPublic });
       return {
@@ -246,18 +278,126 @@ export function livesModule(deps: LivesDeps) {
     api.post('/api/lives/:id/ping', async (req) => {
       const uid = req.userId!;
       const live = getLive((req.params as any).id);
+      if (uid !== live.hostId && !live.viewers.has(uid)) fail(410, 'ta place a été libérée : rouvre le Live');
+      // Cœurs comptés seulement pour le diffuseur et les spectateurs présents (pas pour n'importe qui).
       const hearts = Number((req.body as any)?.hearts);
       if (Number.isInteger(hearts) && hearts > 0) live.hearts += Math.min(hearts, 500);
       if (uid === live.hostId) { live.hostSeen = now(); return { ...hostStatus(live), offer: offerView(uid) }; }
-      if (!live.viewers.has(uid)) fail(410, 'ta place a été libérée : rouvre le Live');
       live.viewers.set(uid, now());
       return liveView(live);
     });
 
     api.post('/api/lives/:id/leave', async (req) => {
       const live = lives.get((req.params as any).id);
-      live?.viewers.delete(req.userId!);
+      if (live) dropViewer(live, req.userId!);
       return { ok: true };
+    });
+
+    // ----- invités : monter en direct avec le diffuseur (écran partagé) -----
+    const stageLive = (req: FastifyRequest) => {
+      const live = getLive((req.params as any).id);
+      const uid = req.userId!;
+      if (uid !== live.hostId && !live.viewers.has(uid)) fail(404, 'ce Live est terminé');
+      return { live, uid, isHost: uid === live.hostId };
+    };
+    const target = (live: Live, raw: unknown) => {
+      const id = String(raw ?? '');
+      if (!live.viewers.has(id)) fail(404, 'cette personne ne regarde plus le Live');
+      return id;
+    };
+    const roomFull = (live: Live) => { if (live.guests.size >= MAX_GUESTS) fail(409, `Il y a déjà ${MAX_GUESTS} invités en direct : retires-en un d’abord.`); };
+
+    // Spectateur : demander à monter en direct. Le diffuseur est prévenu.
+    api.post('/api/lives/:id/stage/request', async (req) => {
+      const { live, uid, isHost } = stageLive(req);
+      if (isHost) fail(400, 'tu es déjà en direct');
+      if (live.guests.has(uid)) return { status: 'guest' };
+      if ((live.declined.get(uid) ?? 0) > now() - 60_000) fail(429, 'Le diffuseur vient de refuser : réessaie dans une minute.');
+      if (!live.requests.has(uid)) {
+        live.requests.set(uid, now());
+        stageEvent(live, 'request', uid, [live.hostId]);
+      }
+      return { status: 'requested' };
+    });
+
+    // Diffuseur : inviter un spectateur à monter en direct.
+    api.post('/api/lives/:id/stage/invite', async (req) => {
+      const { live, isHost } = stageLive(req);
+      if (!isHost) fail(403, 'seul le diffuseur peut inviter');
+      const who = target(live, (req.body as any)?.userId);
+      if (live.guests.has(who)) return { status: 'guest' };
+      roomFull(live);
+      live.invites.add(who);
+      stageEvent(live, 'invite', who, [who]);
+      return { status: 'invited' };
+    });
+
+    // Diffuseur : accepter la demande d'un spectateur. Il reçoit l'événement « accepted » puis appelle /stage/join.
+    api.post('/api/lives/:id/stage/accept', async (req) => {
+      const { live, isHost } = stageLive(req);
+      if (!isHost) fail(403, 'seul le diffuseur peut accepter');
+      const who = target(live, (req.body as any)?.userId);
+      if (!live.requests.has(who) && !live.guests.has(who)) fail(404, 'cette personne n’a pas demandé à monter');
+      if (!live.guests.has(who)) roomFull(live);
+      live.requests.delete(who);
+      live.invites.add(who); // l'accord vaut invitation : c'est l'invité qui monte (/stage/join)
+      stageEvent(live, 'accepted', who, [who]);
+      return { status: 'accepted' };
+    });
+
+    // Refuser : le diffuseur refuse une demande (userId), ou le spectateur refuse une invitation.
+    api.post('/api/lives/:id/stage/decline', async (req) => {
+      const { live, uid, isHost } = stageLive(req);
+      if (isHost) {
+        const who = String((req.body as any)?.userId ?? '');
+        if (live.requests.delete(who)) {
+          live.declined.set(who, now());
+          stageEvent(live, 'declined', who, [who]);
+        }
+        live.invites.delete(who);
+      } else if (live.invites.delete(uid)) {
+        stageEvent(live, 'invite-declined', uid, [live.hostId]);
+      }
+      return { ok: true };
+    });
+
+    // Invité (invitation reçue ou demande acceptée) : jeton LiveKit avec caméra + micro.
+    api.post('/api/lives/:id/stage/join', async (req) => {
+      const cfg = requireLiveKit();
+      const { live, uid, isHost } = stageLive(req);
+      if (isHost) fail(400, 'tu es déjà en direct');
+      if (!live.guests.has(uid)) {
+        if (!live.invites.has(uid)) fail(403, 'Le diffuseur ne t’a pas (ou plus) invité.');
+        roomFull(live);
+        live.invites.delete(uid);
+        live.requests.delete(uid);
+        live.guests.add(uid);
+        stageEvent(live, 'joined', uid, [live.hostId, ...live.guests]);
+      }
+      return {
+        live: liveView(live), url: cfg.url,
+        token: liveKitToken(cfg, uid, deps.displayName(uid), {
+          room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: ['camera', 'microphone'],
+        }, 300, JSON.stringify({ guest: true })),
+      };
+    });
+
+    // Quitter l'écran : l'invité lui-même, ou le diffuseur qui le retire (userId). Il redevient spectateur.
+    api.post('/api/lives/:id/stage/leave', async (req) => {
+      const { live, uid, isHost } = stageLive(req);
+      const who = isHost ? String((req.body as any)?.userId ?? '') : uid;
+      live.invites.delete(who);
+      live.requests.delete(who);
+      dropGuest(live, who);
+      return { live: liveView(live) };
+    });
+
+    // Diffuseur : qui demande à monter, qui est invité.
+    api.get('/api/lives/:id/stage', async (req) => {
+      const { live, isHost } = stageLive(req);
+      if (!isHost) return { guests: liveView(live).guests };
+      const named = (ids: Iterable<string>) => [...ids].filter((id) => live.viewers.has(id)).map((id) => ({ id, name: deps.displayName(id) }));
+      return { guests: liveView(live).guests, requests: named(live.requests.keys()), invites: named(live.invites), max: MAX_GUESTS };
     });
 
     api.delete('/api/lives/:id', async (req) => {

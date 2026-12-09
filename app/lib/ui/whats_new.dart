@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.24.0', [
+    NewsItem(Icons.group_add_rounded, 'Invite un spectateur en direct',
+        'Pendant ton Live, touche le bouton Inviter : choisis un spectateur, il passe en direct avec toi et l’écran est partagé entre vous (3 invités au plus). Tu peux le retirer quand tu veux.'),
+    NewsItem(Icons.person_add_alt_1_rounded, 'Demande à rejoindre un Live',
+        'Quand tu regardes un Live, touche le bouton pour demander à passer en direct. Si le diffuseur accepte, ta caméra et ton micro s’allument et tu apparais à côté de lui.'),
+  ]),
   NewsRelease('1.23.0', [
     NewsItem(Icons.delete_forever_outlined, 'Supprimer mon compte',
         'Dans Outils › Compte, tu peux supprimer définitivement ton compte et toutes tes données du serveur.'),
@@ -168,6 +174,15 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.24.0', [
+    NewsItem(Icons.connected_tv_rounded, 'Invités dans les Lives',
+        'Nouvelles routes /api/lives/:id/stage (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit '
+            'avec caméra + micro (canPublishSources limité à camera et microphone), 3 invités au plus. Retirer un invité lui retire le droit '
+            'de diffuser côté LiveKit (UpdateParticipant). Faire Redeploy dans Coolify.'),
+    NewsItem(Icons.shield_outlined, 'Sécurité',
+        'Recherche de contacts limitée à 10 000 numéros différents par jour et par compte (empêche de retrouver le numéro de tous les comptes). '
+            'Cœurs d’un Live comptés seulement pour les spectateurs présents. 20 défis de connexion en attente au plus par compte.'),
+  ]),
   NewsRelease('1.23.0', [
     NewsItem(Icons.shop_outlined, 'Version Google Play Store',
         'La CI construit aussi AxisFree-playstore.aab (PLAY_STORE=true, --dart-define=PLAY_STORE=true) : pas de mise à jour par APK dans l’appli, '

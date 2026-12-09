@@ -264,6 +264,13 @@ test('numéro de téléphone : empreinte seulement, recherche par contacts', asy
   const db = new DatabaseSync(join(dir, 'axis.db'));
   assert.ok(!JSON.stringify(db.prepare('SELECT * FROM users').all()).includes('74745758'));
   db.close();
+  // Essayer tous les numéros pour retrouver ceux des comptes : limité à 10 000 numéros différents par jour.
+  const batch = (from: number) => Array.from({ length: 5000 }, (_, i) => h(`+2237${String(from + i).padStart(7, '0')}`));
+  await a.call('POST', '/api/users/lookup', { hashes: batch(0) });
+  await a.call('POST', '/api/users/lookup', { hashes: batch(0) }); // mêmes numéros : ne compte pas deux fois
+  await a.call('POST', '/api/users/lookup', { hashes: batch(5000).slice(2) }); // 2 + 5 000 + 4 998 = 10 000
+  await assert.rejects(a.call('POST', '/api/users/lookup', { hashes: batch(10_000) }), /trop de numéros/);
+  assert.equal((await a.call('POST', '/api/users/lookup', { hashes: [h('+22374745758')] })).length, 1); // déjà cherché : toujours permis
 });
 
 test('un membre invite un proche : inscription autonome et discussion créée', async () => {

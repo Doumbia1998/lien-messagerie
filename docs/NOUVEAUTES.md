@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.24.0
+
+- **Invite un spectateur en direct** : Pendant ton Live, touche le bouton Inviter : choisis un spectateur, il passe en direct avec toi et l'écran est partagé entre vous (3 invités au plus). Tu peux le retirer quand tu veux.
+- **Demande à rejoindre un Live** : Quand tu regardes un Live, touche le bouton pour demander à passer en direct. Si le diffuseur accepte, ta caméra et ton micro s'allument et tu apparais à côté de lui.
+
 ## 1.23.0
 
 - **Supprimer mon compte** : dans Outils › Compte, tu peux supprimer définitivement ton compte et toutes tes données du serveur.
