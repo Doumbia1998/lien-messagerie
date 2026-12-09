@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.24.1 (propriétaire seulement)
+
+- **Sécurité** : Reconnexion par numéro : le serveur ne donne plus le nom du compte avant le bon mot de passe (sinon on retrouvait le compte de n'importe quel numéro). En-têtes de sécurité sur toutes les pages : l'appli ne peut pas être affichée dans le cadre d'un autre site. Faire Redeploy dans Coolify.
+
 ## 1.24.0
 
 - **Invités dans les Lives** : nouvelles routes `/api/lives/:id/stage` (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit avec caméra + micro (`canPublishSources` limité à camera et microphone), 3 invités au plus. Retirer un invité lui retire le droit de diffuser côté LiveKit (UpdateParticipant). Faire Redeploy dans Coolify.
