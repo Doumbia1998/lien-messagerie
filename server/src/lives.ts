@@ -22,6 +22,8 @@ export interface LivesDeps {
   deliver: (userId: string, payload: Record<string, unknown>) => void;
   /** Personnes qui partagent au moins une discussion avec `userId`. */
   contactsOf: (userId: string) => string[];
+  /** Tous les comptes du serveur (Live public). */
+  allUsers?: () => string[];
   displayName: (userId: string) => string;
   /** Comptes du propriétaire : jamais limités. */
   exempt?: (userId: string) => boolean;
@@ -62,6 +64,7 @@ export function liveKitToken(cfg: LiveKitConfig, identity: string, name: string,
 
 interface Live {
   id: string; hostId: string; title: string; startedAt: number; hostSeen: number;
+  public: boolean; // Live public (offre Live) : visible par tous les utilisateurs, sinon seulement les contacts
   viewers: Map<string, number>; // spectateur → dernier signe de vie
   hearts: number; peak: number; lastFullAlert: number; refused: number;
 }
@@ -116,7 +119,7 @@ export function livesModule(deps: LivesDeps) {
     return {
       ...liveOfferPrices(s.monthAmount, s.yearDiscount),
       freeViewers: s.freeViewers, paidViewers: s.paidViewers,
-      ...offerOf(uid), limit: limitFor(uid),
+      ...offerOf(uid), limit: limitFor(uid), canPublic: canGoPublic(uid),
       paymentsOpen: paymentsOpen(),
       payment: paymentsOpen() ? setting('storagePayment') || null : null,
       notice: paymentsOpen() ? null : 'Pas disponible pour le moment. ' + BETA_PAYMENTS_MESSAGE,
@@ -134,10 +137,14 @@ export function livesModule(deps: LivesDeps) {
 
   const liveView = (live: Live) => ({
     id: live.id, hostId: live.hostId, hostName: deps.displayName(live.hostId), title: live.title,
-    startedAt: live.startedAt, viewers: live.viewers.size, hearts: live.hearts,
+    startedAt: live.startedAt, viewers: live.viewers.size, hearts: live.hearts, public: live.public,
   });
 
-  const canWatch = (uid: string, live: Live) => uid === live.hostId || deps.contactsOf(live.hostId).includes(uid);
+  const canWatch = (uid: string, live: Live) => uid === live.hostId || live.public || deps.contactsOf(live.hostId).includes(uid);
+  /** Personnes prévenues du début et de la fin du Live (hors diffuseur). */
+  const audience = (live: Live) => (live.public && deps.allUsers ? deps.allUsers() : deps.contactsOf(live.hostId)).filter((id) => id !== live.hostId);
+  /** Le Live public fait partie de l'offre Live (le propriétaire y a toujours droit). */
+  const canGoPublic = (uid: string) => !!deps.exempt?.(uid) || offerOf(uid).active;
 
   async function livekitApi(method: string, body: Record<string, unknown>) {
     const cfg = deps.livekit;
@@ -156,7 +163,7 @@ export function livesModule(deps: LivesDeps) {
     if (!lives.delete(live.id)) return;
     // Ferme la salle LiveKit : tous les spectateurs sont déconnectés aussitôt.
     void livekitApi('DeleteRoom', { room: live.id });
-    for (const id of new Set([live.hostId, ...deps.contactsOf(live.hostId)])) {
+    for (const id of new Set([live.hostId, ...audience(live)])) {
       deps.deliver(id, { kind: 'live', action: 'end', liveId: live.id, userId: live.hostId, reason });
     }
   }
@@ -198,9 +205,13 @@ export function livesModule(deps: LivesDeps) {
       sweep();
       for (const l of [...lives.values()]) if (l.hostId === uid) end(l, 'restart'); // un seul Live à la fois
       const title = tidy((req.body as any)?.title, 80);
-      const live: Live = { id: randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0 };
+      const isPublic = (req.body as any)?.public === true;
+      if (isPublic && !canGoPublic(uid)) {
+        fail(402, 'Le Live public (visible par tous les utilisateurs d’Axis Free) fait partie de l’offre Live. Sans l’offre, ton Live est visible par tes contacts.');
+      }
+      const live: Live = { id: randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), public: isPublic, viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0 };
       lives.set(live.id, live);
-      for (const id of deps.contactsOf(uid)) deps.deliver(id, { kind: 'live', action: 'start', liveId: live.id, userId: uid, name: deps.displayName(uid), title });
+      for (const id of audience(live)) deps.deliver(id, { kind: 'live', action: 'start', liveId: live.id, userId: uid, name: deps.displayName(uid), title, public: isPublic });
       return {
         live: hostStatus(live), url: cfg.url,
         token: liveKitToken(cfg, uid, deps.displayName(uid), { room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true }, 600, JSON.stringify({ host: true })),

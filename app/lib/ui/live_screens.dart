@@ -44,7 +44,7 @@ class LivesSection extends StatelessWidget {
         leading: CircleAvatar(radius: 26, backgroundColor: Colors.red, child: const Icon(Icons.videocam_rounded, color: Colors.white)),
         title: const Text('Lancer un Live', style: TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(state.livesEnabled
-            ? 'Diffuse en direct pour tes contacts : ils regardent, commentent et envoient des cœurs'
+            ? 'Diffuse en direct pour tes contacts, ou pour tout le monde avec l’offre Live'
             : 'Diffuse en direct pour tes contacts (à activer par le propriétaire du serveur)'),
         trailing: IconButton(
           tooltip: 'Offre Live',
@@ -66,6 +66,7 @@ class LivesSection extends StatelessWidget {
           title: Text(l['hostName'] as String? ?? '', style: const TextStyle(fontWeight: FontWeight.w600)),
           subtitle: Text([
             if ((l['title'] as String?)?.isNotEmpty == true) l['title'],
+            if (l['public'] == true) '🌍 Public',
             '${l['viewers'] ?? 0} spectateur(s)',
           ].join(' · ')),
           trailing: Icon(Icons.play_circle_fill_rounded, color: cs.primary, size: 32),
@@ -75,36 +76,72 @@ class LivesSection extends StatelessWidget {
   }
 }
 
-/// Lancer un Live : titre facultatif, puis écran de diffusion.
+/// Lancer un Live : titre facultatif, pour les contacts ou public (offre Live), puis écran de diffusion.
 Future<void> startLiveFlow(BuildContext context) async {
+  final state = AppScope.read(context);
+  var canPublic = false;
+  try {
+    canPublic = (await state.liveOffer())['canPublic'] == true;
+  } catch (_) {} // serveur pas encore à jour : Live pour les contacts
+  if (!context.mounted) return;
   final ctrl = TextEditingController();
-  final title = await showDialog<String>(
+  var isPublic = false;
+  final go = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      icon: const Icon(Icons.videocam_rounded, color: Colors.red),
-      title: const Text('Lancer un Live'),
-      content: Column(mainAxisSize: MainAxisSize.min, children: [
-        TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 80,
-          decoration: const InputDecoration(labelText: 'Titre (facultatif)', hintText: 'Ex. : Nouveaux arrivages de la boutique'),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setD) => AlertDialog(
+        icon: const Icon(Icons.videocam_rounded, color: Colors.red),
+        title: const Text('Lancer un Live'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              maxLength: 80,
+              decoration: const InputDecoration(labelText: 'Titre (facultatif)', hintText: 'Ex. : Nouveaux arrivages de la boutique'),
+            ),
+            SegmentedButton<bool>(
+              segments: [
+                const ButtonSegment(value: false, icon: Icon(Icons.people_alt_outlined), label: Text('Mes contacts')),
+                ButtonSegment(
+                    value: true, icon: Icon(canPublic ? Icons.public : Icons.lock_outline), label: const Text('Public')),
+              ],
+              selected: {isPublic},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) {
+                if (v.first && !canPublic) {
+                  // Live public : réservé à l'offre Live.
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => const LiveOfferScreen()));
+                  return;
+                }
+                setD(() => isPublic = v.first);
+              },
+            ),
+            const SizedBox(height: 10),
+            Text(isPublic
+                ? 'Tous les utilisateurs d’Axis Free sont prévenus que tu es en direct et peuvent regarder, commenter et envoyer des cœurs.'
+                : canPublic
+                    ? 'Seuls tes contacts sont prévenus et peuvent regarder.'
+                    : 'Seuls tes contacts sont prévenus et peuvent regarder. Le Live public, visible par tous les utilisateurs, fait partie de l’offre Live.'),
+            const SizedBox(height: 6),
+            const Text('Le Live n’est pas enregistré.', style: TextStyle(fontSize: 12)),
+          ]),
         ),
-        const Text('Tes contacts sont prévenus et peuvent regarder, commenter et envoyer des cœurs. Le Live n’est pas enregistré.'),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
-        FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: Colors.red),
-          onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-          icon: const Icon(Icons.fiber_manual_record),
-          label: const Text('Démarrer'),
-        ),
-      ],
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.fiber_manual_record),
+            label: const Text('Démarrer'),
+          ),
+        ],
+      ),
     ),
   );
-  if (title == null || !context.mounted) return;
-  await Navigator.push(context, MaterialPageRoute(builder: (_) => LiveRoomScreen.host(title)));
+  if (go != true || !context.mounted) return;
+  await Navigator.push(context, MaterialPageRoute(builder: (_) => LiveRoomScreen.host(ctrl.text.trim(), isPublic: isPublic)));
 }
 
 class _LiveBadge extends StatelessWidget {
@@ -129,11 +166,13 @@ class LiveRoomScreen extends StatefulWidget {
   final bool isHost;
   final String title;
   final Map<String, dynamic>? live; // Live regardé (spectateur)
-  const LiveRoomScreen.host(this.title, {super.key})
+  final bool isPublic; // Live public (offre Live), sinon pour les contacts
+  const LiveRoomScreen.host(this.title, {super.key, this.isPublic = false})
       : isHost = true,
         live = null;
   LiveRoomScreen.watch(Map<String, dynamic> this.live, {super.key})
       : isHost = false,
+        isPublic = live['public'] == true,
         title = live['title'] as String? ?? '';
   @override
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -188,7 +227,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Future<void> _start() async {
     try {
-      final r = widget.isHost ? await _state.startLive(widget.title) : await _state.joinLive(widget.live!['id'] as String);
+      final r = widget.isHost ? await _state.startLive(widget.title, isPublic: widget.isPublic) : await _state.joinLive(widget.live!['id'] as String);
       final live = Map<String, dynamic>.from(r['live'] as Map);
       _liveId = live['id'] as String;
       _limit = live['limit'] as int?;
@@ -805,10 +844,13 @@ class _LiveOfferScreenState extends State<LiveOfferScreen> {
                         ),
                       ]),
                       const SizedBox(height: 8),
-                      if (o['active'] == true && o['until'] != null) Text('Valable jusqu’au ${_date(o['until'] as int)}.'),
+                      if (o['active'] == true && o['until'] != null)
+                        Text('Valable jusqu’au ${_date(o['until'] as int)}. Tu peux aussi lancer un Live public, visible par tous les utilisateurs d’Axis Free.'),
                       if (o['active'] != true)
-                        Text('Quand ton Live atteint ${o['freeViewers']} spectateurs, les personnes suivantes ne peuvent pas entrer '
-                            'et tu es prévenu. Avec l’offre Live, jusqu’à ${o['paidViewers']} personnes peuvent te suivre en même temps.'),
+                        Text('Sans l’offre, ton Live est visible par tes contacts, jusqu’à ${o['freeViewers']} spectateurs. '
+                            'Au-delà, les personnes suivantes ne peuvent pas entrer et tu es prévenu.\n\n'
+                            'Avec l’offre Live :\n• jusqu’à ${o['paidViewers']} spectateurs en même temps ;\n'
+                            '• Live public : tous les utilisateurs d’Axis Free sont prévenus que tu es en direct et peuvent te regarder.'),
                       if (o['expired'] == true)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),

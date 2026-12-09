@@ -256,6 +256,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     db, livekit: opts.livekit, isAdmin: (req) => isAdmin(req), fail, alertOwners, fetch: opts.fetch,
     deliver: (id, payload) => deliver(id, payload, false),
     contactsOf: contactIds,
+    allUsers: () => (db.prepare('SELECT id FROM users').all() as { id: string }[]).map((r) => r.id),
     displayName: (id) => { const u = q.userById.get(id) as UserRow | undefined; return u?.display_name ?? u?.username ?? ''; },
     exempt: (id) => ownerAlertUsers().includes(id),
   });
