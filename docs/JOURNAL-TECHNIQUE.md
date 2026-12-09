@@ -2,6 +2,11 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.24.0
+
+- **Invités dans les Lives** : nouvelles routes `/api/lives/:id/stage` (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit avec caméra + micro (`canPublishSources` limité à camera et microphone), 3 invités au plus. Retirer un invité lui retire le droit de diffuser côté LiveKit (UpdateParticipant). Faire Redeploy dans Coolify.
+- **Sécurité** : recherche de contacts limitée à 10 000 numéros différents par jour et par compte (empêche de retrouver le numéro de tous les comptes). Cœurs d'un Live comptés seulement pour les spectateurs présents. 20 défis de connexion en attente au plus par compte.
+
 ## 1.23.0
 
 - Version Google Play Store : la CI construit aussi `AxisFree-playstore.aab` (`PLAY_STORE=true`, `--dart-define=PLAY_STORE=true`) : pas de mise à jour par APK dans l'appli, permission REQUEST_INSTALL_PACKAGES retirée (manifeste `src/play`). Le bouton « Rechercher une mise à jour » ouvre la page Play Store.

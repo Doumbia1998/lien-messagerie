@@ -661,6 +661,22 @@ class AppState extends ChangeNotifier {
     return r;
   }
 
+  // ----- invités d'un Live : monter en direct avec le diffuseur (écran partagé) -----
+  /// Événements « invités » (demande, invitation, accord, refus, arrivée, départ) pour l'écran du Live ouvert.
+  final liveStage = StreamController<Map<String, dynamic>>.broadcast();
+  Future<void> requestLiveStage(String id) async => api!.post('/api/lives/$id/stage/request');
+  Future<void> inviteToLive(String id, String userId) async => api!.post('/api/lives/$id/stage/invite', {'userId': userId});
+  Future<void> acceptLiveRequest(String id, String userId) async => api!.post('/api/lives/$id/stage/accept', {'userId': userId});
+  /// Diffuseur : refuser la demande de [userId]. Spectateur (sans [userId]) : refuser l'invitation.
+  Future<void> declineLiveStage(String id, [String? userId]) async =>
+      api!.post('/api/lives/$id/stage/decline', {if (userId != null) 'userId': userId});
+  /// Monter en direct (invitation reçue ou demande acceptée) : jeton LiveKit caméra + micro.
+  Future<Map<String, dynamic>> joinLiveStage(String id) async => Map<String, dynamic>.from(await api!.post('/api/lives/$id/stage/join'));
+  /// Quitter l'écran (invité), ou retirer [userId] (diffuseur).
+  Future<void> leaveLiveStage(String id, [String? userId]) async =>
+      api!.post('/api/lives/$id/stage/leave', {if (userId != null) 'userId': userId});
+  Future<Map<String, dynamic>> liveStageInfo(String id) async => Map<String, dynamic>.from(await api!.get('/api/lives/$id/stage'));
+
   Future<Map<String, dynamic>> liveOffer() async => Map<String, dynamic>.from(await api!.get('/api/me/live-offer'));
 
   /// Demande de l'offre Live (plus de spectateurs) : même parcours que le stockage.
@@ -997,6 +1013,8 @@ class AppState extends ChangeNotifier {
         notifyListeners();
       } else if (payload['kind'] == 'live') {
         await _onLiveEvent(payload);
+      } else if (payload['kind'] == 'live-stage') {
+        liveStage.add(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'live-full') {
         liveFull.value = Map<String, dynamic>.from(payload);
       } else if (payload['kind'] == 'live-offer') {

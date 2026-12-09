@@ -1,6 +1,8 @@
 // Lives : diffusion en direct (caméra + micro) vers ses contacts, avec commentaires, cœurs et compteur de spectateurs.
 // La vidéo passe par le serveur LiveKit installé à côté d'Axis Free ; rien n'est enregistré.
 // Un Live gratuit accepte un nombre limité de spectateurs (50 par défaut) ; au-delà, l'offre Live est proposée au diffuseur.
+// Invités : le diffuseur peut inviter un spectateur à monter en direct avec lui (écran partagé, 3 invités au plus),
+// et un spectateur peut demander à monter ; le diffuseur accepte ou refuse.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -198,16 +200,27 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   int _nextHeart = 0;
   final _input = TextEditingController();
   late final _state = AppScope.read(context);
+  // Invités (écran partagé).
+  bool _onStage = false; // spectateur monté en direct
+  bool _requested = false; // demande envoyée au diffuseur
+  bool _switching = false; // changement de connexion (monter / descendre) : ce n'est pas la fin du Live
+  final _requests = <String, String>{}; // diffuseur : demandes reçues (id → nom)
+  StreamSubscription<Map<String, dynamic>>? _stageSub;
+
+  String? get _hostId => widget.isHost ? _state.myId : widget.live?['hostId'] as String?;
+  bool get _publishing => widget.isHost || _onStage;
 
   @override
   void initState() {
     super.initState();
     _start();
     if (widget.isHost) _state.liveFull.addListener(_onFull);
+    _stageSub = _state.liveStage.stream.listen(_onStageEvent);
   }
 
   @override
   void dispose() {
+    _stageSub?.cancel();
     _ping?.cancel();
     if (widget.isHost) _state.liveFull.removeListener(_onFull);
     _listener?.dispose();
@@ -232,20 +245,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _liveId = live['id'] as String;
       _limit = live['limit'] as int?;
       _hearts = (live['hearts'] as num?)?.toInt() ?? 0;
-      final room = lk.Room(roomOptions: const lk.RoomOptions(adaptiveStream: true, dynacast: true));
-      _room = room;
-      _listener = room.createListener()
-        ..on<lk.ParticipantConnectedEvent>((_) => _refreshCount())
-        ..on<lk.ParticipantDisconnectedEvent>((_) => _refreshCount())
-        ..on<lk.TrackSubscribedEvent>((_) => _refreshCount())
-        ..on<lk.TrackUnpublishedEvent>((_) => _refreshCount())
-        ..on<lk.DataReceivedEvent>(_onData)
-        ..on<lk.RoomDisconnectedEvent>((_) => _onDisconnected());
-      await room.connect(r['url'] as String, r['token'] as String);
-      if (widget.isHost) {
-        await room.localParticipant?.setCameraEnabled(true);
-        await room.localParticipant?.setMicrophoneEnabled(true);
-      }
+      await _connect(r['url'] as String, r['token'] as String, publish: widget.isHost);
       _ping = Timer.periodic(const Duration(seconds: 20), (_) => _sendPing());
       if (mounted) setState(() => _connecting = false);
       _refreshCount();
@@ -257,6 +257,178 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         _error = full ? '$e' : 'Impossible de ${widget.isHost ? 'démarrer' : 'rejoindre'} le Live : $e';
       });
     }
+  }
+
+  /// Connexion à la salle LiveKit ; [publish] : caméra + micro (diffuseur ou invité).
+  /// Monter en direct ou en redescendre change de jeton : on se reconnecte sans fermer l'écran.
+  Future<void> _connect(String url, String token, {required bool publish}) async {
+    final old = _room;
+    if (old != null) {
+      _switching = true;
+      _listener?.dispose();
+      try {
+        await old.disconnect();
+      } catch (_) {}
+      await old.dispose();
+    }
+    final room = lk.Room(roomOptions: const lk.RoomOptions(adaptiveStream: true, dynacast: true));
+    _room = room;
+    _listener = room.createListener()
+      ..on<lk.ParticipantConnectedEvent>((_) => _refreshCount())
+      ..on<lk.ParticipantDisconnectedEvent>((_) => _refreshCount())
+      ..on<lk.TrackSubscribedEvent>((_) => _refreshCount())
+      ..on<lk.TrackUnsubscribedEvent>((_) => _refreshCount())
+      ..on<lk.TrackPublishedEvent>((_) => _refreshCount())
+      ..on<lk.TrackUnpublishedEvent>((_) => _refreshCount())
+      ..on<lk.LocalTrackPublishedEvent>((_) => _refreshCount())
+      ..on<lk.DataReceivedEvent>(_onData)
+      ..on<lk.RoomDisconnectedEvent>((_) => _onDisconnected());
+    try {
+      await room.connect(url, token);
+    } finally {
+      _switching = false;
+    }
+    if (publish) {
+      _micOn = true;
+      _front = true;
+      await room.localParticipant?.setCameraEnabled(true);
+      await room.localParticipant?.setMicrophoneEnabled(true);
+    }
+    _refreshCount();
+  }
+
+  // ---------- invités ----------
+  void _snack(String text, {SnackBarAction? action}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text), action: action));
+  }
+
+  void _onStageEvent(Map<String, dynamic> p) {
+    if (p['liveId'] != _liveId || !mounted || _ended) return;
+    final who = p['userId'] as String? ?? '';
+    final name = p['name'] as String? ?? '';
+    switch (p['action']) {
+      case 'request': // diffuseur : un spectateur demande à monter
+        setState(() => _requests[who] = name);
+        _snack('$name demande à te rejoindre en direct', action: SnackBarAction(label: 'Voir', onPressed: _openStage));
+      case 'invite': // spectateur : le diffuseur l'invite
+        _askInvite(p['hostName'] as String? ?? '');
+      case 'accepted': // spectateur : sa demande est acceptée
+        _snack('${p['hostName'] ?? 'Le diffuseur'} a accepté : tu passes en direct !');
+        unawaited(_goOnStage());
+      case 'declined':
+        setState(() => _requested = false);
+        _snack('Le diffuseur n’a pas accepté ta demande pour le moment.');
+      case 'invite-declined':
+        _snack('$name a refusé ton invitation.');
+      case 'joined':
+        setState(() => _requests.remove(who));
+        if (widget.isHost) _snack('$name est en direct avec toi');
+      case 'removed':
+        if (who == _state.myId && _onStage) {
+          _snack('Tu n’es plus en direct : tu regardes à nouveau le Live.');
+          unawaited(_leaveStage(notifyServer: false));
+        }
+    }
+  }
+
+  Future<void> _askInvite(String hostName) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.connected_tv_rounded, color: Colors.red),
+        title: const Text('Invitation en direct'),
+        content: Text('$hostName t’invite à le rejoindre en direct.\n\n'
+            'Ta caméra et ton micro seront vus et entendus par tous les spectateurs du Live. Tu peux redescendre quand tu veux.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Refuser')),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.videocam_rounded),
+            label: const Text('Rejoindre'),
+          ),
+        ],
+      ),
+    );
+    final id = _liveId;
+    if (id == null || !mounted || _ended) return;
+    if (ok == true) {
+      await _goOnStage();
+    } else {
+      unawaited(_state.declineLiveStage(id).catchError((_) {}));
+    }
+  }
+
+  /// Spectateur : demander au diffuseur de monter en direct.
+  Future<void> _requestStage() async {
+    final id = _liveId;
+    if (id == null) return;
+    try {
+      await _state.requestLiveStage(id);
+      if (!mounted) return;
+      setState(() => _requested = true);
+      _snack('Demande envoyée : le diffuseur va te répondre.');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Spectateur invité (ou demande acceptée) : reconnexion avec caméra + micro.
+  Future<void> _goOnStage() async {
+    final id = _liveId;
+    if (id == null || _onStage) return;
+    try {
+      final r = await _state.joinLiveStage(id);
+      if (!mounted) return;
+      setState(() {
+        _onStage = true;
+        _requested = false;
+      });
+      await _connect(r['url'] as String, r['token'] as String, publish: true);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _onStage = false);
+      showError(context, 'Impossible de passer en direct : $e');
+    }
+  }
+
+  /// Invité : redescendre (ou retiré par le diffuseur) ; il redevient spectateur.
+  Future<void> _leaveStage({bool notifyServer = true}) async {
+    final id = _liveId;
+    if (id == null || !_onStage) return;
+    setState(() => _onStage = false);
+    try {
+      if (notifyServer) await _state.leaveLiveStage(id);
+      final r = await _state.joinLive(id);
+      if (!mounted) return;
+      await _connect(r['url'] as String, r['token'] as String, publish: false);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Diffuseur : invités en direct, demandes, et spectateurs à inviter.
+  Future<void> _openStage() async {
+    final id = _liveId;
+    if (id == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => _StageSheet(
+        liveId: id,
+        viewers: () => {
+          for (final p in _room?.remoteParticipants.values ?? const <lk.RemoteParticipant>[])
+            p.identity: p.name.isNotEmpty ? p.name : p.identity,
+        },
+        onChanged: (requests) {
+          if (mounted) setState(() => _requests..clear()..addAll(requests));
+        },
+      ),
+    );
   }
 
   Future<void> _sendPing() async {
@@ -300,7 +472,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   void _onDisconnected() {
-    if (_ended || !mounted) return;
+    if (_ended || !mounted || _switching) return;
     setState(() => _ended = true);
     if (!widget.isHost) {
       showDialog<void>(
@@ -426,22 +598,62 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     if (mounted) Navigator.pop(context);
   }
 
-  lk.VideoTrack? get _video {
+  /// Vidéos à l'écran : le diffuseur d'abord, puis ses invités (écran partagé).
+  List<_Tile> get _tiles {
     final room = _room;
-    if (room == null) return null;
-    if (widget.isHost) return room.localParticipant?.videoTrackPublications.firstOrNull?.track;
+    if (room == null) return const [];
+    final tiles = <_Tile>[];
+    final local = room.localParticipant;
+    final mine = _publishing ? local?.videoTrackPublications.firstOrNull?.track : null;
+    if (mine != null) tiles.add(_Tile(mine, _state.myName, local!.identity, mine: true));
     for (final p in room.remoteParticipants.values) {
       for (final pub in p.videoTrackPublications) {
-        if (pub.subscribed && pub.track != null) return pub.track;
+        final t = pub.track;
+        if (pub.subscribed && t != null) {
+          tiles.add(_Tile(t, p.name.isNotEmpty ? p.name : p.identity, p.identity));
+          break;
+        }
       }
     }
-    return null;
+    final host = _hostId;
+    tiles.sort((a, b) => (a.identity == host ? 0 : 1).compareTo(b.identity == host ? 0 : 1));
+    return tiles;
+  }
+
+  Widget _tileView(_Tile t, {required bool labelled}) => Stack(fit: StackFit.expand, children: [
+        lk.VideoTrackRenderer(t.track,
+            fit: lk.VideoViewFit.cover,
+            mirrorMode: t.mine && _front ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off),
+        if (labelled)
+          Positioned(
+            left: 8,
+            bottom: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
+              child: Text(t.mine ? 'Toi' : t.name, style: const TextStyle(color: Colors.white, fontSize: 12)),
+            ),
+          ),
+      ]);
+
+  /// 1 vidéo : plein écran ; 2 : l'une au-dessus de l'autre ; 3 ou 4 : grille 2 × 2.
+  Widget _videos(List<_Tile> tiles) {
+    if (tiles.length == 1) return _tileView(tiles.first, labelled: false);
+    if (tiles.length == 2) {
+      return Column(children: [
+        for (final t in tiles) Expanded(child: _tileView(t, labelled: true)),
+      ]);
+    }
+    Widget row(Iterable<_Tile> ts) => Expanded(
+          child: Row(children: [for (final t in ts) Expanded(child: _tileView(t, labelled: true))]),
+        );
+    return Column(children: [row(tiles.take(2)), row(tiles.skip(2).take(2))]);
   }
 
   @override
   Widget build(BuildContext context) {
     final hostName = widget.isHost ? _state.myName : (widget.live?['hostName'] as String? ?? '');
-    final video = _video;
+    final tiles = _tiles;
     return PopScope(
       canPop: !widget.isHost || _ended || _error != null,
       onPopInvokedWithResult: (didPop, _) {
@@ -452,13 +664,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         body: _error != null
             ? _ErrorView(message: _error!, onClose: () => Navigator.pop(context))
             : Stack(fit: StackFit.expand, children: [
-                if (video != null)
-                  lk.VideoTrackRenderer(video,
-                      fit: lk.VideoViewFit.cover,
-                      mirrorMode: widget.isHost && _front ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off)
+                if (tiles.isNotEmpty)
+                  _videos(tiles)
                 else
                   Center(
-                    child: _connecting || widget.isHost
+                    child: _connecting || _publishing
                         ? const CircularProgressIndicator(color: Colors.white)
                         : const Text('En attente de la vidéo…', style: TextStyle(color: Colors.white70)),
                   ),
@@ -597,7 +807,29 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               ),
             ),
           ),
-          if (widget.isHost) ...[
+          if (widget.isHost)
+            IconButton(
+              tooltip: 'Inviter en direct',
+              icon: Badge(
+                isLabelVisible: _requests.isNotEmpty,
+                label: Text('${_requests.length}'),
+                child: const Icon(Icons.group_add_outlined, color: Colors.white),
+              ),
+              onPressed: _openStage,
+            )
+          else if (_onStage)
+            IconButton(
+              tooltip: 'Quitter le direct',
+              icon: const Icon(Icons.call_end_rounded, color: Colors.redAccent),
+              onPressed: () => _leaveStage(),
+            )
+          else
+            IconButton(
+              tooltip: _requested ? 'Demande envoyée' : 'Demander à rejoindre le direct',
+              icon: Icon(_requested ? Icons.hourglass_top_rounded : Icons.person_add_alt_1_outlined, color: Colors.white),
+              onPressed: _requested || _connecting ? null : _requestStage,
+            ),
+          if (_publishing) ...[
             IconButton(
               tooltip: _micOn ? 'Couper le micro' : 'Activer le micro',
               icon: Icon(_micOn ? Icons.mic : Icons.mic_off, color: Colors.white),
@@ -613,6 +845,149 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           ),
         ]),
       );
+}
+
+class _Tile {
+  final lk.VideoTrack track;
+  final String name, identity;
+  final bool mine;
+  _Tile(this.track, this.name, this.identity, {this.mine = false});
+}
+
+/// Diffuseur : personnes en direct avec lui, demandes reçues, spectateurs à inviter.
+class _StageSheet extends StatefulWidget {
+  final String liveId;
+  final Map<String, String> Function() viewers; // participants LiveKit : identifiant → nom
+  final void Function(Map<String, String> requests) onChanged;
+  const _StageSheet({required this.liveId, required this.viewers, required this.onChanged});
+  @override
+  State<_StageSheet> createState() => _StageSheetState();
+}
+
+class _StageSheetState extends State<_StageSheet> {
+  Map<String, dynamic>? _info;
+  final _busy = <String>{};
+  StreamSubscription<Map<String, dynamic>>? _sub;
+  late final _state = AppScope.read(context);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _sub = _state.liveStage.stream.listen((p) {
+      if (p['liveId'] == widget.liveId) _load();
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final i = await _state.liveStageInfo(widget.liveId);
+      if (!mounted) return;
+      setState(() => _info = i);
+      widget.onChanged({for (final r in _list('requests')) r['id'] as String: r['name'] as String? ?? ''});
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  List<Map<String, dynamic>> _list(String k) => [for (final x in (_info?[k] as List? ?? const [])) Map<String, dynamic>.from(x as Map)];
+
+  Future<void> _do(String id, Future<void> Function() action) async {
+    setState(() => _busy.add(id));
+    try {
+      await action();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+    _busy.remove(id);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final guests = _list('guests');
+    final requests = _list('requests');
+    final invited = {for (final i in _list('invites')) i['id'] as String};
+    final onStage = {for (final g in guests) g['id'] as String};
+    final asked = {for (final r in requests) r['id'] as String};
+    final viewers = widget.viewers().entries.where((e) => !onStage.contains(e.key) && !asked.contains(e.key)).toList()
+      ..sort((a, b) => a.value.toLowerCase().compareTo(b.value.toLowerCase()));
+    final max = _info?['max'] as int? ?? 3;
+    final full = guests.length >= max;
+    Widget head(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: Text(t, style: Theme.of(context).textTheme.titleSmall),
+        );
+    Widget busyOr(String id, Widget w) =>
+        _busy.contains(id) ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2)) : w;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.75),
+        child: _info == null
+            ? const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+            : ListView(shrinkWrap: true, children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Text('Invite des spectateurs à passer en direct avec toi : l’écran est partagé entre vous.'),
+                ),
+                head('En direct avec toi (${guests.length} / $max)'),
+                if (guests.isEmpty)
+                  const ListTile(dense: true, title: Text('Personne pour le moment.')),
+                for (final g in guests)
+                  ListTile(
+                    leading: Avatar(g['name'] as String? ?? '', userId: g['id'] as String?),
+                    title: Text(g['name'] as String? ?? ''),
+                    trailing: busyOr(g['id'] as String, TextButton(
+                      onPressed: () => _do(g['id'] as String, () => _state.leaveLiveStage(widget.liveId, g['id'] as String)),
+                      child: const Text('Retirer'),
+                    )),
+                  ),
+                if (requests.isNotEmpty) head('Demandent à te rejoindre'),
+                for (final r in requests)
+                  ListTile(
+                    leading: Avatar(r['name'] as String? ?? '', userId: r['id'] as String?),
+                    title: Text(r['name'] as String? ?? ''),
+                    trailing: busyOr(r['id'] as String, Row(mainAxisSize: MainAxisSize.min, children: [
+                      TextButton(
+                        onPressed: () => _do(r['id'] as String, () => _state.declineLiveStage(widget.liveId, r['id'] as String)),
+                        child: const Text('Refuser'),
+                      ),
+                      FilledButton(
+                        onPressed: full ? null : () => _do(r['id'] as String, () => _state.acceptLiveRequest(widget.liveId, r['id'] as String)),
+                        child: const Text('Accepter'),
+                      ),
+                    ])),
+                  ),
+                head('Spectateurs'),
+                if (viewers.isEmpty)
+                  const ListTile(dense: true, title: Text('Aucun spectateur pour le moment.')),
+                for (final v in viewers)
+                  ListTile(
+                    leading: Avatar(v.value, userId: v.key),
+                    title: Text(v.value),
+                    trailing: busyOr(v.key, invited.contains(v.key)
+                        ? const Text('Invité')
+                        : OutlinedButton(
+                            onPressed: full ? null : () => _do(v.key, () => _state.inviteToLive(widget.liveId, v.key)),
+                            child: const Text('Inviter'),
+                          )),
+                  ),
+                if (full)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text('$max invités au maximum : retires-en un pour en inviter un autre.',
+                        style: const TextStyle(fontStyle: FontStyle.italic)),
+                  ),
+              ]),
+      ),
+    );
+  }
 }
 
 class _ErrorView extends StatelessWidget {

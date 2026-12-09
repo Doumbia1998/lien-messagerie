@@ -170,6 +170,87 @@ test('Live public : réservé à l’offre Live, visible et annoncé à tous les
   await admin('PUT', '/api/admin/settings', { livePaymentsOpen: false });
 });
 
+test('Live : inviter des spectateurs à monter en direct (écran partagé), demandes acceptées ou refusées', async () => {
+  const host = await user('animatrice');
+  const fans = [] as AxisClient[];
+  for (let i = 1; i <= 5; i++) {
+    fans.push(await user(`scene${i}`));
+    await host.call('POST', '/api/conversations', { type: 'direct', peer: `scene${i}` });
+  }
+  const [a, b, c, d, e] = fans;
+  await admin('PUT', '/api/admin/lives', { freeViewers: 50 });
+  const ids = await Promise.all(fans.map(async (f) => (await f.call('GET', '/api/me')).id));
+  const start = await host.call('POST', '/api/lives', { title: 'Plateau' });
+  const id = start.live.id;
+  for (const f of fans.slice(0, 4)) await f.call('POST', `/api/lives/${id}/join`);
+
+  // Pas de jeton de diffusion sans invitation ; on n'invite que quelqu'un qui regarde.
+  await assert.rejects(a.call('POST', `/api/lives/${id}/stage/join`), /pas \(ou plus\) invité/);
+  await assert.rejects(a.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[1] }), /seul le diffuseur/);
+  await assert.rejects(host.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[4] }), /ne regarde plus/);
+  await assert.rejects(e.call('POST', `/api/lives/${id}/stage/request`), /terminé/);
+
+  // 1) Le diffuseur invite A : A est prévenu, accepte et reçoit un jeton caméra + micro.
+  await host.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[0] });
+  assert.ok((await a.call('GET', '/api/events')).some((ev: any) => ev.payload.kind === 'live-stage' && ev.payload.action === 'invite' && ev.payload.hostName === 'animatrice'));
+  const ja = await a.call('POST', `/api/lives/${id}/stage/join`);
+  const ga = jwt(ja.token);
+  assert.deepEqual([ga.video.canPublish, ga.video.room, ga.video.canPublishSources], [true, id, ['camera', 'microphone']]);
+  assert.deepEqual(ja.live.guests.map((g: any) => g.name), ['scene1']);
+  assert.ok((await host.call('GET', '/api/events')).some((ev: any) => ev.payload.kind === 'live-stage' && ev.payload.action === 'joined' && ev.payload.userId === ids[0]));
+
+  // 2) B demande à monter : le diffuseur est prévenu et accepte ; B monte avec /stage/join.
+  await b.call('POST', `/api/lives/${id}/stage/request`);
+  assert.deepEqual((await host.call('GET', `/api/lives/${id}/stage`)).requests.map((r: any) => r.name), ['scene2']);
+  assert.ok((await host.call('GET', '/api/events')).some((ev: any) => ev.payload.action === 'request' && ev.payload.userId === ids[1]));
+  await host.call('POST', `/api/lives/${id}/stage/accept`, { userId: ids[1] });
+  assert.ok((await b.call('GET', '/api/events')).some((ev: any) => ev.payload.action === 'accepted'));
+  assert.equal(jwt((await b.call('POST', `/api/lives/${id}/stage/join`)).token).video.canPublish, true);
+
+  // 3) C demande, le diffuseur refuse : pas de nouvelle demande pendant une minute, pas de jeton.
+  await c.call('POST', `/api/lives/${id}/stage/request`);
+  await host.call('POST', `/api/lives/${id}/stage/decline`, { userId: ids[2] });
+  assert.ok((await c.call('GET', '/api/events')).some((ev: any) => ev.payload.action === 'declined'));
+  await assert.rejects(c.call('POST', `/api/lives/${id}/stage/request`), /réessaie dans une minute/);
+  await assert.rejects(c.call('POST', `/api/lives/${id}/stage/join`), /pas \(ou plus\) invité/);
+
+  // 4) Une invitation refusée par le spectateur ne lui donne rien.
+  await host.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[3] });
+  await d.call('POST', `/api/lives/${id}/stage/decline`);
+  assert.ok((await host.call('GET', '/api/events')).some((ev: any) => ev.payload.action === 'invite-declined' && ev.payload.userId === ids[3]));
+  await assert.rejects(d.call('POST', `/api/lives/${id}/stage/join`), /pas \(ou plus\) invité/);
+
+  // 5) 3 invités au plus en même temps.
+  await host.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[3] });
+  await d.call('POST', `/api/lives/${id}/stage/join`);
+  assert.equal((await host.call('POST', `/api/lives/${id}/ping`)).guests.length, 3);
+  await assert.rejects(host.call('POST', `/api/lives/${id}/stage/invite`, { userId: ids[2] }), /déjà 3 invités/);
+
+  // 6) Le diffuseur retire A : LiveKit lui retire le droit de diffuser, il redevient spectateur.
+  livekitCalls.length = 0;
+  const left = await host.call('POST', `/api/lives/${id}/stage/leave`, { userId: ids[0] });
+  assert.deepEqual(left.live.guests.map((g: any) => g.name), ['scene2', 'scene4']);
+  assert.ok(livekitCalls.some((u) => u.endsWith('/twirp/livekit.RoomService/UpdateParticipant')));
+  assert.ok((await a.call('GET', '/api/events')).some((ev: any) => ev.payload.action === 'removed' && ev.payload.userId === ids[0]));
+  await assert.rejects(a.call('POST', `/api/lives/${id}/stage/join`), /pas \(ou plus\) invité/);
+  assert.equal(jwt((await a.call('POST', `/api/lives/${id}/join`)).token).video.canPublish, false);
+
+  // 7) B quitte le Live : il quitte aussi l'écran.
+  await b.call('POST', `/api/lives/${id}/leave`);
+  assert.deepEqual((await a.call('GET', '/api/lives')).lives[0].guests.map((g: any) => g.name), ['scene4']);
+  await host.call('DELETE', `/api/lives/${id}`);
+});
+
+test('Live : les cœurs d’une personne qui ne regarde pas ne comptent pas', async () => {
+  const host = await user('coeurs');
+  const fan = await user('coeurs-fan');
+  await host.call('POST', '/api/conversations', { type: 'direct', peer: 'coeurs-fan' });
+  const { live } = await host.call('POST', '/api/lives', {});
+  await assert.rejects(fan.call('POST', `/api/lives/${live.id}/ping`, { hearts: 500 }), /libérée/);
+  assert.equal((await host.call('POST', `/api/lives/${live.id}/ping`)).hearts, 0);
+  await host.call('DELETE', `/api/lives/${live.id}`);
+});
+
 test('sans LiveKit : Lives désactivés avec un message clair', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'axis-lives2-'));
   const app2 = await buildApp({ dbPath: join(dir, 'axis.db'), dataDir: dir, adminToken: ADMIN });
