@@ -469,11 +469,39 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return setDisplayName(id, (req.body as any)?.name);
   });
 
+  // Suppression définitive d'un compte (par le propriétaire, ou par l'utilisateur lui-même : exigé par Google Play).
+  // Les discussions qu'il a créées passent à un autre membre ; celles où il était seul disparaissent.
+  const deleteUser = (id: string) => {
+    const blobs = db.prepare('SELECT id FROM blobs WHERE owner_id = ?').all(id) as { id: string }[];
+    db.exec('BEGIN');
+    try {
+      db.prepare('UPDATE invites SET used_by = NULL WHERE used_by = ?').run(id);
+      const convs = db.prepare('SELECT id FROM conversations WHERE created_by = ?').all(id) as { id: string }[];
+      for (const c of convs) {
+        const heir = db.prepare('SELECT user_id FROM members WHERE conv_id = ? AND user_id != ? ORDER BY joined_at LIMIT 1').get(c.id, id) as { user_id: string } | undefined;
+        if (heir) db.prepare('UPDATE conversations SET created_by = ? WHERE id = ?').run(heir.user_id, c.id);
+        else db.prepare('DELETE FROM conversations WHERE id = ?').run(c.id);
+      }
+      db.prepare('DELETE FROM users WHERE id = ?').run(id);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    if (ID_RE.test(id)) {
+      rmSync(join(avatarDir, id), { force: true });
+      rmSync(join(avatarDir, id + '.type'), { force: true });
+      rmSync(join(historyDir, id), { force: true });
+    }
+    for (const b of blobs) if (ID_RE.test(b.id)) rmSync(join(blobDir, b.id), { force: true });
+    for (const ws of sockets.get(id) ?? []) ws.close();
+    sockets.delete(id);
+  };
+
   app.delete('/api/admin/users/:id', async (req, reply) => {
     if (!isAdmin(req)) return reply.code(403).send({ error: 'réservé au propriétaire' });
     const { id } = req.params as { id: string };
-    db.prepare('DELETE FROM users WHERE id = ?').run(id);
-    if (ID_RE.test(id)) { rmSync(join(avatarDir, id), { force: true }); rmSync(join(avatarDir, id + '.type'), { force: true }); }
+    deleteUser(id);
     return { ok: true };
   });
 
@@ -875,6 +903,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       if (!existsSync(path)) fail(404, 'aucune sauvegarde');
       reply.header('content-type', 'application/octet-stream');
       return reply.send(readFileSync(path));
+    });
+    api.delete('/api/me', async (req) => {
+      deleteUser(req.userId!);
+      return { ok: true };
     });
     api.delete('/api/me/history', async (req) => {
       rmSync(join(historyDir, req.userId!), { force: true });

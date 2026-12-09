@@ -93,6 +93,8 @@ class Updater {
   /// D'abord l'API GitHub ; si elle refuse (limite de 60 demandes par heure et par réseau : erreur 403 ou 429),
   /// on lit la page publique des versions, qui n'a pas cette limite.
   static Future<AppRelease?> check() async {
+    // Version Play Store : c'est le Play Store qui met l'appli à jour.
+    if (playStoreBuild) return null;
     http.Response? r;
     try {
       r = await http
@@ -168,7 +170,7 @@ class Updater {
     }
   }
 
-  static bool get canInstallInApp => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  static bool get canInstallInApp => !kIsWeb && !playStoreBuild && defaultTargetPlatform == TargetPlatform.android;
 
   static const _ch = MethodChannel('axis/update');
 
