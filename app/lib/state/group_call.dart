@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
+import '../services/call_volume.dart';
 import '../services/loud_audio.dart';
 import 'call_controller.dart';
 
@@ -62,7 +63,14 @@ class GroupCallController extends ChangeNotifier {
   bool speakerOn = false;
   DateTime? connectedAt;
   String? endReason;
-  bool get canToggleSpeaker => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  /// Haut-parleur réglable sur téléphone, y compris la version web ouverte sur un iPhone.
+  bool get canToggleSpeaker =>
+      kIsWeb ? speakerChoiceOnWeb : (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  /// Petit message sous les boutons (ex. le navigateur ne permet pas de changer la sortie du son).
+  String? audioNote;
+  Timer? _audioNoteTimer;
+  /// Web : sortie choisie par l'utilisateur (identifiant setSinkId), appliquée aussi aux nouveaux arrivants.
+  String? _webSink;
 
   final localRenderer = RTCVideoRenderer();
   bool _localReady = false;
@@ -262,9 +270,10 @@ class GroupCallController extends ChangeNotifier {
     if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
   }
 
-  Future<void> toggleSpeaker() => _setSpeaker(!speakerOn);
+  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn);
 
   Future<void> _setSpeaker(bool on) async {
+    if (kIsWeb) return; // sur le web, seulement au toucher du bouton
     speakerOn = on;
     notifyListeners();
     if (!canToggleSpeaker) return;
@@ -273,6 +282,32 @@ class GroupCallController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Haut-parleur : $e');
     }
+    await CallVolume.louder();
+  }
+
+  /// Version web (iPhone) : chaque participant passe sur la sortie choisie (setSinkId), si le navigateur le permet.
+  Future<void> _setSpeakerWeb(bool on) async {
+    if (!canToggleSpeaker || phase == CallPhase.idle) return;
+    final id = audioOutputFor(on);
+    var ok = id != null;
+    if (ok) {
+      final results = await Future.wait([for (final p in peers.values) p.renderer.audioOutput(id)]);
+      ok = results.every((r) => r);
+    }
+    if (!ok) {
+      audioNote = CallController.webSpeakerUnavailable;
+      _audioNoteTimer?.cancel();
+      _audioNoteTimer = Timer(const Duration(seconds: 8), () {
+        audioNote = null;
+        notifyListeners();
+      });
+      prepareAudioOutputs();
+      notifyListeners();
+      return;
+    }
+    _webSink = id;
+    speakerOn = on;
+    notifyListeners();
   }
 
   // ---------- interne ----------
@@ -300,6 +335,13 @@ class GroupCallController extends ChangeNotifier {
     localRenderer.srcObject = _local;
     micOn = true;
     cameraOn = true;
+    if (kIsWeb) {
+      speakerOn = true; // Safari sur iPhone : haut-parleur par défaut
+      _webSink = null;
+      await prepareAudioOutputs();
+      return;
+    }
+    await CallVolume.start();
     await _setSpeaker(true); // appel de groupe : haut-parleur, comme une réunion
   }
 
@@ -354,7 +396,10 @@ class GroupCallController extends ChangeNotifier {
       if (e.streams.isEmpty) return;
       p.renderer.srcObject = null;
       p.renderer.srcObject = e.streams.first;
-      if (!kIsWeb) {
+      if (kIsWeb) {
+        final sink = _webSink;
+        if (sink != null) p.renderer.audioOutput(sink); // nouvel arrivant : même sortie que les autres
+      } else {
         for (final t in e.streams.first.getAudioTracks()) {
           Helper.setVolume(CallController.remoteGain, t).catchError((Object e) => debugPrint('Volume de l’appel : $e'));
         }
@@ -428,6 +473,10 @@ class GroupCallController extends ChangeNotifier {
     _local = null;
     localRenderer.srcObject = null;
     _present.clear();
+    if (!kIsWeb) await CallVolume.end();
+    _webSink = null;
+    _audioNoteTimer?.cancel();
+    audioNote = null;
     connectedAt = null;
     phase = CallPhase.idle;
     endReason = reason;

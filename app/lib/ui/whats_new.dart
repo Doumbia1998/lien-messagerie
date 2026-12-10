@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.24.1', [
+    NewsItem(Icons.volume_up_rounded, 'Appels plus forts sur Android',
+        'Pendant un appel, le volume de l’appel est remonté automatiquement s’il est trop bas (écouteur comme haut-parleur), et la voix de l’autre est amplifiée davantage. Les boutons de volume règlent bien le son de l’appel.'),
+    NewsItem(Icons.phone_iphone_rounded, 'Bouton Haut-parleur sur iPhone',
+        'Pendant un appel sur iPhone, le bouton Haut-parleur apparaît maintenant. Touche-le pour passer du haut-parleur à l’écouteur. Si ton iPhone ne le permet pas encore, un message te l’explique.'),
+  ]),
   NewsRelease('1.24.0', [
     NewsItem(Icons.group_add_rounded, 'Invite un spectateur en direct',
         'Pendant ton Live, touche le bouton Inviter : choisis un spectateur, il passe en direct avec toi et l’écran est partagé entre vous (3 invités au plus). Tu peux le retirer quand tu veux.'),
@@ -174,6 +180,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.24.1', [
+    NewsItem(Icons.volume_up_rounded, 'Volume des appels (Android)',
+        'Nouveau canal natif axis/audio (MainActivity) : au début de l’appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s’il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).'),
+    NewsItem(Icons.phone_iphone_rounded, 'Haut-parleur sur la version web (iPhone)',
+        'Bouton Haut-parleur affiché sur la version web ouverte sur un téléphone. Il change la sortie avec setSinkId (sorties trouvées par enumerateDevices : Haut-parleur / iPhone). À l’écouteur, l’amplificateur Web Audio est coupé ; au haut-parleur, il est remis. Si Safari ne donne pas les sorties ou refuse setSinkId (iOS plus ancien), un message l’explique. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.24.0', [
     NewsItem(Icons.connected_tv_rounded, 'Invités dans les Lives',
         'Nouvelles routes /api/lives/:id/stage (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit '

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
+import '../services/call_volume.dart';
 import '../services/loud_audio.dart';
 
 enum CallPhase { idle, outgoing, incoming, connecting, connected }
@@ -54,8 +55,16 @@ class CallController extends ChangeNotifier {
   bool micOn = true;
   bool cameraOn = true;
   bool speakerOn = false;
-  /// Haut-parleur réglable seulement sur téléphone (sur PC et web, le son sort déjà des enceintes).
-  bool get canToggleSpeaker => !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  /// Haut-parleur réglable sur téléphone : appli Android/iPhone, et version web ouverte sur un téléphone (iPhone).
+  /// Sur PC, le son sort déjà des enceintes.
+  bool get canToggleSpeaker =>
+      kIsWeb ? speakerChoiceOnWeb : (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+  /// Petit message sous les boutons (ex. le navigateur ne permet pas de changer la sortie du son).
+  String? audioNote;
+  Timer? _audioNoteTimer;
+  /// Web : l'utilisateur a choisi lui-même la sortie (haut-parleur ou écouteur).
+  bool _webRouted = false;
+  MediaStream? _remoteStream;
   DateTime? connectedAt;
   String? endReason; // dernier motif de fin, affiché brièvement
   /// Appel sortant : où en est le téléphone de l'autre (affiché sous « Ça sonne… »). null : tout va bien.
@@ -311,9 +320,12 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleSpeaker() => _setSpeaker(!speakerOn);
+  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn);
 
+  /// Choix automatique (début d'appel, passage en vidéo). Sur le web, seulement au toucher du bouton :
+  /// Safari refuse de changer la sortie sans geste de l'utilisateur.
   Future<void> _setSpeaker(bool on) async {
+    if (kIsWeb) return;
     speakerOn = on;
     notifyListeners();
     if (!canToggleSpeaker) return;
@@ -322,13 +334,60 @@ class CallController extends ChangeNotifier {
     } catch (e) {
       debugPrint('Haut-parleur : $e');
     }
+    await CallVolume.louder();
+  }
+
+  /// Version web (iPhone) : le navigateur choisit la sortie du son avec setSinkId, s'il donne la liste
+  /// des sorties du téléphone. Sinon, on explique pourquoi on ne peut pas changer.
+  Future<void> _setSpeakerWeb(bool on) async {
+    if (!canToggleSpeaker || phase == CallPhase.idle) return;
+    final id = audioOutputFor(on);
+    final ok = id != null && await remoteRenderer.audioOutput(id);
+    if (!ok) {
+      _showAudioNote(webSpeakerUnavailable);
+      prepareAudioOutputs(); // la liste a peut-être changé : on la relit pour le prochain essai
+      return;
+    }
+    _webRouted = true;
+    speakerOn = on;
+    _applyWebBoost();
+    notifyListeners();
+  }
+
+  /// Message affiché quand Safari ne laisse pas la page choisir la sortie du son.
+  static const webSpeakerUnavailable = 'Sur ce téléphone, le navigateur ne permet pas encore à Axis Free de passer '
+      'du haut-parleur à l’écouteur (limite de Safari, à jour avec iOS 26). Le son reste sur la sortie choisie par '
+      'l’iPhone : règle-le avec les boutons de volume.';
+
+  void _showAudioNote(String text) {
+    audioNote = text;
+    _audioNoteTimer?.cancel();
+    _audioNoteTimer = Timer(const Duration(seconds: 8), () {
+      audioNote = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  /// Web : amplificateur quand le son sort du haut-parleur ; à l'écouteur (téléphone à l'oreille),
+  /// on garde la sortie normale du navigateur, qui suit le choix fait avec setSinkId.
+  void _applyWebBoost() {
+    final stream = _remoteStream;
+    if (stream == null) return;
+    if (_webRouted && !speakerOn) {
+      stopCallBoost();
+      remoteRenderer.muted = false;
+      return;
+    }
+    final boosted = boostCallAudio(stream, onLost: () => remoteRenderer.muted = false);
+    remoteRenderer.muted = boosted; // l'amplificateur remplace la sortie normale (pas de son en double)
   }
 
   /// Son de l'autre plus fort : amplificateur avec limiteur sur le web (iPhone), gain WebRTC sur Android/iPhone natif.
   void _louder(MediaStream stream) {
     if (kIsWeb) {
-      final boosted = boostCallAudio(stream, onLost: () => remoteRenderer.muted = false);
-      remoteRenderer.muted = boosted; // l'amplificateur remplace la sortie normale (pas de son en double)
+      _remoteStream = stream;
+      _applyWebBoost();
       return;
     }
     for (final t in stream.getAudioTracks()) {
@@ -336,8 +395,9 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  /// Gain du son reçu en appel (1 = normal, jusqu'à 10 dans WebRTC).
-  static const remoteGain = 2.5;
+  /// Gain du son reçu en appel (1 = normal, jusqu'à 10 dans WebRTC) : environ +12 dB.
+  /// Le mélangeur audio de WebRTC a son propre limiteur, la voix ne sature pas.
+  static const remoteGain = 4.0;
 
   Future<void> switchCamera() async {
     final tracks = _local?.getVideoTracks() ?? [];
@@ -353,6 +413,14 @@ class CallController extends ChangeNotifier {
     localRenderer.srcObject = _local;
     micOn = true;
     cameraOn = true;
+    if (kIsWeb) {
+      // Safari sur iPhone met le son de l'appel sur le haut-parleur ; le changement se fait au toucher du bouton.
+      speakerOn = true;
+      _webRouted = false;
+      await prepareAudioOutputs(); // les noms des sorties ne sont donnés qu'après l'accès au micro
+      return;
+    }
+    await CallVolume.start();
     await _setSpeaker(video); // vidéo : haut-parleur ; audio : écouteur, comme un appel classique
   }
 
@@ -422,7 +490,13 @@ class CallController extends ChangeNotifier {
     if (kIsWeb) {
       stopCallBoost();
       remoteRenderer.muted = false;
+      _remoteStream = null;
+      _webRouted = false;
+    } else {
+      await CallVolume.end();
     }
+    _audioNoteTimer?.cancel();
+    audioNote = null;
     _pendingOffer = null;
     _pendingCandidates.clear();
     _remoteSet = false;

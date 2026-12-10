@@ -209,3 +209,50 @@ void stopCallBoost() {
   _callOut = null;
   _callLost = null;
 }
+
+// ---------- haut-parleur / écouteur (version web sur téléphone) ----------
+
+bool get speakerChoiceOnWeb {
+  final nav = web.window.navigator;
+  final ua = nav.userAgent;
+  if (RegExp(r'iPhone|iPad|iPod|Android', caseSensitive: false).hasMatch(ua)) return true;
+  return ua.contains('Macintosh') && nav.maxTouchPoints > 1; // iPad qui se présente comme un Mac
+}
+
+List<web.MediaDeviceInfo> _outputs = const [];
+bool _watchingOutputs = false;
+
+/// La liste est lue à l'avance : le changement de sortie doit partir tout de suite après le toucher,
+/// sinon Safari le refuse (« geste de l'utilisateur requis »).
+Future<void> prepareAudioOutputs() async {
+  try {
+    final md = web.window.navigator.mediaDevices;
+    final all = (await md.enumerateDevices().toDart).toDart;
+    _outputs = all.where((d) => d.kind == 'audiooutput').toList();
+    if (!_watchingOutputs) {
+      _watchingOutputs = true;
+      md.ondevicechange = (web.Event _) {
+        prepareAudioOutputs();
+      }.toJS;
+    }
+  } catch (e) {
+    debugPrint('Sorties audio : $e');
+  }
+}
+
+final _speakerName = RegExp(r'speaker|haut.?parleur|altavoz|lautsprecher|alto.?falante|altoparlante', caseSensitive: false);
+final _earpieceName =
+    RegExp(r'receiver|r[ée]cepteur|[ée]couteur|earpiece|auricular|h[öo]rer|iphone|ipad|t[ée]l[ée]phone', caseSensitive: false);
+final _otherName = RegExp(r'headphone|headset|casque|bluetooth|airpods|airplay|usb|hdmi|\bcar\b|voiture', caseSensitive: false);
+
+String? audioOutputFor(bool speaker) {
+  // Le casque ou les écouteurs Bluetooth ne sont ni l'un ni l'autre : on cherche les sorties du téléphone lui-même.
+  for (final d in _outputs) {
+    final name = d.label;
+    if (name.isEmpty || d.deviceId.isEmpty || d.deviceId == 'default') continue;
+    if (_otherName.hasMatch(name)) continue;
+    final isSpeaker = _speakerName.hasMatch(name);
+    if (speaker ? isSpeaker : (!isSpeaker && _earpieceName.hasMatch(name))) return d.deviceId;
+  }
+  return null;
+}

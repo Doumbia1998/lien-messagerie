@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/call_controller.dart';
 import '../state/group_call.dart';
+import 'call_screen.dart' show AudioNoteBox;
 import 'scope.dart';
 
 /// Écran d'appel de groupe, affiché par-dessus l'application tant que l'appel est actif.
@@ -127,7 +128,13 @@ class _GroupCallScreenState extends State<_GroupCallScreen> {
           ),
           Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 32),
-            child: c.phase == CallPhase.incoming ? _incomingButtons(c) : _activeButtons(c),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              if (c.audioNote != null && c.phase != CallPhase.incoming) ...[
+                AudioNoteBox(c.audioNote!),
+                const SizedBox(height: 12),
+              ],
+              c.phase == CallPhase.incoming ? _incomingButtons(c) : _activeButtons(c),
+            ]),
           ),
         ]),
       ),
