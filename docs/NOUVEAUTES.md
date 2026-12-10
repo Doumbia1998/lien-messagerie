@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.24.1
+
+<!-- propriétaire seulement -->
+
 ## 1.24.0
 
 - **Invite un spectateur en direct** : Pendant ton Live, touche le bouton Inviter : choisis un spectateur, il passe en direct avec toi et l'écran est partagé entre vous (3 invités au plus). Tu peux le retirer quand tu veux.
