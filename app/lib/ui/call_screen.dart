@@ -141,7 +141,13 @@ class _CallScreenState extends State<_CallScreen> {
             alignment: Alignment.bottomCenter,
             child: Padding(
               padding: const EdgeInsets.only(bottom: 40),
-              child: c.phase == CallPhase.incoming ? _incomingButtons(c) : _activeButtons(c),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (c.audioNote != null && c.phase != CallPhase.incoming) ...[
+                  AudioNoteBox(c.audioNote!),
+                  const SizedBox(height: 16),
+                ],
+                c.phase == CallPhase.incoming ? _incomingButtons(c) : _activeButtons(c),
+              ]),
             ),
           ),
         ]),
@@ -190,4 +196,18 @@ class _RoundButton extends StatelessWidget {
         const SizedBox(height: 8),
         Text(label, style: const TextStyle(color: Colors.white70, fontSize: 12)),
       ]);
+}
+
+/// Petit message sur fond sombre au-dessus des boutons (ex. sortie du son non modifiable dans le navigateur).
+class AudioNoteBox extends StatelessWidget {
+  final String text;
+  const AudioNoteBox(this.text, {super.key});
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(maxWidth: 340),
+        margin: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12)),
+        child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 13)),
+      );
 }

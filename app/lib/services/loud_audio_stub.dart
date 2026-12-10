@@ -13,3 +13,12 @@ bool boostCallAudio(Object stream, {void Function()? onLost}) => false;
 
 /// Arrête l'amplification de l'appel.
 void stopCallBoost() {}
+
+/// Version web sur téléphone (iPhone, Android) : le bouton Haut-parleur est proposé.
+bool get speakerChoiceOnWeb => false;
+
+/// Lit la liste des sorties audio (haut-parleur, écouteur) une fois le micro autorisé.
+Future<void> prepareAudioOutputs() async {}
+
+/// Identifiant de la sortie haut-parleur ([speaker] vrai) ou écouteur, null si le navigateur ne la donne pas.
+String? audioOutputFor(bool speaker) => null;

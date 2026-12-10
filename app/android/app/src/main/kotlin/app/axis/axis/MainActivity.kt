@@ -3,6 +3,7 @@ package app.axis.axis
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -64,6 +65,15 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/audio").setMethodCallHandler { call, result ->
+            when (call.method) {
+                // Pendant l'appel, les boutons de volume règlent le volume « Appel » (et pas celui des médias).
+                "callStart" -> { volumeControlStream = AudioManager.STREAM_VOICE_CALL; result.success(null) }
+                "callLouder" -> result.success(callLouder())
+                "callEnd" -> { volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE; result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/update").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -89,6 +99,19 @@ class MainActivity : FlutterFragmentActivity() {
      * Ce qui empêche un appel de sonner quand l'appli est fermée : optimisation de la batterie,
      * notifications coupées, affichage plein écran refusé (Android 14 et plus).
      */
+    /** Remonte le volume « Appel » à au moins 85 % s'il est plus bas (on ne le baisse jamais). */
+    private fun callLouder(): Boolean = try {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+        val target = Math.ceil(max * 0.85).toInt().coerceAtMost(max)
+        if (am.getStreamVolume(AudioManager.STREAM_VOICE_CALL) < target) {
+            am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, target, 0)
+        }
+        true
+    } catch (e: Exception) {
+        false // ex. mode Ne pas déranger qui interdit de changer le volume
+    }
+
     private fun powerStatus(): Map<String, Any> {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
