@@ -2,7 +2,7 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
-## 1.24.1
+## 1.24.2
 
 - **Volume des appels (Android)** : Nouveau canal natif axis/audio (MainActivity) : au début de l'appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s'il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).
 - **Haut-parleur sur la version web (iPhone)** : Bouton Haut-parleur affiché sur la version web ouverte sur un téléphone. Il change la sortie avec setSinkId (sorties trouvées par enumerateDevices : Haut-parleur / iPhone). À l'écouteur, l'amplificateur Web Audio est coupé ; au haut-parleur, il est remis. Si Safari ne donne pas les sorties ou refuse setSinkId (iOS plus ancien), un message l'explique. Faire Redeploy dans Coolify.

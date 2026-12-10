@@ -31,7 +31,7 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
-  NewsRelease('1.24.1', [
+  NewsRelease('1.24.2', [
     NewsItem(Icons.volume_up_rounded, 'Appels plus forts sur Android',
         'Pendant un appel, le volume de l’appel est remonté automatiquement s’il est trop bas (écouteur comme haut-parleur), et la voix de l’autre est amplifiée davantage. Les boutons de volume règlent bien le son de l’appel.'),
     NewsItem(Icons.phone_iphone_rounded, 'Bouton Haut-parleur sur iPhone',
@@ -180,7 +180,7 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
-  NewsRelease('1.24.1', [
+  NewsRelease('1.24.2', [
     NewsItem(Icons.volume_up_rounded, 'Volume des appels (Android)',
         'Nouveau canal natif axis/audio (MainActivity) : au début de l’appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s’il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).'),
     NewsItem(Icons.phone_iphone_rounded, 'Haut-parleur sur la version web (iPhone)',

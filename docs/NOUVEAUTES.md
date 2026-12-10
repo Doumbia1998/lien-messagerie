@@ -5,7 +5,7 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
-## 1.24.1
+## 1.24.2
 
 - **Appels plus forts sur Android** : Pendant un appel, le volume de l'appel est remonté automatiquement s'il est trop bas (écouteur comme haut-parleur), et la voix de l'autre est amplifiée davantage. Les boutons de volume règlent bien le son de l'appel.
 - **Bouton Haut-parleur sur iPhone** : Pendant un appel sur iPhone, le bouton Haut-parleur apparaît maintenant. Touche-le pour passer du haut-parleur à l'écouteur. Si ton iPhone ne le permet pas encore, un message te l'explique.
