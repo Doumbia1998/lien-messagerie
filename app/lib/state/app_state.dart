@@ -690,8 +690,43 @@ class AppState extends ChangeNotifier {
 
   Future<void> cancelLiveOffer() async => api!.delete('/api/me/live-offer/request');
 
+  // ----- salles de classe et conférences louées (Live réservé aux participants inscrits) -----
+  /// Augmente quand une de mes salles change (validée, refusée, nouvel inscrit) : les écrans se rechargent.
+  int classroomVersion = 0;
+  Future<Map<String, dynamic>> classrooms() async => Map<String, dynamic>.from(await api!.get('/api/classrooms'));
+  Future<Map<String, dynamic>> classroom(String id) async => Map<String, dynamic>.from(await api!.get('/api/classrooms/$id'));
+  Future<Map<String, dynamic>> requestClassroom(Map<String, dynamic> body) async =>
+      Map<String, dynamic>.from(await api!.post('/api/classrooms', body));
+  Future<void> cancelClassroom(String id) async => api!.delete('/api/classrooms/$id');
+  Future<Map<String, dynamic>> joinClassroom(String code) async =>
+      Map<String, dynamic>.from(await api!.post('/api/classrooms/join', {'code': code}));
+  Future<void> leaveClassroom(String id) async => api!.post('/api/classrooms/$id/leave');
+  /// Formateur : ouvrir la salle (même réponse que le démarrage d'un Live).
+  Future<Map<String, dynamic>> startClassroom(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/start'));
+  Future<Map<String, dynamic>> newClassroomCode(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/code'));
+  Future<Map<String, dynamic>> removeClassroomMember(String id, String userId) async =>
+      Map<String, dynamic>.from(await api!.delete('/api/classrooms/$id/members/$userId'));
+
+  Future<void> _onClassroomEvent(Map<String, dynamic> p) async {
+    classroomVersion++;
+    notifyListeners();
+    final title = p['title'] as String? ?? '';
+    switch (p['action']) {
+      case 'approved':
+        await notifier.showLive(title: 'Salle de classe validée ✅', body: '« $title » : ton code d’accès est prêt, partage-le à tes participants.');
+      case 'rejected':
+        await notifier.showLive(title: 'Salle de classe refusée', body: '« $title » : ouvre Salles de classe pour voir le motif.');
+      case 'cancelled':
+        await notifier.showLive(title: 'Salle de classe annulée', body: '« $title » a été annulée par Axis Free.');
+    }
+  }
+
   Future<void> _onLiveEvent(Map<String, dynamic> p) async {
-    if (p['action'] == 'start') {
+    if (p['action'] == 'start' && p['classroomId'] != null) {
+      await notifier.showLive(
+          title: 'Ta salle de classe est ouverte 🎓',
+          body: '${p['name'] ?? 'Le formateur'} a commencé « ${p['title'] ?? ''} » · touche pour entrer');
+    } else if (p['action'] == 'start') {
       await notifier.showLive(
           title: '${p['name'] ?? 'Un contact'} est en direct${p['public'] == true ? ' 🌍' : ''}',
           body: (p['title'] as String?)?.isNotEmpty == true ? '${p['title']} · touche pour regarder' : 'Touche pour regarder le Live');
@@ -705,7 +740,11 @@ class AppState extends ChangeNotifier {
     final gb = p['gb'] as num? ?? 0;
     final size = gb >= 1024 ? '${gb / 1024} To'.replaceAll('.0 ', ' ') : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
     final who = [p['name'], p['phone']].where((x) => x != null && '$x'.isNotEmpty).join(' · ');
-    final what = p['product'] == 'live' ? 'Demande d’offre Live' : 'Demande de stockage : $size';
+    final what = p['product'] == 'live'
+        ? 'Demande d’offre Live'
+        : p['product'] == 'classroom'
+            ? 'Demande de salle de classe : ${p['title'] ?? ''}'
+            : 'Demande de stockage : $size';
     await notifier.showOwnerAlert(title: '$what${p['period'] == 'year' ? ' pour 1 an' : ''}', body: '$who\n${p['price'] ?? ''} · touche pour valider');
     // Appli ouverte : courte sonnerie (sauf pendant un appel).
     if (inForeground && callPhase == CallPhase.idle) {
@@ -1017,6 +1056,8 @@ class AppState extends ChangeNotifier {
         liveStage.add(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'live-full') {
         liveFull.value = Map<String, dynamic>.from(payload);
+      } else if (payload['kind'] == 'classroom') {
+        await _onClassroomEvent(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'live-offer') {
         liveVersion++;
         notifyListeners();

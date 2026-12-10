@@ -7,11 +7,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/api.dart';
 import 'beta_notice.dart';
+import 'classroom_screens.dart' show ClassroomAttendanceSheet, ClassroomsTile;
 import 'scope.dart';
 
 String _money(num n) {
@@ -55,6 +57,7 @@ class LivesSection extends StatelessWidget {
         ),
         onTap: () => startLiveFlow(context),
       ),
+      const ClassroomsTile(),
       for (final l in state.lives)
         ListTile(
           leading: Stack(clipBehavior: Clip.none, children: [
@@ -69,6 +72,7 @@ class LivesSection extends StatelessWidget {
           subtitle: Text([
             if ((l['title'] as String?)?.isNotEmpty == true) l['title'],
             if (l['public'] == true) '🌍 Public',
+            if (l['classroom'] != null) '🎓 Salle de classe',
             '${l['viewers'] ?? 0} spectateur(s)',
           ].join(' · ')),
           trailing: Icon(Icons.play_circle_fill_rounded, color: cs.primary, size: 32),
@@ -169,13 +173,23 @@ class LiveRoomScreen extends StatefulWidget {
   final String title;
   final Map<String, dynamic>? live; // Live regardé (spectateur)
   final bool isPublic; // Live public (offre Live), sinon pour les contacts
+  /// Salle de classe / conférence louée : Live réservé aux inscrits, partage d'écran, liste de présence.
+  final String? classroomId;
   const LiveRoomScreen.host(this.title, {super.key, this.isPublic = false})
       : isHost = true,
+        live = null,
+        classroomId = null;
+  /// Formateur : ouvrir sa salle de classe.
+  const LiveRoomScreen.classroom(String this.classroomId, this.title, {super.key})
+      : isHost = true,
+        isPublic = false,
         live = null;
   LiveRoomScreen.watch(Map<String, dynamic> this.live, {super.key})
       : isHost = false,
         isPublic = live['public'] == true,
+        classroomId = (live['classroom'] as Map?)?['id'] as String?,
         title = live['title'] as String? ?? '';
+  bool get isClassroom => classroomId != null;
   @override
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
 }
@@ -189,6 +203,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   bool _ended = false;
   bool _micOn = true;
   bool _front = true;
+  bool _sharing = false; // partage d'écran (salle de classe)
   int _viewers = 0;
   int _hearts = 0; // cœurs reçus pendant ce Live
   int _heartsToReport = 0;
@@ -240,7 +255,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Future<void> _start() async {
     try {
-      final r = widget.isHost ? await _state.startLive(widget.title, isPublic: widget.isPublic) : await _state.joinLive(widget.live!['id'] as String);
+      final r = widget.isHost
+          ? widget.isClassroom
+              ? await _state.startClassroom(widget.classroomId!)
+              : await _state.startLive(widget.title, isPublic: widget.isPublic)
+          : await _state.joinLive(widget.live!['id'] as String);
       final live = Map<String, dynamic>.from(r['live'] as Map);
       _liveId = live['id'] as String;
       _limit = live['limit'] as int?;
@@ -288,6 +307,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     } finally {
       _switching = false;
     }
+    _sharing = false;
     if (publish) {
       _micOn = true;
       _front = true;
@@ -478,8 +498,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Live terminé'),
-          content: const Text('Ce Live est terminé. Merci d’avoir regardé !'),
+          title: Text(widget.isClassroom ? 'Séance terminée' : 'Live terminé'),
+          content: Text(widget.isClassroom ? 'Le formateur a fermé la salle. Merci d’avoir participé !' : 'Ce Live est terminé. Merci d’avoir regardé !'),
           actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
         ),
       ).then((_) {
@@ -493,6 +513,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final p = _state.liveFull.value;
     if (p == null || p['liveId'] != _liveId || !mounted) return;
     _state.liveFull.value = null;
+    if (widget.isClassroom) {
+      _snack('Ta salle est complète (${p['limit']} places) : un participant n’a pas pu entrer.');
+      return;
+    }
     setState(() => _full = true);
     showDialog<void>(
       context: context,
@@ -572,13 +596,45 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Partage d'écran possible depuis un ordinateur (version web ou appli Windows / Mac / Linux).
+  bool get _canShareScreen =>
+      kIsWeb ? !lk.lkPlatformIsWebMobile() : const [TargetPlatform.windows, TargetPlatform.macOS, TargetPlatform.linux].contains(defaultTargetPlatform);
+
+  Future<void> _toggleScreenShare() async {
+    if (!_canShareScreen) {
+      _snack('Le partage d’écran se fait depuis un ordinateur : ouvre Axis Free dans un navigateur sur ton PC.');
+      return;
+    }
+    try {
+      await _room?.localParticipant?.setScreenShareEnabled(!_sharing, captureScreenAudio: true);
+      _sharing = !_sharing;
+    } catch (e) {
+      _sharing = false;
+      if (mounted) showError(context, 'Partage d’écran impossible : $e');
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openAttendance() async {
+    final id = widget.classroomId;
+    if (id == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => ClassroomAttendanceSheet(classroomId: id),
+    );
+  }
+
   Future<void> _end() async {
     if (widget.isHost && !_ended) {
       final ok = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Terminer le Live ?'),
-          content: const Text('Tes spectateurs seront déconnectés.'),
+          title: Text(widget.isClassroom ? 'Fermer la salle ?' : 'Terminer le Live ?'),
+          content: Text(widget.isClassroom
+              ? 'Les participants seront déconnectés. Tu pourras rouvrir la salle tant que la location n’est pas finie.'
+              : 'Tes spectateurs seront déconnectés.'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuer')),
             FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Terminer')),
@@ -591,39 +647,61 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       if (id != null) {
         try {
           final r = await _state.endLive(id);
-          if (mounted) showError(context, 'Live terminé : ${r['peak'] ?? 0} spectateur(s) au maximum, ${r['hearts'] ?? _hearts} cœur(s).');
+          if (mounted) {
+            showError(
+                context,
+                widget.isClassroom
+                    ? 'Salle fermée : ${r['peak'] ?? 0} participant(s) au maximum.'
+                    : 'Live terminé : ${r['peak'] ?? 0} spectateur(s) au maximum, ${r['hearts'] ?? _hearts} cœur(s).');
+          }
         } catch (_) {}
       }
     }
     if (mounted) Navigator.pop(context);
   }
 
-  /// Vidéos à l'écran : le diffuseur d'abord, puis ses invités (écran partagé).
+  /// Vidéos à l'écran : un écran partagé d'abord (salle de classe), puis le diffuseur, puis ses invités.
   List<_Tile> get _tiles {
     final room = _room;
     if (room == null) return const [];
     final tiles = <_Tile>[];
     final local = room.localParticipant;
-    final mine = _publishing ? local?.videoTrackPublications.firstOrNull?.track : null;
-    if (mine != null) tiles.add(_Tile(mine, _state.myName, local!.identity, mine: true));
+    if (_publishing && local != null) {
+      for (final pub in local.videoTrackPublications) {
+        final t = pub.track;
+        if (t == null) continue;
+        if (pub.isScreenShare) {
+          tiles.add(_Tile(t, _state.myName, local.identity, mine: true, screen: true));
+        } else if (!tiles.any((x) => x.mine && !x.screen)) {
+          tiles.add(_Tile(t, _state.myName, local.identity, mine: true));
+        }
+      }
+    }
     for (final p in room.remoteParticipants.values) {
+      var camera = false;
       for (final pub in p.videoTrackPublications) {
         final t = pub.track;
-        if (pub.subscribed && t != null) {
-          tiles.add(_Tile(t, p.name.isNotEmpty ? p.name : p.identity, p.identity));
-          break;
+        if (!pub.subscribed || t == null) continue;
+        final name = p.name.isNotEmpty ? p.name : p.identity;
+        if (pub.isScreenShare) {
+          tiles.add(_Tile(t, name, p.identity, screen: true));
+        } else if (!camera) {
+          camera = true;
+          tiles.add(_Tile(t, name, p.identity));
         }
       }
     }
     final host = _hostId;
-    tiles.sort((a, b) => (a.identity == host ? 0 : 1).compareTo(b.identity == host ? 0 : 1));
+    int rank(_Tile t) => t.screen ? 0 : t.identity == host ? 1 : 2;
+    tiles.sort((a, b) => rank(a).compareTo(rank(b)));
     return tiles;
   }
 
   Widget _tileView(_Tile t, {required bool labelled}) => Stack(fit: StackFit.expand, children: [
         lk.VideoTrackRenderer(t.track,
-            fit: lk.VideoViewFit.cover,
-            mirrorMode: t.mine && _front ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off),
+            // Écran partagé : tout le contenu visible (pas de recadrage).
+            fit: t.screen ? lk.VideoViewFit.contain : lk.VideoViewFit.cover,
+            mirrorMode: t.mine && _front && !t.screen ? lk.VideoViewMirrorMode.mirror : lk.VideoViewMirrorMode.off),
         if (labelled)
           Positioned(
             left: 8,
@@ -631,7 +709,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(4)),
-              child: Text(t.mine ? 'Toi' : t.name, style: const TextStyle(color: Colors.white, fontSize: 12)),
+              child: Text('${t.mine ? 'Toi' : t.name}${t.screen ? ' · écran' : ''}', style: const TextStyle(color: Colors.white, fontSize: 12)),
             ),
           ),
       ]);
@@ -688,7 +766,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 SafeArea(
                   child: Column(children: [
                     _topBar(hostName),
-                    if (widget.isHost && _full) _fullBanner(),
+                    if (widget.isHost && _full && !widget.isClassroom) _fullBanner(),
                     const Spacer(),
                     _commentsList(),
                     _bottomBar(),
@@ -725,7 +803,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                   style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
             ]),
           ),
-          if (widget.isHost)
+          if (widget.isHost && !widget.isClassroom)
             Padding(
               padding: const EdgeInsets.only(left: 6),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -734,8 +812,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 Text('$_hearts', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               ]),
             ),
+          if (widget.isHost && widget.isClassroom)
+            IconButton(
+              tooltip: 'Liste de présence',
+              icon: const Icon(Icons.fact_check_outlined, color: Colors.white),
+              onPressed: _openAttendance,
+            ),
           IconButton(
-            tooltip: widget.isHost ? 'Terminer le Live' : 'Quitter',
+            tooltip: widget.isHost ? (widget.isClassroom ? 'Fermer la salle' : 'Terminer le Live') : 'Quitter',
             icon: const Icon(Icons.close, color: Colors.white),
             onPressed: _end,
           ),
@@ -796,7 +880,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               onSubmitted: (_) => _sendComment(),
               decoration: InputDecoration(
                 counterText: '',
-                hintText: 'Ajouter un commentaire…',
+                hintText: widget.isClassroom ? 'Écrire dans le chat…' : 'Ajouter un commentaire…',
                 hintStyle: const TextStyle(color: Colors.white60),
                 filled: true,
                 fillColor: Colors.white24,
@@ -809,7 +893,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           ),
           if (widget.isHost)
             IconButton(
-              tooltip: 'Inviter en direct',
+              tooltip: widget.isClassroom ? 'Donner la parole' : 'Inviter en direct',
               icon: Badge(
                 isLabelVisible: _requests.isNotEmpty,
                 label: Text('${_requests.length}'),
@@ -825,8 +909,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             )
           else
             IconButton(
-              tooltip: _requested ? 'Demande envoyée' : 'Demander à rejoindre le direct',
-              icon: Icon(_requested ? Icons.hourglass_top_rounded : Icons.person_add_alt_1_outlined, color: Colors.white),
+              tooltip: _requested ? 'Demande envoyée' : widget.isClassroom ? 'Lever la main (demander la parole)' : 'Demander à rejoindre le direct',
+              icon: Icon(
+                  _requested
+                      ? Icons.hourglass_top_rounded
+                      : widget.isClassroom
+                          ? Icons.back_hand_outlined
+                          : Icons.person_add_alt_1_outlined,
+                  color: Colors.white),
               onPressed: _requested || _connecting ? null : _requestStage,
             ),
           if (_publishing) ...[
@@ -835,14 +925,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               icon: Icon(_micOn ? Icons.mic : Icons.mic_off, color: Colors.white),
               onPressed: _toggleMic,
             ),
-            IconButton(tooltip: 'Changer de caméra', icon: const Icon(Icons.cameraswitch_outlined, color: Colors.white), onPressed: _switchCamera),
+            if (widget.isClassroom)
+              IconButton(
+                tooltip: _sharing ? 'Arrêter le partage d’écran' : 'Partager mon écran',
+                icon: Icon(_sharing ? Icons.stop_screen_share_outlined : Icons.screen_share_outlined,
+                    color: _sharing ? Colors.lightGreenAccent : Colors.white),
+                onPressed: _toggleScreenShare,
+              )
+            else
+              IconButton(
+                  tooltip: 'Changer de caméra', icon: const Icon(Icons.cameraswitch_outlined, color: Colors.white), onPressed: _switchCamera),
           ],
-          IconButton(
-            tooltip: 'Envoyer un cœur',
-            iconSize: 32,
-            icon: const Icon(Icons.favorite, color: Colors.pinkAccent),
-            onPressed: _sendHeart,
-          ),
+          if (!widget.isClassroom)
+            IconButton(
+              tooltip: 'Envoyer un cœur',
+              iconSize: 32,
+              icon: const Icon(Icons.favorite, color: Colors.pinkAccent),
+              onPressed: _sendHeart,
+            ),
         ]),
       );
 }
@@ -850,8 +950,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 class _Tile {
   final lk.VideoTrack track;
   final String name, identity;
-  final bool mine;
-  _Tile(this.track, this.name, this.identity, {this.mine = false});
+  final bool mine, screen;
+  _Tile(this.track, this.name, this.identity, {this.mine = false, this.screen = false});
 }
 
 /// Diffuseur : personnes en direct avec lui, demandes reçues, spectateurs à inviter.

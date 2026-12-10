@@ -1,0 +1,933 @@
+// Salles de classe et conférences en ligne : un formateur loue à Axis Free un espace Live pour donner un cours.
+// Le prix dépend du nombre de places. Une fois la demande validée, la salle reçoit un code d'accès que le formateur
+// donne à ses participants (inscrits sur Axis Free). À l'heure du cours, il ouvre la salle : un Live réservé aux
+// inscrits, avec partage d'écran, chat, parole donnée à un participant et liste de présence.
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+
+import 'live_screens.dart' show LiveRoomScreen;
+import 'scope.dart';
+
+String _money(num n) {
+  final s = n.round().toString();
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(' ');
+    b.write(s[i]);
+  }
+  return '$b FCFA';
+}
+
+String _two(int n) => n.toString().padLeft(2, '0');
+const _days = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+/// « mardi 15/12/2026 à 18:00 ».
+String _when(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${_days[d.weekday - 1]} ${_two(d.day)}/${_two(d.month)}/${d.year} à ${_two(d.hour)}:${_two(d.minute)}';
+}
+
+String _hour(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${_two(d.hour)}:${_two(d.minute)}';
+}
+
+String _duration(int min) {
+  final h = min ~/ 60, m = min % 60;
+  if (h == 0) return '$m min';
+  return m == 0 ? '$h h' : '$h h ${_two(m)}';
+}
+
+String _kind(Map<String, dynamic> r) => r['kind'] == 'conference' ? 'Conférence' : 'Salle de classe';
+IconData _kindIcon(Map<String, dynamic> r) => r['kind'] == 'conference' ? Icons.campaign_outlined : Icons.school_outlined;
+
+/// Entrée de l'onglet Story (section Lives).
+class ClassroomsTile extends StatelessWidget {
+  const ClassroomsTile({super.key});
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+        leading: CircleAvatar(radius: 26, backgroundColor: Colors.indigo, child: const Icon(Icons.school_rounded, color: Colors.white)),
+        title: const Text('Salles de classe et conférences', style: TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: const Text('Loue une salle pour donner un cours en ligne, ou entre le code donné par ton formateur'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ClassroomsScreen())),
+      );
+}
+
+class ClassroomsScreen extends StatefulWidget {
+  const ClassroomsScreen({super.key});
+  @override
+  State<ClassroomsScreen> createState() => _ClassroomsScreenState();
+}
+
+class _ClassroomsScreenState extends State<ClassroomsScreen> {
+  Map<String, dynamic>? _data;
+  Object? _error;
+  int _seenVersion = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = await AppScope.read(context).classrooms();
+      if (mounted) {
+        setState(() {
+          _data = d;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  List<Map<String, dynamic>> _list(String key) => [for (final r in (_data?[key] as List? ?? const [])) Map<String, dynamic>.from(r as Map)];
+
+  Future<void> _enterCode() async {
+    final c = TextEditingController();
+    final code = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.key_rounded),
+        title: const Text('Code d’accès'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Entre le code que ton formateur t’a donné. Tu prends une place dans sa salle.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: c,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 22, letterSpacing: 3, fontWeight: FontWeight.w700),
+            decoration: const InputDecoration(hintText: 'ABCD-EFGH', border: OutlineInputBorder()),
+            onSubmitted: (v) => Navigator.pop(ctx, v),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Valider')),
+        ],
+      ),
+    );
+    if (code == null || code.trim().isEmpty || !mounted) return;
+    try {
+      final r = await AppScope.read(context).joinClassroom(code);
+      await _load();
+      if (!mounted) return;
+      showError(context, 'Tu es inscrit à « ${r['title']} » (${_when(r['startsAt'] as int)}).');
+      if (r['liveId'] != null) _enter(r);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _enter(Map<String, dynamic> r) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LiveRoomScreen.watch({
+          'id': r['liveId'],
+          'hostId': r['ownerId'],
+          'hostName': r['ownerName'],
+          'title': r['title'],
+          'classroom': {'id': r['id']},
+        }),
+      ),
+    );
+    _load();
+  }
+
+  Future<void> _open(Map<String, dynamic> r) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => LiveRoomScreen.classroom(r['id'] as String, r['title'] as String? ?? '')));
+    _load();
+  }
+
+  Future<void> _cancel(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Annuler la demande ?'),
+        content: Text('La demande pour « ${r['title']} » sera retirée.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui, annuler')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).cancelClassroom(r['id'] as String);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _leave(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Te désinscrire ?'),
+        content: Text('Ta place dans « ${r['title']} » sera libérée. Pour revenir, il faudra entrer le code à nouveau.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Me désinscrire')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).leaveClassroom(r['id'] as String);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _newCode(Map<String, dynamic> r) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Changer le code ?'),
+        content: const Text('L’ancien code ne marchera plus. Les participants déjà inscrits gardent leur place.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Nouveau code')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).newClassroomCode(r['id'] as String);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  String _invitation(Map<String, dynamic> r) => 'Tu es invité à « ${r['title']} » sur Axis Free (${_kind(r).toLowerCase()}).\n'
+      '📅 ${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+      '🔑 Code d’accès : ${r['code']}\n\n'
+      'Dans Axis Free : onglet Story > Salles de classe et conférences > Entrer un code.';
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    if (_seenVersion != state.classroomVersion) {
+      if (_seenVersion != -1) WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+      _seenVersion = state.classroomVersion;
+    }
+    final text = Theme.of(context).textTheme;
+    final mine = _list('mine');
+    final joined = _list('joined');
+    return Scaffold(
+      appBar: AppBar(title: const Text('Salles de classe')),
+      body: _data == null
+          ? Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('Indisponible (serveur pas encore à jour ?) : $_error', textAlign: TextAlign.center)))
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(padding: const EdgeInsets.all(16), children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Cours en ligne et conférences', style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 6),
+                      const Text('Formateur : loue une salle, puis donne le code d’accès à tes participants. '
+                          'Le jour du cours, ouvre la salle : caméra, partage d’écran, chat, tu donnes la parole et tu vois qui est présent.\n\n'
+                          'Participant : entre le code donné par ton formateur.'),
+                      const SizedBox(height: 12),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        FilledButton.icon(onPressed: _enterCode, icon: const Icon(Icons.key_rounded), label: const Text('Entrer un code')),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final created = await Navigator.push<bool>(
+                                context, MaterialPageRoute(builder: (_) => ClassroomRequestScreen(offer: Map<String, dynamic>.from(_data!['offer'] as Map))));
+                            if (created == true) _load();
+                          },
+                          icon: const Icon(Icons.add_business_outlined),
+                          label: const Text('Louer une salle'),
+                        ),
+                      ]),
+                    ]),
+                  ),
+                ),
+                if (joined.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Mes inscriptions', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  for (final r in joined) _joinedCard(r),
+                ],
+                if (mine.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  Text('Mes salles (formateur)', style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  for (final r in mine) _mineCard(r),
+                ],
+                if (mine.isEmpty && joined.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Aucune salle pour le moment.', textAlign: TextAlign.center),
+                  ),
+              ]),
+            ),
+    );
+  }
+
+  Widget _joinedCard(Map<String, dynamic> r) {
+    final live = r['liveId'] != null;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(_kindIcon(r), color: Colors.indigo),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${r['title']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+            if (live) const _Chip('EN COURS', Colors.red),
+          ]),
+          const SizedBox(height: 4),
+          Text('${_kind(r)} de ${r['ownerName']}\n${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}'),
+          Row(children: [
+            if (live)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => _enter(r),
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Entrer en classe'),
+              )
+            else
+              Text(r['ended'] == true ? 'Terminé' : 'Pas encore commencé : tu seras prévenu à l’ouverture.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
+            const Spacer(),
+            if (r['ended'] != true) TextButton(onPressed: () => _leave(r), child: const Text('Me désinscrire')),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _mineCard(Map<String, dynamic> r) {
+    final cs = Theme.of(context).colorScheme;
+    final status = r['status'] as String?;
+    final approved = status == 'approved';
+    final ended = r['ended'] == true;
+    final code = r['code'] as String?;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(_kindIcon(r), color: Colors.indigo),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${r['title']}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))),
+            if (r['liveId'] != null)
+              const _Chip('OUVERTE', Colors.red)
+            else if (status == 'pending')
+              const _Chip('EN ATTENTE', Colors.orange)
+            else if (status == 'rejected')
+              _Chip('REFUSÉE', cs.error)
+            else if (ended)
+              const _Chip('TERMINÉE', Colors.grey)
+            else
+              const _Chip('VALIDÉE', Colors.green),
+          ]),
+          const SizedBox(height: 4),
+          Text('${_kind(r)} · ${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+              '${r['registered']} / ${r['seats']} places prises · ${r['price']}'),
+          if (status == 'pending')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(children: [
+                const Expanded(child: Text('⏳ En attente de validation par Axis Free. Tu seras prévenu.')),
+                TextButton(onPressed: () => _cancel(r), child: const Text('Annuler')),
+              ]),
+            ),
+          if (status == 'rejected')
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 6),
+              child: Text('Demande refusée${(r['note'] as String?)?.isNotEmpty == true ? ' : ${r['note']}' : '.'}', style: TextStyle(color: cs.error)),
+            ),
+          if (approved && code != null && !ended) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(8)),
+              child: Row(children: [
+                const Icon(Icons.key_rounded, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SelectableText(code, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 2)),
+                ),
+                IconButton(
+                  tooltip: 'Copier le code',
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: code));
+                    showError(context, 'Code copié');
+                  },
+                ),
+                IconButton(
+                  tooltip: 'Partager l’invitation',
+                  icon: const Icon(Icons.share_outlined),
+                  onPressed: () => SharePlus.instance.share(ShareParams(text: _invitation(r), subject: 'Invitation : ${r['title']}')),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: r['canOpen'] == true ? () => _open(r) : null,
+                icon: const Icon(Icons.videocam_rounded),
+                label: Text(r['liveId'] != null ? 'Revenir dans la salle' : 'Ouvrir la salle'),
+              ),
+              TextButton.icon(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  showDragHandle: true,
+                  builder: (_) => ClassroomAttendanceSheet(classroomId: r['id'] as String),
+                ).then((_) => _load()),
+                icon: const Icon(Icons.fact_check_outlined),
+                label: const Text('Participants'),
+              ),
+              TextButton(onPressed: () => _newCode(r), child: const Text('Nouveau code')),
+            ]),
+            if (r['canOpen'] != true)
+              Text('Tu pourras ouvrir la salle une heure avant le début.', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  final String label;
+  final Color color;
+  const _Chip(this.label, this.color);
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
+        child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+      );
+}
+
+/// Formateur : demander une salle (date, durée, nombre de places). Le prix dépend du nombre de places.
+class ClassroomRequestScreen extends StatefulWidget {
+  final Map<String, dynamic> offer;
+  const ClassroomRequestScreen({super.key, required this.offer});
+  @override
+  State<ClassroomRequestScreen> createState() => _ClassroomRequestScreenState();
+}
+
+class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
+  final _form = GlobalKey<FormState>();
+  final _title = TextEditingController();
+  final _description = TextEditingController();
+  late final _seats = TextEditingController(text: '${_clampSeats(20)}');
+  late final _name = TextEditingController(text: AppScope.read(context).myName);
+  late final _phone = TextEditingController(text: AppScope.read(context).myPhone ?? '');
+  final _ref = TextEditingController();
+  String _kind = 'classe';
+  DateTime? _start;
+  int _durationMin = 120;
+  bool _sending = false;
+
+  Map<String, dynamic> get _o => widget.offer;
+  int get _min => (_o['minSeats'] as num?)?.toInt() ?? 5;
+  int get _max => (_o['maxSeats'] as num?)?.toInt() ?? 300;
+  int get _maxHours => (_o['maxHours'] as num?)?.toInt() ?? 8;
+  num get _seatPrice => (_o['seatPrice'] as num?) ?? 500;
+  bool get _paid => _o['paymentsOpen'] == true;
+  int _clampSeats(int n) => n.clamp(_min, _max);
+  int? get _seatCount => int.tryParse(_seats.text.trim());
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 365)),
+      initialDate: _start ?? now.add(const Duration(days: 1)),
+      helpText: 'Date du cours',
+    );
+    if (d == null || !mounted) return;
+    final t = await showTimePicker(
+      context: context,
+      initialTime: _start != null ? TimeOfDay.fromDateTime(_start!) : const TimeOfDay(hour: 9, minute: 0),
+      helpText: 'Heure de début',
+    );
+    if (t == null) return;
+    setState(() => _start = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+  }
+
+  Future<void> _send() async {
+    if (!_form.currentState!.validate()) return;
+    if (_start == null) {
+      showError(context, 'Choisis la date et l’heure du cours.');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await AppScope.read(context).requestClassroom({
+        'title': _title.text.trim(),
+        'kind': _kind,
+        'description': _description.text.trim(),
+        'startsAt': _start!.millisecondsSinceEpoch,
+        'durationMin': _durationMin,
+        'seats': _seatCount,
+        if (_paid) ...{'payerName': _name.text.trim(), 'payerPhone': _phone.text.trim(), 'reference': _ref.text.trim()},
+      });
+      if (!mounted) return;
+      showError(context, 'Demande envoyée : Axis Free est prévenu et va valider ta salle. Tu recevras ensuite le code d’accès.');
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _sending = false);
+        showError(context, e);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final seats = _seatCount;
+    final total = seats == null ? null : seats * _seatPrice;
+    final payment = _o['payment'] as String?;
+    final durations = [for (var m = 30; m <= _maxHours * 60; m += m < 120 ? 30 : 60) m];
+    if (!durations.contains(_durationMin)) _durationMin = durations.contains(120) ? 120 : durations.last;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Louer une salle')),
+      body: Form(
+        key: _form,
+        child: ListView(padding: const EdgeInsets.all(16), children: [
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'classe', icon: Icon(Icons.school_outlined), label: Text('Classe virtuelle')),
+              ButtonSegment(value: 'conference', icon: Icon(Icons.campaign_outlined), label: Text('Conférence')),
+            ],
+            selected: {_kind},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => setState(() => _kind = v.first),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _title,
+            maxLength: 100,
+            decoration: const InputDecoration(labelText: 'Titre du cours', hintText: 'Ex. : Initiation à Excel'),
+            validator: (v) => (v ?? '').trim().length >= 3 ? null : 'Donne un titre à ta salle',
+          ),
+          TextFormField(
+            controller: _description,
+            maxLength: 500,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: 'Description (facultatif)'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.event_outlined),
+            title: Text(_start == null ? 'Choisir la date et l’heure' : _when(_start!.millisecondsSinceEpoch)),
+            trailing: const Icon(Icons.edit_calendar_outlined),
+            onTap: _pickDate,
+          ),
+          Row(children: [
+            const Icon(Icons.timer_outlined),
+            const SizedBox(width: 16),
+            const Text('Durée'),
+            const Spacer(),
+            DropdownButton<int>(
+              value: _durationMin,
+              items: [for (final m in durations) DropdownMenuItem(value: m, child: Text(_duration(m)))],
+              onChanged: (v) => setState(() => _durationMin = v ?? _durationMin),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _seats,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: 'Nombre de places (participants)',
+              helperText: 'De $_min à $_max places · ${_money(_seatPrice)} par place',
+              prefixIcon: const Icon(Icons.event_seat_outlined),
+            ),
+            validator: (v) {
+              final n = int.tryParse((v ?? '').trim());
+              return n != null && n >= _min && n <= _max ? null : 'Entre $_min et $_max places';
+            },
+          ),
+          const SizedBox(height: 16),
+          Card(
+            color: cs.primaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Prix de la location', style: text.titleSmall),
+                Text(total == null ? '—' : _money(total), style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                if (seats != null) Text('$seats places × ${_money(_seatPrice)}'),
+                if (!_paid)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text('${_o['notice'] ?? ''}', style: text.bodySmall),
+                  ),
+              ]),
+            ),
+          ),
+          if (_paid) ...[
+            const SizedBox(height: 12),
+            Text(payment == null || payment.isEmpty
+                ? '1. Paie par Mobile Money (Orange Money, Moov, Wave…) au numéro d’Axis Free.'
+                : '1. Paie par Mobile Money :\n$payment'),
+            const SizedBox(height: 6),
+            const Text('2. Indique le nom et le numéro qui ont payé. La salle est validée dès que le paiement est vu.'),
+            TextFormField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'Nom', prefixIcon: Icon(Icons.person_outline)),
+              validator: (v) => (v ?? '').trim().length >= 2 ? null : 'Écris ton nom',
+            ),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Numéro qui a payé', prefixIcon: Icon(Icons.phone_outlined)),
+              validator: (v) => RegExp(r'^\+?[0-9][0-9 ().-]{5,24}$').hasMatch((v ?? '').trim()) ? null : 'Numéro invalide',
+            ),
+            TextFormField(
+              controller: _ref,
+              decoration: const InputDecoration(labelText: 'Référence du paiement (facultatif)', prefixIcon: Icon(Icons.receipt_long_outlined)),
+            ),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _sending ? null : _send,
+            icon: const Icon(Icons.send_rounded),
+            label: const Text('Envoyer ma demande'),
+          ),
+          const SizedBox(height: 8),
+          Text('Après validation, tu reçois un code d’accès à donner à tes participants. Chacun doit avoir un compte Axis Free.',
+              style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Formateur : inscrits et liste de présence (présent maintenant, arrivée, temps passé), retirer un participant.
+class ClassroomAttendanceSheet extends StatefulWidget {
+  final String classroomId;
+  const ClassroomAttendanceSheet({super.key, required this.classroomId});
+  @override
+  State<ClassroomAttendanceSheet> createState() => _ClassroomAttendanceSheetState();
+}
+
+class _ClassroomAttendanceSheetState extends State<ClassroomAttendanceSheet> {
+  Map<String, dynamic>? _room;
+  List<Map<String, dynamic>> _list = [];
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await AppScope.read(context).classroom(widget.classroomId);
+      if (!mounted) return;
+      setState(() {
+        _room = Map<String, dynamic>.from(r['room'] as Map);
+        _list = [for (final m in (r['attendance'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
+        _error = null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _remove(Map<String, dynamic> m) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Retirer ${m['name']} ?'),
+        content: const Text('Sa place est libérée. Avec le code, la personne pourrait revenir : change le code si besoin.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Retirer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).removeClassroomMember(widget.classroomId, m['userId'] as String);
+      await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final present = _list.where((m) => m['present'] == true).length;
+    final came = _list.where((m) => m['firstSeen'] != null).length;
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.7,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+            child: Row(children: [
+              Expanded(
+                child: Text(
+                  _room == null
+                      ? 'Liste de présence'
+                      : 'Présence : $present en ce moment · $came venu(s) · ${_list.length} / ${_room!['seats']} inscrits',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              IconButton(tooltip: 'Actualiser', icon: const Icon(Icons.refresh), onPressed: _load),
+            ]),
+          ),
+          if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text('$_error')),
+          if (_error == null && _room != null && _list.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('Personne n’est encore inscrit. Partage le code d’accès à tes participants.', textAlign: TextAlign.center),
+            ),
+          Expanded(
+            child: ListView(children: [
+              for (final m in _list)
+                ListTile(
+                  leading: Stack(children: [
+                    Avatar(m['name'] as String? ?? '', userId: m['userId'] as String?),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: m['present'] == true ? Colors.green : cs.outlineVariant,
+                          border: Border.all(color: cs.surface, width: 2),
+                        ),
+                      ),
+                    ),
+                  ]),
+                  title: Text(m['name'] as String? ?? ''),
+                  subtitle: Text(m['firstSeen'] == null
+                      ? 'Inscrit · pas encore venu'
+                      : '${m['present'] == true ? 'Présent' : 'Parti'} · arrivé à ${_hour(m['firstSeen'] as int)} · ${m['minutes']} min dans la salle'),
+                  trailing: IconButton(
+                    tooltip: 'Retirer',
+                    icon: const Icon(Icons.person_remove_outlined),
+                    onPressed: () => _remove(m),
+                  ),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Espace propriétaire : prix par place, demandes des formateurs à valider ou refuser, salles validées.
+class OwnerClassroomsScreen extends StatefulWidget {
+  const OwnerClassroomsScreen({super.key});
+  @override
+  State<OwnerClassroomsScreen> createState() => _OwnerClassroomsScreenState();
+}
+
+class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
+  Map<String, dynamic>? _d;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final d = Map<String, dynamic>.from(await AppScope.read(context).ownerCall('GET', '/api/admin/classrooms'));
+      if (mounted) {
+        setState(() {
+          _d = d;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    }
+  }
+
+  Future<void> _call(String method, String path, [Object? body]) async {
+    try {
+      final d = Map<String, dynamic>.from(await AppScope.read(context).ownerCall(method, path, body));
+      if (mounted) setState(() => _d = d);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  Future<void> _editSettings() async {
+    final d = _d!;
+    final price = TextEditingController(text: '${d['seatPrice']}');
+    final min = TextEditingController(text: '${d['minSeats']}');
+    final max = TextEditingController(text: '${d['maxSeats']}');
+    final hours = TextEditingController(text: '${d['maxHours']}');
+    int? n(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\s'), ''));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Prix des salles'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+                controller: price,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Prix par place', suffixText: 'FCFA', helperText: 'Prix = places × prix par place')),
+            TextField(controller: min, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Places au minimum')),
+            TextField(
+                controller: max,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Places au maximum', helperText: 'Selon la puissance du serveur LiveKit')),
+            TextField(controller: hours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Durée maximum', suffixText: 'heures')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Enregistrer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _call('PUT', '/api/admin/classrooms', {
+      if (n(price) != null) 'seatPrice': n(price),
+      if (n(min) != null) 'minSeats': n(min),
+      if (n(max) != null) 'maxSeats': n(max),
+      if (n(hours) != null) 'maxHours': n(hours),
+    });
+  }
+
+  Future<void> _decide(Map<String, dynamic> r, String action) async {
+    final note = TextEditingController();
+    final who = r['ownerName'] ?? r['ownerUsername'];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(switch (action) { 'approve' => 'Valider la salle ?', 'reject' => 'Refuser la demande ?', _ => 'Annuler cette salle ?' }),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(switch (action) {
+            'approve' => _d?['paymentsOpen'] == true
+                ? 'As-tu bien reçu ${_money(r['amount'] as num? ?? 0)} de $who (${r['payerPhone'] ?? 'numéro non indiqué'}) ?\n\nLa salle reçoit aussitôt son code d’accès.'
+                : 'La salle de $who reçoit aussitôt son code d’accès (gratuit pendant la bêta).',
+            'reject' => 'La demande de $who sera refusée. Tu peux indiquer un motif.',
+            _ => 'La salle de $who sera fermée et le code ne marchera plus. Pense à rembourser si besoin.',
+          }),
+          if (action == 'reject')
+            TextField(controller: note, maxLength: 300, decoration: const InputDecoration(labelText: 'Motif (facultatif)', hintText: 'Ex. : date indisponible')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Non')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Oui')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _call('POST', '/api/admin/classrooms/${r['id']}/$action', {if (action == 'reject') 'note': note.text.trim()});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _d;
+    final cs = Theme.of(context).colorScheme;
+    final rooms = [for (final r in (d?['rooms'] as List? ?? const [])) Map<String, dynamic>.from(r as Map)];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Salles de classe')),
+      body: d == null
+          ? Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text('Serveur pas encore à jour : fais « Redeploy » dans Coolify.\n$_error', textAlign: TextAlign.center)))
+          : RefreshIndicator(
+              onRefresh: _load,
+              child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
+                ListTile(
+                  leading: const Icon(Icons.sell_outlined),
+                  title: Text('${_money(d['seatPrice'] as num)} par place'),
+                  subtitle: Text('De ${d['minSeats']} à ${d['maxSeats']} places · ${d['maxHours']} h au maximum'),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: _editSettings,
+                ),
+                CheckboxListTile(
+                  secondary: const Icon(Icons.payments_outlined),
+                  title: const Text('Paiement des salles de classe'),
+                  subtitle: Text(d['paymentsOpen'] == true
+                      ? 'Activé : le formateur paie par Mobile Money, la demande apparaît aussi dans Paiements'
+                      : 'Bêta : location gratuite, tu valides les demandes à la main'),
+                  value: d['paymentsOpen'] == true,
+                  onChanged: (v) => _call('PUT', '/api/admin/classrooms', {'paymentsOpen': v == true}),
+                ),
+                const Divider(),
+                if (rooms.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Aucune demande pour le moment.', textAlign: TextAlign.center)),
+                for (final r in rooms)
+                  Card(
+                    margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Icon(_kindIcon(r), color: Colors.indigo),
+                          const SizedBox(width: 8),
+                          Expanded(child: Text('${r['title']}', style: const TextStyle(fontWeight: FontWeight.w700))),
+                          if (r['liveId'] != null)
+                            const _Chip('OUVERTE', Colors.red)
+                          else
+                            _Chip(
+                                switch (r['status']) { 'pending' => 'EN ATTENTE', 'approved' => r['ended'] == true ? 'TERMINÉE' : 'VALIDÉE', _ => 'REFUSÉE' },
+                                switch (r['status']) { 'pending' => Colors.orange, 'approved' => r['ended'] == true ? Colors.grey : Colors.green, _ => cs.error }),
+                        ]),
+                        const SizedBox(height: 4),
+                        Text('${_kind(r)} de ${r['ownerName']} (@${r['ownerUsername'] ?? '?'})\n'
+                            '${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+                            '${r['seats']} places (${r['registered']} inscrits) · ${r['price']}'
+                            '${r['payerPhone'] != null ? '\nPayé par ${r['payerName']} · ${r['payerPhone']}${r['reference'] != null ? ' · réf. ${r['reference']}' : ''}' : ''}'
+                            '${r['code'] != null ? '\nCode : ${r['code']}' : ''}'),
+                        if (r['status'] == 'pending')
+                          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                            TextButton(onPressed: () => _decide(r, 'reject'), child: const Text('Refuser')),
+                            FilledButton(onPressed: () => _decide(r, 'approve'), child: const Text('Valider')),
+                          ])
+                        else if (r['status'] == 'approved' && r['ended'] != true)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(onPressed: () => _decide(r, 'cancel'), child: const Text('Annuler la salle')),
+                          ),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+    );
+  }
+}

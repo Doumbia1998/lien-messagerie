@@ -12,6 +12,7 @@ import { storeModule } from './store.ts';
 import { storageModule } from './storage.ts';
 import { statusModule } from './status.ts';
 import { livesModule, type LiveKitConfig } from './lives.ts';
+import { classroomsModule } from './classrooms.ts';
 import { resourcesModule } from './resources.ts';
 import { scheduledModule } from './scheduled.ts';
 
@@ -260,8 +261,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     displayName: (id) => { const u = q.userById.get(id) as UserRow | undefined; return u?.display_name ?? u?.username ?? ''; },
     exempt: (id) => ownerAlertUsers().includes(id),
   });
+  // Salles de classe / conférences louées : un Live réservé aux participants inscrits avec un code d'accès.
+  const classrooms = classroomsModule({
+    db, isAdmin: (req) => isAdmin(req), fail, alertOwners, lives,
+    deliver: (id, payload) => deliver(id, payload, false),
+    displayName: (id) => { const u = q.userById.get(id) as UserRow | undefined; return u?.display_name ?? u?.username ?? ''; },
+  });
   const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false), alertOwners,
-    exempt: (id) => ownerAlertUsers().includes(id), live: lives });
+    exempt: (id) => ownerAlertUsers().includes(id), live: lives, classroom: classrooms });
   const statuses = statusModule({
     db, blobDir, fail,
     verify: (uid, msg, sig) => { const u = q.userById.get(uid) as UserRow | undefined; return !!u && verifyEd25519(u.identity_key, msg, sig); },
@@ -464,6 +471,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   store.admin(app);
   storage.admin(app);
   lives.admin(app);
+  classrooms.admin(app);
   resources.admin(app);
 
   // État du serveur pour le propriétaire : Firebase, relais d'appel.
@@ -638,6 +646,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     store.user(api);
     storage.user(api);
     lives.user(api);
+    classrooms.user(api);
     statuses.routes(api);
     scheduled.routes(api);
 

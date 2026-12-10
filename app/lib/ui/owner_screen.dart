@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../config.dart' show androidApkUrl;
 
 import '../state/app_state.dart';
+import 'classroom_screens.dart' show OwnerClassroomsScreen;
 import 'home_screen.dart' show formatTime;
 import 'scope.dart';
 import 'server_resources_screen.dart';
@@ -847,6 +848,16 @@ class _OwnerScreenState extends State<OwnerScreen> with SingleTickerProviderStat
                     trailing: const Icon(Icons.edit_outlined),
                     onTap: _editLiveOffer,
                   ),
+                  ListTile(
+                    leading: const Icon(Icons.school_outlined),
+                    title: const Text('Salles de classe et conférences'),
+                    subtitle: const Text('Demandes des formateurs à valider, prix par place, codes d’accès'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const OwnerClassroomsScreen()));
+                      _load();
+                    },
+                  ),
                   const Divider(),
                 ],
                 _Header(storeName),
@@ -1072,14 +1083,16 @@ class _PaymentsReportState extends State<PaymentsReport> {
     return '$b FCFA';
   }
 
-  static String _period(Map<String, dynamic> p) => p['period'] == 'year' ? '1 an' : '${p['days'] ?? 30} jours';
+  static String _period(Map<String, dynamic> p) =>
+      p['product'] == 'classroom' ? 'la séance' : p['period'] == 'year' ? '1 an' : '${p['days'] ?? 30} jours';
 
   static String _gb(num gb) => gb >= 1024
       ? '${gb % 1024 == 0 ? gb ~/ 1024 : (gb / 1024).toStringAsFixed(1)} To'
       : '${gb == gb.roundToDouble() ? gb.toInt() : gb} Go';
 
   /// Ce qui est acheté : « 5 Go » (stockage) ou « Offre Live ».
-  static String _what(Map<String, dynamic> p) => p['product'] == 'live' ? 'Offre Live' : _gb(p['gb'] as num);
+  static String _what(Map<String, dynamic> p) =>
+      p['product'] == 'live' ? 'Offre Live' : p['product'] == 'classroom' ? 'Salle de classe' : _gb(p['gb'] as num);
 
   Future<void> _decide(Map<String, dynamic> p, bool validate) async {
     final who = p['payerName'] ?? p['username'];
@@ -1089,7 +1102,7 @@ class _PaymentsReportState extends State<PaymentsReport> {
         title: Text(validate ? 'Valider le paiement ?' : 'Refuser la demande ?'),
         content: Text(validate
             ? 'As-tu bien reçu ${_money(p['amount'] as num?)} de $who (${p['payerPhone'] ?? 'numéro non indiqué'}) ?\n\n'
-                '${p['product'] == 'live' ? 'L’offre Live sera activée' : '${_gb(p['gb'] as num)} seront activés'} aussitôt pour ${_period(p)}.'
+                '${p['product'] == 'live' ? 'L’offre Live sera activée' : p['product'] == 'classroom' ? 'La salle de classe recevra son code d’accès' : '${_gb(p['gb'] as num)} seront activés'} aussitôt pour ${_period(p)}.'
             : 'La demande de $who sera retirée. La personne pourra en refaire une.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
@@ -1102,7 +1115,13 @@ class _PaymentsReportState extends State<PaymentsReport> {
       await AppScope.read(context).ownerCall('POST', '/api/admin/payments/${p['id']}/${validate ? 'validate' : 'reject'}', {});
       await _load();
       widget.onChanged();
-      if (mounted) showError(context, validate ? 'Validé : $who a maintenant ${p['product'] == 'live' ? 'l’offre Live' : _gb(p['gb'] as num)}.' : 'Demande refusée.');
+      if (mounted) {
+        showError(
+            context,
+            validate
+                ? 'Validé : $who a maintenant ${p['product'] == 'live' ? 'l’offre Live' : p['product'] == 'classroom' ? 'sa salle de classe' : _gb(p['gb'] as num)}.'
+                : 'Demande refusée.');
+      }
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -1276,7 +1295,14 @@ class _PaymentsReportState extends State<PaymentsReport> {
                       Clipboard.setData(ClipboardData(text: phone));
                       showError(context, 'Numéro copié');
                     }),
-          line(p['product'] == 'live' ? Icons.videocam_outlined : Icons.cloud_outlined, 'Offre', '${_what(p)} · ${_period(p)}'),
+          line(
+              p['product'] == 'live'
+                  ? Icons.videocam_outlined
+                  : p['product'] == 'classroom'
+                      ? Icons.school_outlined
+                      : Icons.cloud_outlined,
+              'Offre',
+              p['product'] == 'classroom' ? '${p['price']}' : '${_what(p)} · ${_period(p)}'),
           line(Icons.sell_outlined, 'Prix', '${p['price']}'),
           line(Icons.payments_outlined, 'Montant', _money(p['amount'] as num?)),
           line(Icons.schedule, 'Demandé le', _date(p['requestedAt'] as int?)),
