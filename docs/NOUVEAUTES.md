@@ -10,6 +10,10 @@
 - **Appels plus forts sur Android** : Pendant un appel, le volume de l'appel est remonté automatiquement s'il est trop bas (écouteur comme haut-parleur), et la voix de l'autre est amplifiée davantage. Les boutons de volume règlent bien le son de l'appel.
 - **Bouton Haut-parleur sur iPhone** : Pendant un appel sur iPhone, le bouton Haut-parleur apparaît maintenant. Touche-le pour passer du haut-parleur à l'écouteur. Si ton iPhone ne le permet pas encore, un message te l'explique.
 
+## 1.24.1
+
+<!-- propriétaire seulement -->
+
 ## 1.24.0
 
 - **Invite un spectateur en direct** : Pendant ton Live, touche le bouton Inviter : choisis un spectateur, il passe en direct avec toi et l'écran est partagé entre vous (3 invités au plus). Tu peux le retirer quand tu veux.

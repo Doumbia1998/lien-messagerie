@@ -186,6 +186,10 @@ const ownerNewsReleases = [
     NewsItem(Icons.phone_iphone_rounded, 'Haut-parleur sur la version web (iPhone)',
         'Bouton Haut-parleur affiché sur la version web ouverte sur un téléphone. Il change la sortie avec setSinkId (sorties trouvées par enumerateDevices : Haut-parleur / iPhone). À l’écouteur, l’amplificateur Web Audio est coupé ; au haut-parleur, il est remis. Si Safari ne donne pas les sorties ou refuse setSinkId (iOS plus ancien), un message l’explique. Faire Redeploy dans Coolify.'),
   ]),
+  NewsRelease('1.24.1', ownerOnly: true, [
+    NewsItem(Icons.security_outlined, 'Sécurité',
+        'Reconnexion par numéro : le serveur ne donne plus le nom du compte avant le bon mot de passe (sinon on retrouvait le compte de n’importe quel numéro). En-têtes de sécurité sur toutes les pages : l’appli ne peut pas être affichée dans le cadre d’un autre site. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.24.0', [
     NewsItem(Icons.connected_tv_rounded, 'Invités dans les Lives',
         'Nouvelles routes /api/lives/:id/stage (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit '

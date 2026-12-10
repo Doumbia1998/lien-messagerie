@@ -7,6 +7,10 @@
 - **Volume des appels (Android)** : Nouveau canal natif axis/audio (MainActivity) : au début de l'appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s'il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).
 - **Haut-parleur sur la version web (iPhone)** : Bouton Haut-parleur affiché sur la version web ouverte sur un téléphone. Il change la sortie avec setSinkId (sorties trouvées par enumerateDevices : Haut-parleur / iPhone). À l'écouteur, l'amplificateur Web Audio est coupé ; au haut-parleur, il est remis. Si Safari ne donne pas les sorties ou refuse setSinkId (iOS plus ancien), un message l'explique. Faire Redeploy dans Coolify.
 
+## 1.24.1 (propriétaire seulement)
+
+- **Sécurité** : Reconnexion par numéro : le serveur ne donne plus le nom du compte avant le bon mot de passe (sinon on retrouvait le compte de n'importe quel numéro). En-têtes de sécurité sur toutes les pages : l'appli ne peut pas être affichée dans le cadre d'un autre site. Faire Redeploy dans Coolify.
+
 ## 1.24.0
 
 - **Invités dans les Lives** : nouvelles routes `/api/lives/:id/stage` (request, invite, accept, decline, join, leave). Seul un invité accepté reçoit un jeton LiveKit avec caméra + micro (`canPublishSources` limité à camera et microphone), 3 invités au plus. Retirer un invité lui retire le droit de diffuser côté LiveKit (UpdateParticipant). Faire Redeploy dans Coolify.
