@@ -2,6 +2,11 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.25.0
+
+- **Salles de classe louées** : Nouveau module server/src/classrooms.ts : tables classrooms et classroom_members, routes /api/classrooms (demande, code d'accès, inscription, ouverture, présence) et /api/admin/classrooms (prix par place, minimum et maximum de places, durée maximum, validation, refus, annulation). Prix = places × prix par place (500 FCFA par défaut). Ouvrir la salle démarre un Live réservé aux inscrits, limité aux places louées, fermé automatiquement 15 min après la fin de la location. L'invité d'une salle peut aussi partager son écran (canPublishSources avec screen_share).
+- **Paiement des salles** : Case « Paiement des salles de classe » dans Espace propriétaire › Salles de classe, fermée par défaut (bêta : tu valides à la main, gratuit). Ouverte : la demande arrive aussi dans Paiements (produit classroom) et la valider là donne le code d'accès. Faire Redeploy dans Coolify.
+
 ## 1.24.2
 
 - **Volume des appels (Android)** : Nouveau canal natif axis/audio (MainActivity) : au début de l'appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s'il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).

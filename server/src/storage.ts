@@ -51,6 +51,8 @@ export interface StorageDeps {
   alertOwners?: (payload: Record<string, unknown>) => void;
   /** Offre Live (produit « live » des demandes de paiement) : activation et retrait de la demande. */
   live?: { grant: (userId: string, days: number | null) => number; clearRequest: (userId: string) => void };
+  /** Salles de classe (produit « classroom », plan_id = salle) : validation et refus de la demande. */
+  classroom?: { approve: (roomId: string) => number; reject: (roomId: string) => void };
 }
 
 /** Montant en FCFA lu dans le prix affiché (« 1 000 FCFA / mois » → 1000), null si illisible. */
@@ -315,6 +317,11 @@ export function storageModule(deps: StorageDeps) {
       const raw = (req.body as any)?.days;
       const days = raw === null ? null : raw === undefined || raw === '' ? (p!.days ?? 30) : Number(raw);
       if (days !== null && (!Number.isFinite(days) || days <= 0 || days > 3660)) fail(400, 'durée invalide');
+      if (p!.product === 'classroom') {
+        if (!deps.classroom) fail(503, 'salles de classe indisponibles sur ce serveur');
+        deps.classroom!.approve(p!.plan_id); // valide aussi cette ligne de paiement
+        return paymentView(q.payment.get(p!.id) as unknown as PaymentRow);
+      }
       if (p!.product === 'live' && !deps.live) fail(503, 'offre Live indisponible sur ce serveur');
       const until = p!.product === 'live' ? deps.live!.grant(p!.user_id, days) : grant(p!.user_id, p!.gb, days, true);
       db.prepare("UPDATE storage_payments SET status = 'validated', decided_at = ?, expires_at = ? WHERE id = ?").run(Date.now(), until, p!.id);
@@ -328,6 +335,11 @@ export function storageModule(deps: StorageDeps) {
       const p = q.payment.get((req.params as any).pid) as PaymentRow | undefined;
       if (!p) fail(404, 'demande introuvable');
       if (p!.status !== 'pending') fail(409, 'cette demande n’est plus en attente');
+      if (p!.product === 'classroom') {
+        deps.classroom?.reject(p!.plan_id);
+        db.prepare("UPDATE storage_payments SET status = 'rejected', decided_at = ? WHERE id = ?").run(Date.now(), p!.id);
+        return paymentView(q.payment.get(p!.id) as unknown as PaymentRow);
+      }
       db.prepare("UPDATE storage_payments SET status = 'rejected', decided_at = ? WHERE id = ?").run(Date.now(), p!.id);
       if (p!.product === 'live') deps.live?.clearRequest(p!.user_id);
       else {

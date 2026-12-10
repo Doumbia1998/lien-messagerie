@@ -31,6 +31,14 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.25.0', [
+    NewsItem(Icons.school_rounded, 'Salles de classe et conférences',
+        'Formateurs : dans Story › Salles de classe et conférences, loue une salle pour donner un cours ou une conférence en ligne. Choisis la date, la durée et le nombre de places : le prix dépend du nombre de places. Une fois ta salle validée, tu reçois un code d’accès à partager à tes participants.'),
+    NewsItem(Icons.key_rounded, 'Entre en classe avec un code',
+        'Participants : entre le code donné par ton formateur pour prendre ta place. Tu es prévenu quand la salle ouvre. En classe : chat, et tu peux lever la main pour demander la parole.'),
+    NewsItem(Icons.screen_share_rounded, 'Partage d’écran et liste de présence',
+        'Dans sa salle, le formateur peut partager l’écran de son ordinateur, donner la parole à un participant et voir qui est présent, depuis quand et combien de temps.'),
+  ]),
   NewsRelease('1.24.2', [
     NewsItem(Icons.volume_up_rounded, 'Appels plus forts sur Android',
         'Pendant un appel, le volume de l’appel est remonté automatiquement s’il est trop bas (écouteur comme haut-parleur), et la voix de l’autre est amplifiée davantage. Les boutons de volume règlent bien le son de l’appel.'),
@@ -180,6 +188,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.25.0', [
+    NewsItem(Icons.school_outlined, 'Salles de classe louées',
+        'Nouveau module server/src/classrooms.ts : tables classrooms et classroom_members, routes /api/classrooms (demande, code d’accès, inscription, ouverture, présence) et /api/admin/classrooms (prix par place, minimum et maximum de places, durée maximum, validation, refus, annulation). Prix = places × prix par place (500 FCFA par défaut). Ouvrir la salle démarre un Live réservé aux inscrits, limité aux places louées, fermé automatiquement 15 min après la fin de la location. L’invité d’une salle peut aussi partager son écran (canPublishSources avec screen_share).'),
+    NewsItem(Icons.payments_outlined, 'Paiement des salles',
+        'Case « Paiement des salles de classe » dans Espace propriétaire › Salles de classe, fermée par défaut (bêta : tu valides à la main, gratuit). Ouverte : la demande arrive aussi dans Paiements (produit classroom) et la valider là donne le code d’accès. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.24.2', [
     NewsItem(Icons.volume_up_rounded, 'Volume des appels (Android)',
         'Nouveau canal natif axis/audio (MainActivity) : au début de l’appel volumeControlStream = STREAM_VOICE_CALL, et le volume STREAM_VOICE_CALL est remonté à 85 % s’il est plus bas (jamais baissé), aussi après chaque passage écouteur / haut-parleur. Gain WebRTC du son reçu passé de 2,5 à 4 (environ +12 dB, limiteur du mélangeur WebRTC).'),

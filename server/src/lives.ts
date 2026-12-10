@@ -62,7 +62,19 @@ export function liveKitToken(cfg: LiveKitConfig, identity: string, name: string,
   return `${header}.${payload}.${sig}`;
 }
 
+/** Salle de classe / conférence louée (voir classrooms.ts) : qui peut entrer, combien de places, jusqu'à quand. */
+export interface ClassroomLink {
+  id: string;
+  kind: string; // 'classe' ou 'conference'
+  seats: number;
+  endsAt: number; // fin de la location : la salle se ferme d'elle-même
+  allowed: (uid: string) => boolean; // participant inscrit avec le code d'accès
+  audience: () => string[]; // participants prévenus du début et de la fin
+  seen: (uid: string) => void; // présence : le participant est dans la salle
+}
+
 interface Live {
+  classroom?: ClassroomLink;
   id: string; hostId: string; title: string; startedAt: number; hostSeen: number;
   public: boolean; // Live public (offre Live) : visible par tous les utilisateurs, sinon seulement les contacts
   viewers: Map<string, number>; // spectateur → dernier signe de vie
@@ -140,6 +152,7 @@ export function livesModule(deps: LivesDeps) {
     for (const live of lives.values()) {
       for (const [v, seen] of live.viewers) if (seen < t - VIEWER_TIMEOUT) dropViewer(live, v);
       if (live.hostSeen < t - HOST_TIMEOUT) end(live, 'timeout');
+      else if (live.classroom && live.classroom.endsAt < t) end(live, 'time');
     }
   }
 
@@ -147,6 +160,7 @@ export function livesModule(deps: LivesDeps) {
     id: live.id, hostId: live.hostId, hostName: deps.displayName(live.hostId), title: live.title,
     startedAt: live.startedAt, viewers: live.viewers.size, hearts: live.hearts, public: live.public,
     guests: [...live.guests].map((id) => ({ id, name: deps.displayName(id) })),
+    ...(live.classroom ? { classroom: { id: live.classroom.id, kind: live.classroom.kind, seats: live.classroom.seats, endsAt: live.classroom.endsAt } } : {}),
   });
 
   /** Événement « invités » envoyé au diffuseur, aux invités et à la personne concernée. */
@@ -169,9 +183,13 @@ export function livesModule(deps: LivesDeps) {
     dropGuest(live, uid);
   }
 
-  const canWatch = (uid: string, live: Live) => uid === live.hostId || live.public || deps.contactsOf(live.hostId).includes(uid);
+  const canWatch = (uid: string, live: Live) => uid === live.hostId
+    || (live.classroom ? live.classroom.allowed(uid) : live.public || deps.contactsOf(live.hostId).includes(uid));
   /** Personnes prévenues du début et de la fin du Live (hors diffuseur). */
-  const audience = (live: Live) => (live.public && deps.allUsers ? deps.allUsers() : deps.contactsOf(live.hostId)).filter((id) => id !== live.hostId);
+  const audience = (live: Live) => (live.classroom ? live.classroom.audience() : live.public && deps.allUsers ? deps.allUsers() : deps.contactsOf(live.hostId))
+    .filter((id) => id !== live.hostId);
+  /** Places d'un Live : celles louées pour une salle de classe, sinon l'offre Live du diffuseur. */
+  const limitOf = (live: Live) => (live.classroom ? live.classroom.seats : limitFor(live.hostId));
   /** Le Live public fait partie de l'offre Live (le propriétaire y a toujours droit). */
   const canGoPublic = (uid: string) => !!deps.exempt?.(uid) || offerOf(uid).active;
 
@@ -213,9 +231,45 @@ export function livesModule(deps: LivesDeps) {
   };
 
   function hostStatus(live: Live) {
-    const limit = limitFor(live.hostId);
+    const limit = limitOf(live);
     return { ...liveView(live), limit, full: limit !== null && live.viewers.size >= limit, refused: live.refused, peak: live.peak };
   }
+
+  /** Démarre un Live (un seul à la fois par diffuseur) et renvoie le jeton LiveKit du diffuseur. */
+  function startLive(uid: string, title: string, opts: { isPublic?: boolean; classroom?: ClassroomLink; id?: string } = {}) {
+    const cfg = requireLiveKit();
+    sweep();
+    for (const l of [...lives.values()]) if (l.hostId === uid) end(l, 'restart'); // un seul Live à la fois
+    const isPublic = !opts.classroom && opts.isPublic === true;
+    const live: Live = {
+      id: opts.id ?? randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), public: isPublic, viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0,
+      guests: new Set(), requests: new Map(), invites: new Set(), declined: new Map(), classroom: opts.classroom,
+    };
+    lives.set(live.id, live);
+    for (const id of audience(live)) {
+      deps.deliver(id, { kind: 'live', action: 'start', liveId: live.id, userId: uid, name: deps.displayName(uid), title, public: isPublic, ...(opts.classroom ? { classroomId: opts.classroom.id } : {}) });
+    }
+    return {
+      live: hostStatus(live), url: cfg.url,
+      token: liveKitToken(cfg, uid, deps.displayName(uid), { room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true }, 600, JSON.stringify({ host: true })),
+      offer: offerView(uid),
+    };
+  }
+
+  /** Live en cours d'une salle de classe (null si le formateur n'a pas démarré). */
+  const classroomLive = (classroomId: string) => { sweep(); return [...lives.values()].find((l) => l.classroom?.id === classroomId) ?? null; };
+  /** Présents dans la salle en ce moment (spectateurs, invités). */
+  const presentIn = (classroomId: string) => new Set(classroomLive(classroomId)?.viewers.keys() ?? []);
+  /** Ferme la salle d'une location (annulée, participant retiré…). */
+  const endClassroom = (classroomId: string, reason = 'ended') => { const l = classroomLive(classroomId); if (l) end(l, reason); };
+  /** Retire un participant d'une salle en cours. */
+  const kickFromClassroom = (classroomId: string, uid: string) => {
+    const l = classroomLive(classroomId);
+    if (!l || !l.viewers.has(uid)) return;
+    dropViewer(l, uid);
+    void livekitApi('RemoveParticipant', { room: l.id, identity: uid });
+    deps.deliver(uid, { kind: 'live', action: 'end', liveId: l.id, userId: l.hostId, reason: 'removed' });
+  };
 
   function user(api: FastifyInstance) {
     // Lives de mes contacts en cours, et mon offre Live.
@@ -229,26 +283,13 @@ export function livesModule(deps: LivesDeps) {
 
     // Démarrer un Live : jeton LiveKit avec droit de diffuser.
     api.post('/api/lives', async (req) => {
-      const cfg = requireLiveKit();
       const uid = req.userId!;
-      sweep();
-      for (const l of [...lives.values()]) if (l.hostId === uid) end(l, 'restart'); // un seul Live à la fois
       const title = tidy((req.body as any)?.title, 80);
       const isPublic = (req.body as any)?.public === true;
       if (isPublic && !canGoPublic(uid)) {
         fail(402, 'Le Live public (visible par tous les utilisateurs d’Axis Free) fait partie de l’offre Live. Sans l’offre, ton Live est visible par tes contacts.');
       }
-      const live: Live = {
-        id: randomUUID(), hostId: uid, title, startedAt: now(), hostSeen: now(), public: isPublic, viewers: new Map(), hearts: 0, peak: 0, lastFullAlert: 0, refused: 0,
-        guests: new Set(), requests: new Map(), invites: new Set(), declined: new Map(),
-      };
-      lives.set(live.id, live);
-      for (const id of audience(live)) deps.deliver(id, { kind: 'live', action: 'start', liveId: live.id, userId: uid, name: deps.displayName(uid), title, public: isPublic });
-      return {
-        live: hostStatus(live), url: cfg.url,
-        token: liveKitToken(cfg, uid, deps.displayName(uid), { room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true }, 600, JSON.stringify({ host: true })),
-        offer: offerView(uid),
-      };
+      return startLive(uid, title, { isPublic });
     });
 
     // Regarder : refusé si le Live est complet ; le diffuseur est prévenu (avec l'offre Live).
@@ -257,7 +298,7 @@ export function livesModule(deps: LivesDeps) {
       const uid = req.userId!;
       const live = getLive((req.params as any).id);
       if (!canWatch(uid, live) || uid === live.hostId) fail(404, 'ce Live est terminé');
-      const limit = limitFor(live.hostId);
+      const limit = limitOf(live);
       if (!live.viewers.has(uid) && limit !== null && live.viewers.size >= limit) {
         live.refused++;
         if (live.lastFullAlert < now() - 60_000) {
@@ -267,6 +308,7 @@ export function livesModule(deps: LivesDeps) {
         fail(409, `Ce Live est complet (${limit} spectateurs maximum). Réessaie un peu plus tard.`);
       }
       live.viewers.set(uid, now());
+      live.classroom?.seen(uid);
       live.peak = Math.max(live.peak, live.viewers.size);
       return {
         live: liveView(live), url: cfg.url,
@@ -284,6 +326,7 @@ export function livesModule(deps: LivesDeps) {
       if (Number.isInteger(hearts) && hearts > 0) live.hearts += Math.min(hearts, 500);
       if (uid === live.hostId) { live.hostSeen = now(); return { ...hostStatus(live), offer: offerView(uid) }; }
       live.viewers.set(uid, now());
+      live.classroom?.seen(uid);
       return liveView(live);
     });
 
@@ -377,7 +420,9 @@ export function livesModule(deps: LivesDeps) {
       return {
         live: liveView(live), url: cfg.url,
         token: liveKitToken(cfg, uid, deps.displayName(uid), {
-          room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true, canPublishSources: ['camera', 'microphone'],
+          room: live.id, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: true,
+          // Salle de classe : la personne qui a la parole peut aussi montrer son écran.
+          canPublishSources: live.classroom ? ['camera', 'microphone', 'screen_share', 'screen_share_audio'] : ['camera', 'microphone'],
         }, 300, JSON.stringify({ guest: true })),
       };
     });
@@ -483,5 +528,5 @@ export function livesModule(deps: LivesDeps) {
     });
   }
 
-  return { user, admin, grant, clearRequest, offerOf, limitFor, close: () => clearInterval(sweepTimer), lives };
+  return { user, admin, grant, clearRequest, offerOf, limitFor, startLive, classroomLive, presentIn, endClassroom, kickFromClassroom, view: liveView, close: () => clearInterval(sweepTimer), lives };
 }

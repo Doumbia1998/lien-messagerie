@@ -5,6 +5,12 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.25.0
+
+- **Salles de classe et conférences** : Formateurs : dans Story › Salles de classe et conférences, loue une salle pour donner un cours ou une conférence en ligne. Choisis la date, la durée et le nombre de places : le prix dépend du nombre de places. Une fois ta salle validée, tu reçois un code d'accès à partager à tes participants.
+- **Entre en classe avec un code** : Participants : entre le code donné par ton formateur pour prendre ta place. Tu es prévenu quand la salle ouvre. En classe : chat, et tu peux lever la main pour demander la parole.
+- **Partage d'écran et liste de présence** : Dans sa salle, le formateur peut partager l'écran de son ordinateur, donner la parole à un participant et voir qui est présent, depuis quand et combien de temps.
+
 ## 1.24.2
 
 - **Appels plus forts sur Android** : Pendant un appel, le volume de l'appel est remonté automatiquement s'il est trop bas (écouteur comme haut-parleur), et la voix de l'autre est amplifiée davantage. Les boutons de volume règlent bien le son de l'appel.
