@@ -12,12 +12,16 @@
 // et reste fermé tant que le propriétaire ne coche pas « Paiement des salles de classe ».
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomInt, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Db } from './db.ts';
 import { BETA_PAYMENTS_MESSAGE } from './storage.ts';
 import type { ClassroomLink } from './lives.ts';
 
 export interface ClassroomsDeps {
   db: Db;
+  /** Dossier des données : les PDF des cours vont dans <dataDir>/classroom-docs. */
+  dataDir: string;
   isAdmin: (req: FastifyRequest) => boolean;
   fail: (status: number, message: string) => never;
   deliver: (userId: string, payload: Record<string, unknown>) => void;
@@ -40,6 +44,9 @@ export const OPEN_BEFORE = 60 * 60_000;
 export const GRACE_AFTER = 15 * 60_000;
 
 const KINDS = ['classe', 'conference'] as const;
+/** Documents du cours (PDF) : taille et nombre maximum par salle. */
+export const MAX_DOC_BYTES = 20 * 1024 * 1024;
+export const MAX_DOCS = 30;
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans 0/O ni 1/I : facile à dicter
 const PHONE_RE = /^\+?[0-9][0-9 ().-]{5,24}$/;
 const tidy = (v: unknown, max: number) => String(v ?? '').replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -103,12 +110,26 @@ export function migrateClassrooms(db: Db) {
     PRIMARY KEY (room_id, user_id)
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS classroom_members_user ON classroom_members(user_id)');
+  db.exec(`CREATE TABLE IF NOT EXISTS classroom_documents (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    downloadable INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL
+  )`);
+  db.exec('CREATE INDEX IF NOT EXISTS classroom_documents_room ON classroom_documents(room_id, created_at)');
 }
+
+interface DocRow { id: string; room_id: string; name: string; size: number; downloadable: number; created_at: number }
 
 export function classroomsModule(deps: ClassroomsDeps) {
   const { db, fail } = deps;
   const now = deps.now ?? Date.now;
   migrateClassrooms(db);
+  const docDir = join(deps.dataDir, 'classroom-docs');
+  mkdirSync(docDir, { recursive: true });
+  const docPath = (id: string) => join(docDir, `${id.replace(/[^a-f0-9-]/gi, '')}.pdf`);
   const q = {
     setting: db.prepare('SELECT value FROM settings WHERE key = ?'),
     putSetting: db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'),
@@ -121,6 +142,9 @@ export function classroomsModule(deps: ClassroomsDeps) {
     memberIds: db.prepare('SELECT user_id FROM classroom_members WHERE room_id = ?'),
     isMember: db.prepare('SELECT 1 FROM classroom_members WHERE room_id = ? AND user_id = ?'),
     count: db.prepare('SELECT COUNT(*) AS n FROM classroom_members WHERE room_id = ?'),
+    docCount: db.prepare('SELECT COUNT(*) AS n FROM classroom_documents WHERE room_id = ?'),
+    docs: db.prepare('SELECT * FROM classroom_documents WHERE room_id = ? ORDER BY created_at'),
+    doc: db.prepare('SELECT * FROM classroom_documents WHERE id = ? AND room_id = ?'),
     addMember: db.prepare('INSERT INTO classroom_members (room_id, user_id, registered_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING'),
     delMember: db.prepare('DELETE FROM classroom_members WHERE room_id = ? AND user_id = ?'),
     seen: db.prepare(`UPDATE classroom_members SET
@@ -164,7 +188,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
       id: r.id, title: r.title, kind: r.kind, description: r.description,
       ownerId: r.owner_id, ownerName: deps.displayName(r.owner_id),
       startsAt: r.starts_at, durationMin: r.duration_min, endsAt: endsAt(r), seats: r.seats,
-      registered: registered(r.id), status: r.status, ended: endsAt(r) + GRACE_AFTER < t,
+      registered: registered(r.id), documents: (q.docCount.get(r.id) as { n: number }).n, status: r.status, ended: endsAt(r) + GRACE_AFTER < t,
       canOpen: r.status === 'approved' && t >= r.starts_at - OPEN_BEFORE && t <= endsAt(r),
       liveId: live?.id ?? null, mine: owner,
       ...(owner ? {
@@ -202,7 +226,86 @@ export function classroomsModule(deps: ClassroomsDeps) {
     return list.length >= 10;
   };
 
+  const docView = (d: DocRow) => ({ id: d.id, name: d.name, size: d.size, downloadable: d.downloadable === 1, createdAt: d.created_at });
+  /** Salle visible par le formateur et ses inscrits seulement (documents accessibles à tout moment, même après le cours). */
+  const roomFor = (req: FastifyRequest) => {
+    const uid = req.userId!;
+    const r = getRoom((req.params as any).id);
+    const owner = r.owner_id === uid;
+    if (!owner && (r.status !== 'approved' || !q.isMember.get(r.id, uid))) fail(404, 'salle introuvable');
+    if (owner && (r.status === 'cancelled' || r.status === 'rejected')) fail(409, 'Cette salle n’est plus disponible.');
+    return { r, uid, owner };
+  };
+  const ownDoc = (req: FastifyRequest, r: RoomRow) => {
+    const d = q.doc.get(String((req.params as any).docId ?? ''), r.id) as DocRow | undefined;
+    if (!d) fail(404, 'document introuvable');
+    return d!;
+  };
+
   function user(api: FastifyInstance) {
+    // ----- documents du cours (PDF) : le formateur dépose, les inscrits lisent quand ils veulent -----
+    api.get('/api/classrooms/:id/documents', async (req) => {
+      const { r, owner } = roomFor(req);
+      return { owner, documents: (q.docs.all(r.id) as unknown as DocRow[]).map(docView) };
+    });
+
+    // Dépôt : corps application/pdf, nom dans ?name=, téléchargement autorisé ou non dans ?downloadable=0|1.
+    api.post('/api/classrooms/:id/documents', async (req) => {
+      const { r, owner } = roomFor(req);
+      if (!owner) fail(403, 'seul le formateur peut déposer des documents');
+      const body = req.body as Buffer;
+      if (!Buffer.isBuffer(body) || body.length < 5 || body.subarray(0, 5).toString('latin1') !== '%PDF-') fail(400, 'fichier PDF attendu');
+      if (body.length > MAX_DOC_BYTES) fail(413, `PDF trop lourd (${MAX_DOC_BYTES / 1024 / 1024} Mo au maximum)`);
+      if ((q.docCount.get(r.id) as { n: number }).n >= MAX_DOCS) fail(409, `${MAX_DOCS} documents au maximum par salle : supprimes-en un d’abord.`);
+      const qs = (req.query ?? {}) as Record<string, unknown>;
+      let name = tidy(qs.name, 120).replace(/[\\/:*?"|]/g, '-') || 'Document';
+      if (!/\.pdf$/i.test(name)) name += '.pdf';
+      const id = randomUUID();
+      writeFileSync(docPath(id), body);
+      db.prepare('INSERT INTO classroom_documents (id, room_id, name, size, downloadable, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, r.id, name, body.length, qs.downloadable === '0' ? 0 : 1, now());
+      if (r.status === 'approved') {
+        for (const m of q.memberIds.all(r.id) as { user_id: string }[]) {
+          deps.deliver(m.user_id, { kind: 'classroom', action: 'document', id: r.id, title: r.title, name });
+        }
+      }
+      return docView(q.doc.get(id, r.id) as unknown as DocRow);
+    });
+
+    // Lire (ou télécharger) un document : formateur et inscrits.
+    api.get('/api/classrooms/:id/documents/:docId', async (req, reply) => {
+      const { r } = roomFor(req);
+      const d = ownDoc(req, r);
+      if (!existsSync(docPath(d.id))) fail(404, 'document introuvable');
+      reply.header('content-type', 'application/pdf').header('cache-control', 'private, no-store');
+      return reply.send(readFileSync(docPath(d.id)));
+    });
+
+    // Formateur : renommer, autoriser ou non le téléchargement.
+    api.put('/api/classrooms/:id/documents/:docId', async (req) => {
+      const { r, owner } = roomFor(req);
+      if (!owner) fail(403, 'réservé au formateur');
+      const d = ownDoc(req, r);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      if ('downloadable' in b) db.prepare('UPDATE classroom_documents SET downloadable = ? WHERE id = ?').run(b.downloadable === true ? 1 : 0, d.id);
+      if ('name' in b) {
+        let name = tidy(b.name, 120).replace(/[\\/:*?"|]/g, '-');
+        if (!name) fail(400, 'nom vide');
+        if (!/\.pdf$/i.test(name)) name += '.pdf';
+        db.prepare('UPDATE classroom_documents SET name = ? WHERE id = ?').run(name, d.id);
+      }
+      return docView(q.doc.get(d.id, r.id) as unknown as DocRow);
+    });
+
+    api.delete('/api/classrooms/:id/documents/:docId', async (req) => {
+      const { r, owner } = roomFor(req);
+      if (!owner) fail(403, 'réservé au formateur');
+      const d = ownDoc(req, r);
+      rmSync(docPath(d.id), { force: true });
+      db.prepare('DELETE FROM classroom_documents WHERE id = ?').run(d.id);
+      return { ok: true };
+    });
+
     // Mes salles (formateur) et celles où je suis inscrit (participant), avec les prix.
     api.get('/api/classrooms', async (req) => {
       const uid = req.userId!;

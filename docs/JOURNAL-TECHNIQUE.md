@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.26.0
+
+- **Documents des salles de classe** : Table classroom_documents et fichiers dans <données>/classroom-docs (PDF vérifié par sa signature %PDF-, 20 Mo et 30 documents au plus par salle). Routes /api/classrooms/:id/documents (liste, dépôt en application/pdf, lecture, téléchargement autorisé ou non, suppression), réservées au formateur et aux inscrits. Lecteur PDF intégré (paquet pdfrx, PDFium en WebAssembly servi par le serveur sur la version web). « Lecture seulement » cache le bouton Télécharger dans l'appli mais ne peut pas empêcher une capture d'écran. Faire Redeploy dans Coolify.
+
 ## 1.25.1
 
 - **Nouvel horaire d'une salle** : Route PUT /api/classrooms/:id/schedule (formateur seulement) : change starts_at, avant validation comme après. Durée, places et prix inchangés, code et inscrits gardés. Refusé pendant que la salle est ouverte ou après la fin de la location. Les inscrits reçoivent l'événement classroom « rescheduled » (notification). Faire Redeploy dans Coolify.

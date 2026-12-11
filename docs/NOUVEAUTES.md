@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.26.0
+
+- **Documents du cours en PDF** : Formateurs : dans ta salle de classe, touche « Documents » pour déposer le programme et les supports du cours en PDF. Tes participants les lisent dans Axis Free quand ils veulent, même après le cours, et sont prévenus à chaque nouveau document. Pour chaque PDF, tu choisis si le téléchargement est autorisé ou si c'est en lecture seulement.
+
 ## 1.25.1
 
 - **Changer la date d'une salle** : Formateurs : dans Salles de classe, touche « Changer la date » sur ta salle pour choisir un nouveau jour et une nouvelle heure. Le code d'accès et les inscrits restent les mêmes, et tes participants sont prévenus du nouvel horaire.
