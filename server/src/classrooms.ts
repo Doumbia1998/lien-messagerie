@@ -314,6 +314,27 @@ export function classroomsModule(deps: ClassroomsDeps) {
       return { ...res, room: roomView(r, uid) };
     });
 
+    // Formateur : changer la date et l'heure. Avant validation comme après : même durée, mêmes places, donc même prix.
+    // Le code d'accès et les inscrits sont gardés ; les participants sont prévenus du nouvel horaire.
+    api.put('/api/classrooms/:id/schedule', async (req) => {
+      const uid = req.userId!;
+      const r = getRoom((req.params as any).id);
+      if (r.owner_id !== uid) fail(404, 'salle introuvable');
+      if (r.status !== 'pending' && r.status !== 'approved') fail(409, 'Cette salle n’est plus disponible.');
+      if (endsAt(r) < now()) fail(410, 'La location de cette salle est terminée.');
+      if (deps.lives.classroomLive(r.id)) fail(409, 'La salle est ouverte : ferme-la avant de changer l’horaire.');
+      const startsAt = Number((req.body as any)?.startsAt);
+      if (!Number.isFinite(startsAt) || startsAt < now() - 5 * 60_000) fail(400, 'choisis une date et une heure à venir');
+      if (startsAt > now() + 366 * 86_400_000) fail(400, 'date trop lointaine (un an au plus)');
+      db.prepare('UPDATE classrooms SET starts_at = ? WHERE id = ?').run(startsAt, r.id);
+      if (r.status === 'approved' && startsAt !== r.starts_at) {
+        for (const id of (q.memberIds.all(r.id) as { user_id: string }[]).map((m) => m.user_id)) {
+          deps.deliver(id, { kind: 'classroom', action: 'rescheduled', id: r.id, title: r.title, startsAt, oldStartsAt: r.starts_at, name: deps.displayName(uid) });
+        }
+      }
+      return roomView(getRoom(r.id), uid);
+    });
+
     // Formateur : nouveau code (l'ancien ne marche plus ; les inscrits gardent leur place).
     api.post('/api/classrooms/:id/code', async (req) => {
       const r = getRoom((req.params as any).id);

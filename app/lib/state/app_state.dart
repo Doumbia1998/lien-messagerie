@@ -703,6 +703,9 @@ class AppState extends ChangeNotifier {
   Future<void> leaveClassroom(String id) async => api!.post('/api/classrooms/$id/leave');
   /// Formateur : ouvrir la salle (même réponse que le démarrage d'un Live).
   Future<Map<String, dynamic>> startClassroom(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/start'));
+  /// Formateur : changer la date et l'heure (même durée, mêmes places ; code et inscrits gardés).
+  Future<Map<String, dynamic>> rescheduleClassroom(String id, DateTime start) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'startsAt': start.millisecondsSinceEpoch}));
   Future<Map<String, dynamic>> newClassroomCode(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/code'));
   Future<Map<String, dynamic>> removeClassroomMember(String id, String userId) async =>
       Map<String, dynamic>.from(await api!.delete('/api/classrooms/$id/members/$userId'));
@@ -718,6 +721,12 @@ class AppState extends ChangeNotifier {
         await notifier.showLive(title: 'Salle de classe refusée', body: '« $title » : ouvre Salles de classe pour voir le motif.');
       case 'cancelled':
         await notifier.showLive(title: 'Salle de classe annulée', body: '« $title » a été annulée par Axis Free.');
+      case 'rescheduled':
+        final d = DateTime.fromMillisecondsSinceEpoch((p['startsAt'] as num).toInt());
+        String two(int n) => n.toString().padLeft(2, '0');
+        await notifier.showLive(
+            title: 'Nouvel horaire 📅',
+            body: '« $title » est déplacé au ${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}.');
     }
   }
 
