@@ -190,3 +190,44 @@ test('salle de classe : refus, annulation, paiement ouvert passant par le rappor
   const paid = (await admin('GET', '/api/admin/payments?status=validated')).body.payments.find((p: any) => p.id === pay.id);
   assert.equal(paid.status, 'validated');
 });
+
+test('documents du cours : le formateur dépose des PDF, les inscrits les lisent à tout moment', async () => {
+  await admin('PUT', '/api/admin/classrooms', { paymentsOpen: false, minSeats: 2 });
+  const prof = await user('profpdf');
+  const eleve = await user('elevepdf');
+  const autre = await user('autrepdf');
+  const room = await prof.call('POST', '/api/classrooms', { title: 'Cours PDF', startsAt: inOneHour(), durationMin: 60, seats: 5 });
+  const up = async (c: AxisClient, body: Buffer, qs = 'name=Programme') => {
+    const r = await fetch(`${base}/api/classrooms/${room.id}/documents?${qs}`, { method: 'POST', headers: { authorization: `Bearer ${c.token}`, 'content-type': 'application/pdf' }, body: new Uint8Array(body) });
+    return { status: r.status, body: await r.json() as any };
+  };
+  const pdf = Buffer.from('%PDF-1.4\n% programme du cours\n%%EOF\n');
+  // Avant validation, le formateur peut déjà préparer ses documents.
+  const d1 = await up(prof, pdf, 'name=Programme%20du%20cours&downloadable=0');
+  assert.equal(d1.status, 200);
+  assert.deepEqual([d1.body.name, d1.body.downloadable, d1.body.size], ['Programme du cours.pdf', false, pdf.length]);
+  assert.equal((await up(prof, Buffer.from('pas un pdf'))).status, 400);
+  await admin('POST', `/api/admin/classrooms/${room.id}/approve`, {});
+  const code = (await prof.call('GET', '/api/classrooms')).mine.find((r: any) => r.id === room.id).code;
+
+  // Pas inscrit : rien. Inscrit : liste, lecture, et prévenu des nouveaux documents.
+  await assert.rejects(autre.call('GET', `/api/classrooms/${room.id}/documents`), /introuvable/);
+  await eleve.call('POST', '/api/classrooms/join', { code });
+  await events(eleve);
+  assert.equal((await up(eleve, pdf)).status, 403);
+  const d2 = await up(prof, pdf, 'name=Exercices.pdf');
+  assert.ok((await events(eleve)).some((e: any) => e.kind === 'classroom' && e.action === 'document' && e.name === 'Exercices.pdf'));
+  const list = await eleve.call('GET', `/api/classrooms/${room.id}/documents`);
+  assert.equal(list.owner, false);
+  assert.deepEqual(list.documents.map((d: any) => [d.name, d.downloadable]), [['Programme du cours.pdf', false], ['Exercices.pdf', true]]);
+  assert.equal((await eleve.call('GET', '/api/classrooms')).joined[0].documents, 2);
+  const r = await fetch(`${base}/api/classrooms/${room.id}/documents/${d1.body.id}`, { headers: { authorization: `Bearer ${eleve.token}` } });
+  assert.equal(r.headers.get('content-type'), 'application/pdf');
+  assert.deepEqual(Buffer.from(await r.arrayBuffer()), pdf);
+
+  // Formateur : autoriser le téléchargement, supprimer.
+  await assert.rejects(eleve.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { downloadable: true }), /réservé/);
+  assert.equal((await prof.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { downloadable: true })).downloadable, true);
+  await prof.call('DELETE', `/api/classrooms/${room.id}/documents/${d2.body.id}`);
+  assert.equal((await eleve.call('GET', `/api/classrooms/${room.id}/documents`)).documents.length, 1);
+});

@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.26.0', [
+    NewsItem(Icons.picture_as_pdf_rounded, 'Documents du cours en PDF',
+        'Formateurs : dans ta salle de classe, touche « Documents » pour déposer le programme et les supports du cours en PDF. Tes participants les lisent dans Axis Free quand ils veulent, même après le cours, et sont prévenus à chaque nouveau document. Pour chaque PDF, tu choisis si le téléchargement est autorisé ou si c’est en lecture seulement.'),
+  ]),
   NewsRelease('1.25.1', [
     NewsItem(Icons.edit_calendar_rounded, 'Changer la date d’une salle',
         'Formateurs : dans Salles de classe, touche « Changer la date » sur ta salle pour choisir un nouveau jour et une nouvelle heure. Le code d’accès et les inscrits restent les mêmes, et tes participants sont prévenus du nouvel horaire.'),
@@ -192,6 +196,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.26.0', [
+    NewsItem(Icons.picture_as_pdf_outlined, 'Documents des salles de classe',
+        'Table classroom_documents et fichiers dans <données>/classroom-docs (PDF vérifié par sa signature %PDF-, 20 Mo et 30 documents au plus par salle). Routes /api/classrooms/:id/documents (liste, dépôt en application/pdf, lecture, téléchargement autorisé ou non, suppression), réservées au formateur et aux inscrits. Lecteur PDF intégré (paquet pdfrx, PDFium en WebAssembly servi par le serveur sur la version web). « Lecture seulement » cache le bouton Télécharger dans l’appli mais ne peut pas empêcher une capture d’écran. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.25.1', [
     NewsItem(Icons.edit_calendar_outlined, 'Nouvel horaire d’une salle',
         'Route PUT /api/classrooms/:id/schedule (formateur seulement) : change starts_at, avant validation comme après. Durée, places et prix inchangés, code et inscrits gardés. Refusé pendant que la salle est ouverte ou après la fin de la location. Les inscrits reçoivent l’événement classroom « rescheduled » (notification). Faire Redeploy dans Coolify.'),

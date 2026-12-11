@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/api.dart';
 import 'beta_notice.dart';
-import 'classroom_screens.dart' show ClassroomAttendanceSheet, ClassroomsTile;
+import 'classroom_screens.dart' show ClassroomAttendanceSheet, ClassroomDocumentsScreen, ClassroomsTile;
 import 'scope.dart';
 
 String _money(num n) {
@@ -811,6 +811,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 const SizedBox(width: 2),
                 Text('$_hearts', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               ]),
+            ),
+          if (widget.isClassroom)
+            IconButton(
+              tooltip: 'Documents du cours',
+              icon: const Icon(Icons.picture_as_pdf_outlined, color: Colors.white),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ClassroomDocumentsScreen(classroomId: widget.classroomId!, title: widget.title))),
             ),
           if (widget.isHost && widget.isClassroom)
             IconButton(

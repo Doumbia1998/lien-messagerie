@@ -75,6 +75,11 @@ class Api {
     return r.bodyBytes;
   }
 
+  /// Envoi d'un fichier (ex. PDF d'un cours) : plus de temps en réseau lent.
+  Future<dynamic> postBytes(String path, Uint8List data, String contentType) async => _handle(await http
+      .post(Uri.parse('$baseUrl$path'), headers: {'content-type': contentType, 'authorization': 'Bearer $token'}, body: data)
+      .timeout(const Duration(minutes: 5)));
+
   Future<dynamic> putBytes(String path, Uint8List data, String contentType) async =>
       _handle(await http.put(Uri.parse('$baseUrl$path'), headers: {'content-type': contentType, 'authorization': 'Bearer $token'}, body: data));
 

@@ -706,6 +706,16 @@ class AppState extends ChangeNotifier {
   /// Formateur : changer la date et l'heure (même durée, mêmes places ; code et inscrits gardés).
   Future<Map<String, dynamic>> rescheduleClassroom(String id, DateTime start) async =>
       Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'startsAt': start.millisecondsSinceEpoch}));
+  // Documents du cours (PDF) : déposés par le formateur, lisibles à tout moment par les inscrits.
+  Future<Map<String, dynamic>> classroomDocuments(String id) async =>
+      Map<String, dynamic>.from(await api!.get('/api/classrooms/$id/documents'));
+  Future<Map<String, dynamic>> addClassroomDocument(String id, String name, Uint8List pdf, {required bool downloadable}) async =>
+      Map<String, dynamic>.from(await api!.postBytes(
+          '/api/classrooms/$id/documents?name=${Uri.encodeQueryComponent(name)}&downloadable=${downloadable ? 1 : 0}', pdf, 'application/pdf'));
+  Future<Uint8List> classroomDocument(String id, String docId) => api!.getBytes('/api/classrooms/$id/documents/$docId');
+  Future<Map<String, dynamic>> updateClassroomDocument(String id, String docId, Map<String, dynamic> changes) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/documents/$docId', changes));
+  Future<void> deleteClassroomDocument(String id, String docId) async => api!.delete('/api/classrooms/$id/documents/$docId');
   Future<Map<String, dynamic>> newClassroomCode(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/code'));
   Future<Map<String, dynamic>> removeClassroomMember(String id, String userId) async =>
       Map<String, dynamic>.from(await api!.delete('/api/classrooms/$id/members/$userId'));
@@ -721,6 +731,8 @@ class AppState extends ChangeNotifier {
         await notifier.showLive(title: 'Salle de classe refusée', body: '« $title » : ouvre Salles de classe pour voir le motif.');
       case 'cancelled':
         await notifier.showLive(title: 'Salle de classe annulée', body: '« $title » a été annulée par Axis Free.');
+      case 'document':
+        await notifier.showLive(title: 'Nouveau document 📄', body: '« $title » : ${p['name'] ?? 'un document'} est disponible dans la salle.');
       case 'rescheduled':
         final d = DateTime.fromMillisecondsSinceEpoch((p['startsAt'] as num).toInt());
         String two(int n) => n.toString().padLeft(2, '0');

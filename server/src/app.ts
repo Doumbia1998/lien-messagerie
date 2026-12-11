@@ -122,6 +122,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(websocket);
 
   app.addContentTypeParser(['image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer', bodyLimit: MAX_AVATAR }, (_req, body, done) => done(null, body));
+  // Documents des salles de classe (PDF, 20 Mo au plus).
+  app.addContentTypeParser('application/pdf', { parseAs: 'buffer', bodyLimit: 20 * 1024 * 1024 + 1 }, (_req, body, done) => done(null, body));
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: maxBlob }, (_req, body, done) => done(null, body));
 
   app.setErrorHandler((err: any, _req, reply) => {
@@ -263,7 +265,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   // Salles de classe / conférences louées : un Live réservé aux participants inscrits avec un code d'accès.
   const classrooms = classroomsModule({
-    db, isAdmin: (req) => isAdmin(req), fail, alertOwners, lives,
+    db, dataDir: opts.dataDir, isAdmin: (req) => isAdmin(req), fail, alertOwners, lives,
     deliver: (id, payload) => deliver(id, payload, false),
     displayName: (id) => { const u = q.userById.get(id) as UserRow | undefined; return u?.display_name ?? u?.username ?? ''; },
   });
