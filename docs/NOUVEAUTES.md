@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.27.0
+
+- **Plusieurs séances dans une même salle** : Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d'accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.

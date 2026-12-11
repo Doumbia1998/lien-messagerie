@@ -19,4 +19,4 @@ const playStoreBuild = bool.fromEnvironment('PLAY_STORE');
 const playStoreUrl = 'https://play.google.com/store/apps/details?id=app.axisfree.chat';
 
 /// Version de l'appli (identique à pubspec.yaml, vérifié par test/version_test.dart).
-const appVersion = '1.26.1';
+const appVersion = '1.27.0';
