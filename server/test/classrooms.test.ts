@@ -203,7 +203,7 @@ test('documents du cours : le formateur dépose des PDF, les inscrits les lisent
   };
   const pdf = Buffer.from('%PDF-1.4\n% programme du cours\n%%EOF\n');
   // Avant validation, le formateur peut déjà préparer ses documents.
-  const d1 = await up(prof, pdf, 'name=Programme%20du%20cours&downloadable=0');
+  const d1 = await up(prof, pdf, 'name=Programme%20du%20cours&downloadable=1');
   assert.equal(d1.status, 200);
   assert.deepEqual([d1.body.name, d1.body.downloadable, d1.body.size], ['Programme du cours.pdf', false, pdf.length]);
   assert.equal((await up(prof, Buffer.from('pas un pdf'))).status, 400);
@@ -219,15 +219,16 @@ test('documents du cours : le formateur dépose des PDF, les inscrits les lisent
   assert.ok((await events(eleve)).some((e: any) => e.kind === 'classroom' && e.action === 'document' && e.name === 'Exercices.pdf'));
   const list = await eleve.call('GET', `/api/classrooms/${room.id}/documents`);
   assert.equal(list.owner, false);
-  assert.deepEqual(list.documents.map((d: any) => [d.name, d.downloadable]), [['Programme du cours.pdf', false], ['Exercices.pdf', true]]);
+  assert.deepEqual(list.documents.map((d: any) => [d.name, d.downloadable]), [['Programme du cours.pdf', false], ['Exercices.pdf', false]]);
   assert.equal((await eleve.call('GET', '/api/classrooms')).joined[0].documents, 2);
   const r = await fetch(`${base}/api/classrooms/${room.id}/documents/${d1.body.id}`, { headers: { authorization: `Bearer ${eleve.token}` } });
   assert.equal(r.headers.get('content-type'), 'application/pdf');
   assert.deepEqual(Buffer.from(await r.arrayBuffer()), pdf);
 
-  // Formateur : autoriser le téléchargement, supprimer.
-  await assert.rejects(eleve.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { downloadable: true }), /réservé/);
-  assert.equal((await prof.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { downloadable: true })).downloadable, true);
+  // Lecture seule : le téléchargement ne peut pas être autorisé. Formateur : renommer, supprimer.
+  await assert.rejects(eleve.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { name: 'x' }), /réservé/);
+  const renamed = await prof.call('PUT', `/api/classrooms/${room.id}/documents/${d1.body.id}`, { downloadable: true, name: 'Plan' });
+  assert.deepEqual([renamed.name, renamed.downloadable], ['Plan.pdf', false]);
   await prof.call('DELETE', `/api/classrooms/${room.id}/documents/${d2.body.id}`);
   assert.equal((await eleve.call('GET', `/api/classrooms/${room.id}/documents`)).documents.length, 1);
 });
