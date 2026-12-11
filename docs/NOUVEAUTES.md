@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.25.1
+
+- **Changer la date d'une salle** : Formateurs : dans Salles de classe, touche « Changer la date » sur ta salle pour choisir un nouveau jour et une nouvelle heure. Le code d'accès et les inscrits restent les mêmes, et tes participants sont prévenus du nouvel horaire.
+
 ## 1.25.0
 
 - **Salles de classe et conférences** : Formateurs : dans Story › Salles de classe et conférences, loue une salle pour donner un cours ou une conférence en ligne. Choisis la date, la durée et le nombre de places : le prix dépend du nombre de places. Une fois ta salle validée, tu reçois un code d'accès à partager à tes participants.

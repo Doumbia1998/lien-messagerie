@@ -42,6 +42,26 @@ String _duration(int min) {
 String _kind(Map<String, dynamic> r) => r['kind'] == 'conference' ? 'Conférence' : 'Salle de classe';
 IconData _kindIcon(Map<String, dynamic> r) => r['kind'] == 'conference' ? Icons.campaign_outlined : Icons.school_outlined;
 
+/// Choix de la date puis de l'heure du cours (null si annulé).
+Future<DateTime?> pickClassroomStart(BuildContext context, DateTime? current) async {
+  final now = DateTime.now();
+  final d = await showDatePicker(
+    context: context,
+    firstDate: DateTime(now.year, now.month, now.day),
+    lastDate: now.add(const Duration(days: 365)),
+    initialDate: current != null && !current.isBefore(DateTime(now.year, now.month, now.day)) ? current : now.add(const Duration(days: 1)),
+    helpText: 'Date du cours',
+  );
+  if (d == null || !context.mounted) return null;
+  final t = await showTimePicker(
+    context: context,
+    initialTime: current != null ? TimeOfDay.fromDateTime(current) : const TimeOfDay(hour: 9, minute: 0),
+    helpText: 'Heure de début',
+  );
+  if (t == null) return null;
+  return DateTime(d.year, d.month, d.day, t.hour, t.minute);
+}
+
 /// Entrée de l'onglet Story (section Lives).
 class ClassroomsTile extends StatelessWidget {
   const ClassroomsTile({super.key});
@@ -185,6 +205,35 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
     try {
       await AppScope.read(context).leaveClassroom(r['id'] as String);
       await _load();
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Formateur : changer la date et l'heure. Même durée, mêmes places, donc même prix ; code et inscrits gardés.
+  Future<void> _reschedule(Map<String, dynamic> r) async {
+    final start = await pickClassroomStart(context, DateTime.fromMillisecondsSinceEpoch(r['startsAt'] as int));
+    if (start == null || !mounted) return;
+    final approved = r['status'] == 'approved';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.edit_calendar_outlined),
+        title: const Text('Changer la date ?'),
+        content: Text('Nouvel horaire : ${_when(start.millisecondsSinceEpoch)} · ${_duration(r['durationMin'] as int)}.\n\n'
+            '${approved ? 'Le code d’accès et les inscrits restent les mêmes. Les ${r['registered']} participant(s) inscrits sont prévenus.' : 'Ta demande reste en attente de validation.'}'
+            '\nLa durée, les places et le prix ne changent pas.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Changer')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.read(context).rescheduleClassroom(r['id'] as String, start);
+      await _load();
+      if (mounted) showError(context, 'Nouvel horaire enregistré : ${_when(start.millisecondsSinceEpoch)}.');
     } catch (e) {
       if (mounted) showError(context, e);
     }
@@ -347,9 +396,13 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
           if (status == 'pending')
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Row(children: [
-                const Expanded(child: Text('⏳ En attente de validation par Axis Free. Tu seras prévenu.')),
-                TextButton(onPressed: () => _cancel(r), child: const Text('Annuler')),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('⏳ En attente de validation par Axis Free. Tu seras prévenu.'),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  TextButton.icon(
+                      onPressed: () => _reschedule(r), icon: const Icon(Icons.edit_calendar_outlined), label: const Text('Changer la date')),
+                  TextButton(onPressed: () => _cancel(r), child: const Text('Annuler')),
+                ]),
               ]),
             ),
           if (status == 'rejected')
@@ -401,6 +454,9 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
                 icon: const Icon(Icons.fact_check_outlined),
                 label: const Text('Participants'),
               ),
+              if (r['liveId'] == null)
+                TextButton.icon(
+                    onPressed: () => _reschedule(r), icon: const Icon(Icons.edit_calendar_outlined), label: const Text('Changer la date')),
               TextButton(onPressed: () => _newCode(r), child: const Text('Nouveau code')),
             ]),
             if (r['canOpen'] != true)
@@ -455,22 +511,8 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
   int? get _seatCount => int.tryParse(_seats.text.trim());
 
   Future<void> _pickDate() async {
-    final now = DateTime.now();
-    final d = await showDatePicker(
-      context: context,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)),
-      initialDate: _start ?? now.add(const Duration(days: 1)),
-      helpText: 'Date du cours',
-    );
-    if (d == null || !mounted) return;
-    final t = await showTimePicker(
-      context: context,
-      initialTime: _start != null ? TimeOfDay.fromDateTime(_start!) : const TimeOfDay(hour: 9, minute: 0),
-      helpText: 'Heure de début',
-    );
-    if (t == null) return;
-    setState(() => _start = DateTime(d.year, d.month, d.day, t.hour, t.minute));
+    final d = await pickClassroomStart(context, _start);
+    if (d != null && mounted) setState(() => _start = d);
   }
 
   Future<void> _send() async {

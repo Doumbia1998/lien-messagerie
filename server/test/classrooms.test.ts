@@ -134,6 +134,22 @@ test('salle de classe : demande, validation, code d’accès, places, Live rése
   await prof.call('DELETE', `/api/classrooms/${room.id}/members/${p2.userId}`);
   await p3.call('POST', '/api/classrooms/join', { code: mine.code });
 
+  // Salle ouverte : pas de changement d'horaire. Fermée : nouvel horaire, code gardé, inscrits prévenus.
+  await assert.rejects(prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: inOneHour() + 86_400_000 }), /ferme-la/);
+  await prof.call('DELETE', `/api/lives/${liveId}`);
+  await events(p1);
+  await assert.rejects(p1.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: inOneHour() }), /introuvable/);
+  await assert.rejects(prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: Date.now() - 3_600_000 }), /à venir/);
+  const later = inOneHour() + 86_400_000;
+  const moved = await prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: later });
+  assert.equal(moved.startsAt, later);
+  assert.equal(moved.code, mine.code);
+  assert.equal(moved.registered, 2);
+  assert.equal(moved.canOpen, false);
+  assert.ok((await events(p1)).some((e: any) => e.kind === 'classroom' && e.action === 'rescheduled' && e.startsAt === later));
+  await prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: inOneHour() });
+  await prof.call('POST', `/api/classrooms/${room.id}/start`);
+
   // Nouveau code : l'ancien ne marche plus.
   const fresh = await prof.call('POST', `/api/classrooms/${room.id}/code`);
   assert.notEqual(fresh.code, mine.code);
@@ -153,6 +169,10 @@ test('salle de classe : refus, annulation, paiement ouvert passant par le rappor
   assert.equal(rej.note, 'Date indisponible');
 
   const r2 = await prof.call('POST', '/api/classrooms', { title: 'À annuler', startsAt: inOneHour(), durationMin: 60, seats: 10 });
+  // Avant validation : changement direct, la demande reste en attente.
+  const t2 = inOneHour() + 2 * 86_400_000;
+  const r2b = await prof.call('PUT', `/api/classrooms/${r2.id}/schedule`, { startsAt: t2 });
+  assert.deepEqual([r2b.status, r2b.startsAt, r2b.amount], ['pending', t2, r2.amount]);
   await prof.call('DELETE', `/api/classrooms/${r2.id}`);
   assert.ok(!(await prof.call('GET', '/api/classrooms')).mine.some((r: any) => r.id === r2.id));
 

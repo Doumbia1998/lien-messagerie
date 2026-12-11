@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.25.1
+
+- **Nouvel horaire d'une salle** : Route PUT /api/classrooms/:id/schedule (formateur seulement) : change starts_at, avant validation comme après. Durée, places et prix inchangés, code et inscrits gardés. Refusé pendant que la salle est ouverte ou après la fin de la location. Les inscrits reçoivent l'événement classroom « rescheduled » (notification). Faire Redeploy dans Coolify.
+
 ## 1.25.0
 
 - **Salles de classe louées** : Nouveau module server/src/classrooms.ts : tables classrooms et classroom_members, routes /api/classrooms (demande, code d'accès, inscription, ouverture, présence) et /api/admin/classrooms (prix par place, minimum et maximum de places, durée maximum, validation, refus, annulation). Prix = places × prix par place (500 FCFA par défaut). Ouvrir la salle démarre un Live réservé aux inscrits, limité aux places louées, fermé automatiquement 15 min après la fin de la location. L'invité d'une salle peut aussi partager son écran (canPublishSources avec screen_share).

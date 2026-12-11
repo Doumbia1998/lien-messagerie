@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.25.1', [
+    NewsItem(Icons.edit_calendar_rounded, 'Changer la date d’une salle',
+        'Formateurs : dans Salles de classe, touche « Changer la date » sur ta salle pour choisir un nouveau jour et une nouvelle heure. Le code d’accès et les inscrits restent les mêmes, et tes participants sont prévenus du nouvel horaire.'),
+  ]),
   NewsRelease('1.25.0', [
     NewsItem(Icons.school_rounded, 'Salles de classe et conférences',
         'Formateurs : dans Story › Salles de classe et conférences, loue une salle pour donner un cours ou une conférence en ligne. Choisis la date, la durée et le nombre de places : le prix dépend du nombre de places. Une fois ta salle validée, tu reçois un code d’accès à partager à tes participants.'),
@@ -188,6 +192,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.25.1', [
+    NewsItem(Icons.edit_calendar_outlined, 'Nouvel horaire d’une salle',
+        'Route PUT /api/classrooms/:id/schedule (formateur seulement) : change starts_at, avant validation comme après. Durée, places et prix inchangés, code et inscrits gardés. Refusé pendant que la salle est ouverte ou après la fin de la location. Les inscrits reçoivent l’événement classroom « rescheduled » (notification). Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.25.0', [
     NewsItem(Icons.school_outlined, 'Salles de classe louées',
         'Nouveau module server/src/classrooms.ts : tables classrooms et classroom_members, routes /api/classrooms (demande, code d’accès, inscription, ouverture, présence) et /api/admin/classrooms (prix par place, minimum et maximum de places, durée maximum, validation, refus, annulation). Prix = places × prix par place (500 FCFA par défaut). Ouvrir la salle démarre un Live réservé aux inscrits, limité aux places louées, fermé automatiquement 15 min après la fin de la location. L’invité d’une salle peut aussi partager son écran (canPublishSources avec screen_share).'),
