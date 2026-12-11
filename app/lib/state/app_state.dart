@@ -694,7 +694,9 @@ class AppState extends ChangeNotifier {
   /// Augmente quand une de mes salles change (validée, refusée, nouvel inscrit) : les écrans se rechargent.
   int classroomVersion = 0;
   Future<Map<String, dynamic>> classrooms() async => Map<String, dynamic>.from(await api!.get('/api/classrooms'));
-  Future<Map<String, dynamic>> classroom(String id) async => Map<String, dynamic>.from(await api!.get('/api/classrooms/$id'));
+  /// Fiche d'une salle ; le formateur a la présence de la séance [session] (début), sinon de la séance en cours ou de la dernière.
+  Future<Map<String, dynamic>> classroom(String id, {int? session}) async =>
+      Map<String, dynamic>.from(await api!.get('/api/classrooms/$id${session != null ? '?session=$session' : ''}'));
   Future<Map<String, dynamic>> requestClassroom(Map<String, dynamic> body) async =>
       Map<String, dynamic>.from(await api!.post('/api/classrooms', body));
   Future<void> cancelClassroom(String id) async => api!.delete('/api/classrooms/$id');
@@ -703,9 +705,9 @@ class AppState extends ChangeNotifier {
   Future<void> leaveClassroom(String id) async => api!.post('/api/classrooms/$id/leave');
   /// Formateur : ouvrir la salle (même réponse que le démarrage d'un Live).
   Future<Map<String, dynamic>> startClassroom(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/start'));
-  /// Formateur : changer la date et l'heure (même durée, mêmes places ; code et inscrits gardés).
-  Future<Map<String, dynamic>> rescheduleClassroom(String id, DateTime start) async =>
-      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'startsAt': start.millisecondsSinceEpoch}));
+  /// Formateur : changer les dates des séances (même nombre, même durée, mêmes places ; code et inscrits gardés).
+  Future<Map<String, dynamic>> rescheduleClassroom(String id, List<int> sessions) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'sessions': sessions}));
   // Documents du cours (PDF) : déposés par le formateur, lisibles à tout moment par les inscrits.
   Future<Map<String, dynamic>> classroomDocuments(String id) async =>
       Map<String, dynamic>.from(await api!.get('/api/classrooms/$id/documents'));
@@ -737,7 +739,7 @@ class AppState extends ChangeNotifier {
         String two(int n) => n.toString().padLeft(2, '0');
         await notifier.showLive(
             title: 'Nouvel horaire 📅',
-            body: '« $title » est déplacé au ${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}.');
+            body: '« $title » : ${(p['moved'] as num? ?? 1) > 1 ? 'des séances sont déplacées, dont une' : 'séance déplacée'} au ${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}.');
     }
   }
 
