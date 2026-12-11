@@ -992,7 +992,7 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
 String _size(int bytes) => bytes >= 1024 * 1024 ? '${(bytes / 1024 / 1024).toStringAsFixed(1).replaceAll('.', ',')} Mo' : '${(bytes / 1024).ceil()} Ko';
 
 /// Documents du cours (PDF) : le formateur les dépose, les inscrits les lisent dans Axis Free à tout moment.
-/// Téléchargement possible seulement si le formateur l'autorise pour ce document.
+/// Lecture seule pour les participants (pas de téléchargement).
 class ClassroomDocumentsScreen extends StatefulWidget {
   final String classroomId;
   final String title;
@@ -1044,50 +1044,28 @@ class _ClassroomDocumentsScreenState extends State<ClassroomDocumentsScreen> {
       showError(context, 'Ce PDF fait ${_size(bytes.length)} : 20 Mo au maximum.');
       return;
     }
-    var downloadable = true;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setD) => AlertDialog(
-          icon: const Icon(Icons.picture_as_pdf_outlined, color: Colors.red),
-          title: const Text('Ajouter ce document ?'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${f.name} · ${_size(bytes.length)}'),
-            const SizedBox(height: 8),
-            const Text('Tes participants inscrits pourront le lire dans Axis Free à tout moment, et seront prévenus.'),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Autoriser le téléchargement'),
-              subtitle: Text(downloadable ? 'Les participants peuvent l’enregistrer sur leur appareil' : 'Lecture seulement dans Axis Free'),
-              value: downloadable,
-              onChanged: (v) => setD(() => downloadable = v),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ajouter')),
-          ],
-        ),
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.picture_as_pdf_outlined, color: Colors.red),
+        title: const Text('Ajouter ce document ?'),
+        content: Text('${f.name} · ${_size(bytes.length)}\n\n'
+            'Tes participants inscrits pourront le lire dans Axis Free à tout moment (lecture seule, sans téléchargement), et seront prévenus.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Ajouter')),
+        ],
       ),
     );
     if (ok != true || !mounted) return;
     setState(() => _uploading = true);
     try {
-      await AppScope.read(context).addClassroomDocument(widget.classroomId, f.name, bytes, downloadable: downloadable);
+      await AppScope.read(context).addClassroomDocument(widget.classroomId, f.name, bytes);
       await _load();
     } catch (e) {
       if (mounted) showError(context, e);
     }
     if (mounted) setState(() => _uploading = false);
-  }
-
-  Future<void> _setDownloadable(Map<String, dynamic> d, bool v) async {
-    try {
-      await AppScope.read(context).updateClassroomDocument(widget.classroomId, d['id'] as String, {'downloadable': v});
-      await _load();
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
   }
 
   Future<void> _delete(Map<String, dynamic> d) async {
@@ -1118,7 +1096,7 @@ class _ClassroomDocumentsScreenState extends State<ClassroomDocumentsScreen> {
             classroomId: widget.classroomId,
             docId: d['id'] as String,
             name: d['name'] as String? ?? 'Document.pdf',
-            downloadable: _owner || d['downloadable'] == true,
+            downloadable: _owner, // lecture seule pour les participants
           ),
         ),
       );
@@ -1152,8 +1130,8 @@ class _ClassroomDocumentsScreenState extends State<ClassroomDocumentsScreen> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                   child: Text(
                     _owner
-                        ? 'Dépose ici le programme et les supports du cours (PDF, 20 Mo au maximum). Tes participants inscrits les lisent dans Axis Free quand ils veulent, même après le cours.'
-                        : 'Programme et supports du cours, à lire quand tu veux.',
+                        ? 'Dépose ici le programme et les supports du cours (PDF, 20 Mo au maximum). Tes participants inscrits les lisent dans Axis Free quand ils veulent, même après le cours (lecture seule, sans téléchargement).'
+                        : 'Programme et supports du cours, à lire dans Axis Free quand tu veux.',
                     style: TextStyle(color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -1167,20 +1145,10 @@ class _ClassroomDocumentsScreenState extends State<ClassroomDocumentsScreen> {
                   ListTile(
                     leading: const Icon(Icons.picture_as_pdf_rounded, color: Colors.red, size: 36),
                     title: Text(d['name'] as String? ?? ''),
-                    subtitle: Text('${_size((d['size'] as num).toInt())} · ajouté le ${_when((d['createdAt'] as num).toInt()).split(' à ').first}'
-                        '${d['downloadable'] == true ? '' : ' · lecture seulement'}'),
+                    subtitle: Text('${_size((d['size'] as num).toInt())} · ajouté le ${_when((d['createdAt'] as num).toInt()).split(' à ').first}'),
                     onTap: () => _open(d),
                     trailing: _owner
-                        ? PopupMenuButton<String>(
-                            onSelected: (v) => v == 'delete' ? _delete(d) : _setDownloadable(d, d['downloadable'] != true),
-                            itemBuilder: (_) => [
-                              PopupMenuItem(
-                                value: 'download',
-                                child: Text(d['downloadable'] == true ? 'Lecture seulement (pas de téléchargement)' : 'Autoriser le téléchargement'),
-                              ),
-                              const PopupMenuItem(value: 'delete', child: Text('Supprimer')),
-                            ],
-                          )
+                        ? IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(d))
                         : const Icon(Icons.chevron_right),
                   ),
               ]),
@@ -1189,7 +1157,7 @@ class _ClassroomDocumentsScreenState extends State<ClassroomDocumentsScreen> {
   }
 }
 
-/// Lecture d'un PDF du cours dans Axis Free ; bouton Télécharger seulement si le formateur l'autorise.
+/// Lecture d'un PDF du cours dans Axis Free ; bouton Télécharger seulement pour le formateur (son propre fichier).
 class ClassroomPdfScreen extends StatefulWidget {
   final String classroomId, docId, name;
   final bool downloadable;

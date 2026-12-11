@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.26.1
+
+- **PDF des salles en lecture seule** : Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l'appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.
+
 ## 1.26.0
 
 - **Documents des salles de classe** : Table classroom_documents et fichiers dans <données>/classroom-docs (PDF vérifié par sa signature %PDF-, 20 Mo et 30 documents au plus par salle). Routes /api/classrooms/:id/documents (liste, dépôt en application/pdf, lecture, téléchargement autorisé ou non, suppression), réservées au formateur et aux inscrits. Lecteur PDF intégré (paquet pdfrx, PDFium en WebAssembly servi par le serveur sur la version web). « Lecture seulement » cache le bouton Télécharger dans l'appli mais ne peut pas empêcher une capture d'écran. Faire Redeploy dans Coolify.

@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.26.1
+
+- **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.
+
 ## 1.26.0
 
 - **Documents du cours en PDF** : Formateurs : dans ta salle de classe, touche « Documents » pour déposer le programme et les supports du cours en PDF. Tes participants les lisent dans Axis Free quand ils veulent, même après le cours, et sont prévenus à chaque nouveau document. Pour chaque PDF, tu choisis si le téléchargement est autorisé ou si c'est en lecture seulement.

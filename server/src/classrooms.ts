@@ -119,6 +119,8 @@ export function migrateClassrooms(db: Db) {
     created_at INTEGER NOT NULL
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS classroom_documents_room ON classroom_documents(room_id, created_at)');
+  // Choix du propriétaire (1.26.1) : PDF des cours en lecture seule dans Axis Free, jamais téléchargeables.
+  db.exec('UPDATE classroom_documents SET downloadable = 0 WHERE downloadable <> 0');
 }
 
 interface DocRow { id: string; room_id: string; name: string; size: number; downloadable: number; created_at: number }
@@ -226,7 +228,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
     return list.length >= 10;
   };
 
-  const docView = (d: DocRow) => ({ id: d.id, name: d.name, size: d.size, downloadable: d.downloadable === 1, createdAt: d.created_at });
+  const docView = (d: DocRow) => ({ id: d.id, name: d.name, size: d.size, downloadable: false, createdAt: d.created_at });
   /** Salle visible par le formateur et ses inscrits seulement (documents accessibles à tout moment, même après le cours). */
   const roomFor = (req: FastifyRequest) => {
     const uid = req.userId!;
@@ -249,7 +251,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
       return { owner, documents: (q.docs.all(r.id) as unknown as DocRow[]).map(docView) };
     });
 
-    // Dépôt : corps application/pdf, nom dans ?name=, téléchargement autorisé ou non dans ?downloadable=0|1.
+    // Dépôt : corps application/pdf, nom dans ?name=. Lecture seule dans Axis Free pour les participants.
     api.post('/api/classrooms/:id/documents', async (req) => {
       const { r, owner } = roomFor(req);
       if (!owner) fail(403, 'seul le formateur peut déposer des documents');
@@ -263,7 +265,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
       const id = randomUUID();
       writeFileSync(docPath(id), body);
       db.prepare('INSERT INTO classroom_documents (id, room_id, name, size, downloadable, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(id, r.id, name, body.length, qs.downloadable === '0' ? 0 : 1, now());
+        .run(id, r.id, name, body.length, 0, now());
       if (r.status === 'approved') {
         for (const m of q.memberIds.all(r.id) as { user_id: string }[]) {
           deps.deliver(m.user_id, { kind: 'classroom', action: 'document', id: r.id, title: r.title, name });
@@ -281,13 +283,12 @@ export function classroomsModule(deps: ClassroomsDeps) {
       return reply.send(readFileSync(docPath(d.id)));
     });
 
-    // Formateur : renommer, autoriser ou non le téléchargement.
+    // Formateur : renommer un document.
     api.put('/api/classrooms/:id/documents/:docId', async (req) => {
       const { r, owner } = roomFor(req);
       if (!owner) fail(403, 'réservé au formateur');
       const d = ownDoc(req, r);
       const b = (req.body ?? {}) as Record<string, unknown>;
-      if ('downloadable' in b) db.prepare('UPDATE classroom_documents SET downloadable = ? WHERE id = ?').run(b.downloadable === true ? 1 : 0, d.id);
       if ('name' in b) {
         let name = tidy(b.name, 120).replace(/[\\/:*?"|]/g, '-');
         if (!name) fail(400, 'nom vide');

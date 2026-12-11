@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.26.1', [
+    NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
+        'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
+  ]),
   NewsRelease('1.26.0', [
     NewsItem(Icons.picture_as_pdf_rounded, 'Documents du cours en PDF',
         'Formateurs : dans ta salle de classe, touche « Documents » pour déposer le programme et les supports du cours en PDF. Tes participants les lisent dans Axis Free quand ils veulent, même après le cours, et sont prévenus à chaque nouveau document. Pour chaque PDF, tu choisis si le téléchargement est autorisé ou si c’est en lecture seulement.'),
@@ -196,6 +200,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.26.1', [
+    NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',
+        'Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l’appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.0', [
     NewsItem(Icons.picture_as_pdf_outlined, 'Documents des salles de classe',
         'Table classroom_documents et fichiers dans <données>/classroom-docs (PDF vérifié par sa signature %PDF-, 20 Mo et 30 documents au plus par salle). Routes /api/classrooms/:id/documents (liste, dépôt en application/pdf, lecture, téléchargement autorisé ou non, suppression), réservées au formateur et aux inscrits. Lecteur PDF intégré (paquet pdfrx, PDFium en WebAssembly servi par le serveur sur la version web). « Lecture seulement » cache le bouton Télécharger dans l’appli mais ne peut pas empêcher une capture d’écran. Faire Redeploy dans Coolify.'),
