@@ -32,6 +32,9 @@ class NewsRelease {
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.chat_bubble_rounded, 'Voir quand on t’écrit',
+        'Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».'),
+  ]),
     NewsItem(Icons.notifications_active_rounded, 'Notifications sur iPhone',
         'Sur iPhone, ajoute Axis Free à l’écran d’accueil (Safari > Partager > Sur l’écran d’accueil), puis touche Outils > « Activer les notifications ». '
             'Tu es prévenu des appels et des messages même quand Axis Free est fermée.'),
@@ -221,6 +224,9 @@ const newsReleases = [
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.chat_bubble_outline_rounded, 'Indicateur « écrit… » / « enregistre un vocal… »',
+        "Nouvelle trame WebSocket éphémère { type: 'typing', conv, state: typing | recording | idle } : le serveur vérifie que l'auteur est membre et la relaie aux autres membres connectés, sans file d'attente ni Firebase. L'appli renvoie l'état toutes les 3 s au plus pendant la saisie ou l'enregistrement ; chez le destinataire il s'efface après 6 s sans nouvelle ou dès qu'un message de cette personne arrive. Les anciennes versions ignorent la trame. Faire Redeploy dans Coolify."),
+  ]),
     NewsItem(Icons.notifications_active_rounded, 'Web Push pour la version web',
         'Le serveur envoie lui-même les notifications Web Push (iPhone sur l’écran d’accueil, navigateurs) : clés VAPID générées une fois et gardées dans la base, contenu chiffré (RFC 8291) réduit au type de réveil. Aucun réglage Firebase en plus. Abonnements dans push_tokens (platform web). Faire Redeploy dans Coolify.'),
   ]),

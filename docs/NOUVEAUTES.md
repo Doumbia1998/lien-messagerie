@@ -7,6 +7,8 @@
 
 ## 1.27.0
 
+- **Voir quand on t’écrit** : Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».
+
 - **Notifications sur iPhone** : sur iPhone, ajoute Axis Free à l'écran d'accueil (Safari > Partager > Sur l'écran d'accueil), puis touche Outils > « Activer les notifications ». Tu es prévenu des appels et des messages même quand Axis Free est fermée.
 
 - **Abonnés, Suivis et J'aime sur les profils** : Touche le nom d'un contact puis « Voir le profil », ou un membre d'un groupe : tu vois ses Suivis, ses Abonnés et les J'aime reçus sur ses stories, et tu peux t'abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.
