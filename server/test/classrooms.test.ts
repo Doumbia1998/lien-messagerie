@@ -232,3 +232,49 @@ test('documents du cours : le formateur dépose des PDF, les inscrits les lisent
   await prof.call('DELETE', `/api/classrooms/${room.id}/documents/${d2.body.id}`);
   assert.equal((await eleve.call('GET', `/api/classrooms/${room.id}/documents`)).documents.length, 1);
 });
+
+test('plusieurs séances : prix × séances, ouverture séance par séance, présence par séance, même code', async () => {
+  await admin('PUT', '/api/admin/classrooms', { paymentsOpen: false, minSeats: 2, seatPrice: 1000 });
+  const prof = await user('profseances');
+  const eleve = await user('eleveseances');
+  const H = 3_600_000;
+  const s1 = Date.now() + 30 * 60_000; // ouvrable tout de suite (une heure avant)
+  const s2 = s1 + 7 * 24 * H;
+  const s3 = s2 + 7 * 24 * H;
+  await assert.rejects(prof.call('POST', '/api/classrooms', { title: 'Chevauche', durationMin: 120, seats: 3, sessions: [s1, s1 + H] }), /chevauchent/);
+  await assert.rejects(prof.call('POST', '/api/classrooms', { title: 'Passé', durationMin: 60, seats: 3, sessions: [s1, Date.now() - 2 * H] }), /à venir/);
+  const room = await prof.call('POST', '/api/classrooms', { title: 'Excel en 3 lundis', durationMin: 120, seats: 3, sessions: [s3, s1, s2] });
+  assert.equal(room.amount, 9000);
+  assert.match(room.price, /3 places × 1 000 FCFA × 3 séances/);
+  assert.deepEqual(room.sessions.map((s: any) => s.startsAt), [s1, s2, s3]);
+  assert.equal(room.startsAt, s1);
+  await admin('POST', `/api/admin/classrooms/${room.id}/approve`, {});
+  const mine = (await prof.call('GET', '/api/classrooms')).mine.find((r: any) => r.id === room.id);
+  assert.equal(mine.canOpen, true);
+  await eleve.call('POST', '/api/classrooms/join', { code: mine.code });
+
+  // Séance 1 : présence comptée pour cette séance.
+  const live = await prof.call('POST', `/api/classrooms/${room.id}/start`);
+  assert.ok(Math.abs(live.live.classroom.endsAt - (s1 + 2 * H + 15 * 60_000)) < 1000, 'le Live se ferme après la séance, pas après la dernière');
+  await eleve.call('POST', `/api/lives/${live.live.id}/join`);
+  let att = await prof.call('GET', `/api/classrooms/${room.id}`);
+  assert.equal(att.session, s1);
+  assert.equal(att.attendance[0].present, true);
+  assert.equal(att.attendance[0].sessionsAttended, 1);
+  att = await prof.call('GET', `/api/classrooms/${room.id}?session=${s2}`);
+  assert.equal(att.session, s2);
+  assert.equal(att.attendance[0].firstSeen, null);
+  assert.equal(att.attendance[0].present, false);
+  await prof.call('DELETE', `/api/lives/${live.live.id}`);
+
+  // Déplacer une séance : même nombre (le prix ne change pas), inscrits prévenus.
+  await events(eleve);
+  await assert.rejects(prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { sessions: [s1, s2] }), /garde 3 séance/);
+  await assert.rejects(prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { startsAt: s1 }), /toutes les séances/);
+  const s3b = s3 + 24 * H;
+  const moved = await prof.call('PUT', `/api/classrooms/${room.id}/schedule`, { sessions: [s1, s2, s3b] });
+  assert.deepEqual(moved.sessions.map((s: any) => s.startsAt), [s1, s2, s3b]);
+  assert.equal(moved.amount, 9000);
+  assert.equal(moved.code, mine.code);
+  assert.ok((await events(eleve)).some((e: any) => e.action === 'rescheduled' && e.startsAt === s3b));
+});

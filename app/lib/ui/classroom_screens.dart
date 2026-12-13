@@ -2,6 +2,8 @@
 // Le prix dépend du nombre de places. Une fois la demande validée, la salle reçoit un code d'accès que le formateur
 // donne à ses participants (inscrits sur Axis Free). À l'heure du cours, il ouvre la salle : un Live réservé aux
 // inscrits, avec partage d'écran, chat, parole donnée à un participant et liste de présence.
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +41,28 @@ String _duration(int min) {
   final h = min ~/ 60, m = min % 60;
   if (h == 0) return '$m min';
   return m == 0 ? '$h h' : '$h h ${_two(m)}';
+}
+
+/// « 15/12 18:00 ».
+String _short(int ms) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ms);
+  return '${_two(d.day)}/${_two(d.month)} ${_two(d.hour)}:${_two(d.minute)}';
+}
+
+/// Débuts des séances d'une salle (une seule pour les anciennes salles).
+List<int> _sessionsOf(Map<String, dynamic> r) {
+  final list = r['sessions'] as List?;
+  if (list == null || list.isEmpty) return [(r['startsAt'] as num).toInt()];
+  return [for (final s in list) ((s as Map)['startsAt'] as num).toInt()];
+}
+
+/// Ligne d'horaire : « mardi 15/12/2026 à 18:00 · 2 h », ou « 5 séances de 2 h · prochaine : … · 15/12 18:00, 22/12 18:00… ».
+String _schedule(Map<String, dynamic> r) {
+  final list = _sessionsOf(r);
+  final d = _duration(r['durationMin'] as int);
+  if (list.length == 1) return '${_when(list.first)} · $d';
+  final next = r['ended'] == true ? 'terminé' : 'prochaine : ${_when((r['startsAt'] as num).toInt())}';
+  return '${list.length} séances de $d · $next\n${list.map(_short).join(', ')}';
 }
 
 String _kind(Map<String, dynamic> r) => r['kind'] == 'conference' ? 'Conférence' : 'Salle de classe';
@@ -142,7 +166,7 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
       final r = await AppScope.read(context).joinClassroom(code);
       await _load();
       if (!mounted) return;
-      showError(context, 'Tu es inscrit à « ${r['title']} » (${_when(r['startsAt'] as int)}).');
+      showError(context, 'Tu es inscrit à « ${r['title']} » (${_sessionsOf(r).length > 1 ? '${_sessionsOf(r).length} séances, ' : ''}${_when(r['startsAt'] as int)}).');
       if (r['liveId'] != null) _enter(r);
     } catch (e) {
       if (mounted) showError(context, e);
@@ -212,16 +236,44 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
     }
   }
 
-  /// Formateur : changer la date et l'heure. Même durée, mêmes places, donc même prix ; code et inscrits gardés.
+  /// Formateur : changer la date d'une séance. Même nombre de séances, même durée, mêmes places, donc même prix ;
+  /// code et inscrits gardés. Une séance déjà finie ne bouge pas.
   Future<void> _reschedule(Map<String, dynamic> r) async {
-    final start = await pickClassroomStart(context, DateTime.fromMillisecondsSinceEpoch(r['startsAt'] as int));
+    final sessions = _sessionsOf(r);
+    final done = [for (final s in (r['sessions'] as List? ?? const [])) (s as Map)['done'] == true];
+    var index = 0;
+    if (sessions.length > 1) {
+      final picked = await showModalBottomSheet<int>(
+        context: context,
+        showDragHandle: true,
+        builder: (ctx) => SafeArea(
+          child: ListView(shrinkWrap: true, children: [
+            const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('Quelle séance déplacer ?', style: TextStyle(fontWeight: FontWeight.w700))),
+            for (var i = 0; i < sessions.length; i++)
+              ListTile(
+                leading: CircleAvatar(radius: 14, child: Text('${i + 1}', style: const TextStyle(fontSize: 12))),
+                title: Text(_when(sessions[i])),
+                subtitle: i < done.length && done[i] ? const Text('Séance terminée') : null,
+                enabled: !(i < done.length && done[i]),
+                trailing: const Icon(Icons.edit_calendar_outlined),
+                onTap: () => Navigator.pop(ctx, i),
+              ),
+          ]),
+        ),
+      );
+      if (picked == null || !mounted) return;
+      index = picked;
+    }
+    final start = await pickClassroomStart(context, DateTime.fromMillisecondsSinceEpoch(sessions[index]));
     if (start == null || !mounted) return;
+    final next = [...sessions]..[index] = start.millisecondsSinceEpoch;
+    next.sort();
     final approved = r['status'] == 'approved';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.edit_calendar_outlined),
-        title: const Text('Changer la date ?'),
+        title: Text(sessions.length > 1 ? 'Déplacer la séance ${index + 1} ?' : 'Changer la date ?'),
         content: Text('Nouvel horaire : ${_when(start.millisecondsSinceEpoch)} · ${_duration(r['durationMin'] as int)}.\n\n'
             '${approved ? 'Le code d’accès et les inscrits restent les mêmes. Les ${r['registered']} participant(s) inscrits sont prévenus.' : 'Ta demande reste en attente de validation.'}'
             '\nLa durée, les places et le prix ne changent pas.'),
@@ -233,7 +285,7 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
     );
     if (ok != true || !mounted) return;
     try {
-      await AppScope.read(context).rescheduleClassroom(r['id'] as String, start);
+      await AppScope.read(context).rescheduleClassroom(r['id'] as String, next);
       await _load();
       if (mounted) showError(context, 'Nouvel horaire enregistré : ${_when(start.millisecondsSinceEpoch)}.');
     } catch (e) {
@@ -272,7 +324,7 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
       );
 
   String _invitation(Map<String, dynamic> r) => 'Tu es invité à « ${r['title']} » sur Axis Free (${_kind(r).toLowerCase()}).\n'
-      '📅 ${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+      '📅 ${_sessionsOf(r).length == 1 ? '${_when(_sessionsOf(r).first)} · ${_duration(r['durationMin'] as int)}' : '${_sessionsOf(r).length} séances de ${_duration(r['durationMin'] as int)} :\n${_sessionsOf(r).map((s) => '   • ${_when(s)}').join('\n')}'}\n'
       '🔑 Code d’accès : ${r['code']}\n\n'
       'Dans Axis Free : onglet Story > Salles de classe et conférences > Entrer un code.';
 
@@ -356,7 +408,7 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
             if (live) const _Chip('EN COURS', Colors.red),
           ]),
           const SizedBox(height: 4),
-          Text('${_kind(r)} de ${r['ownerName']}\n${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}'),
+          Text('${_kind(r)} de ${r['ownerName']}\n${_schedule(r)}'),
           Row(children: [
             if (live)
               FilledButton.icon(
@@ -403,7 +455,7 @@ class _ClassroomsScreenState extends State<ClassroomsScreen> {
               const _Chip('VALIDÉE', Colors.green),
           ]),
           const SizedBox(height: 4),
-          Text('${_kind(r)} · ${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+          Text('${_kind(r)} · ${_schedule(r)}\n'
               '${r['registered']} / ${r['seats']} places prises · ${r['price']}'),
           if (status == 'pending')
             Padding(
@@ -512,7 +564,7 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
   late final _phone = TextEditingController(text: AppScope.read(context).myPhone ?? '');
   final _ref = TextEditingController();
   String _kind = 'classe';
-  DateTime? _start;
+  final _starts = <DateTime>[]; // séances, dans l'ordre
   int _durationMin = 120;
   bool _sending = false;
 
@@ -520,19 +572,65 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
   int get _min => (_o['minSeats'] as num?)?.toInt() ?? 5;
   int get _max => (_o['maxSeats'] as num?)?.toInt() ?? 300;
   int get _maxHours => (_o['maxHours'] as num?)?.toInt() ?? 8;
+  int get _maxSessions => (_o['maxSessions'] as num?)?.toInt() ?? 20;
   num get _seatPrice => (_o['seatPrice'] as num?) ?? 500;
   bool get _paid => _o['paymentsOpen'] == true;
   int _clampSeats(int n) => n.clamp(_min, _max);
   int? get _seatCount => int.tryParse(_seats.text.trim());
 
-  Future<void> _pickDate() async {
-    final d = await pickClassroomStart(context, _start);
-    if (d != null && mounted) setState(() => _start = d);
+  /// Ajouter une séance, ou changer la séance [index].
+  Future<void> _pickDate([int? index]) async {
+    final d = await pickClassroomStart(context, index != null ? _starts[index] : (_starts.isEmpty ? null : _starts.last.add(const Duration(days: 7))));
+    if (d == null || !mounted) return;
+    setState(() {
+      if (index != null) {
+        _starts[index] = d;
+      } else if (_starts.length < _maxSessions) {
+        _starts.add(d);
+      }
+      _starts.sort();
+    });
+  }
+
+  /// Répéter la première séance chaque semaine (même jour, même heure).
+  Future<void> _repeatWeekly() async {
+    if (_starts.isEmpty) return;
+    var n = math.max(_starts.length, 4).clamp(2, _maxSessions);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          icon: const Icon(Icons.repeat_rounded),
+          title: const Text('Chaque semaine'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('À partir du ${_when(_starts.first.millisecondsSinceEpoch)}, même heure, chaque semaine.'),
+            const SizedBox(height: 12),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton.filledTonal(onPressed: n > 2 ? () => setD(() => n--) : null, icon: const Icon(Icons.remove)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text('$n séances', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              ),
+              IconButton.filledTonal(onPressed: n < _maxSessions ? () => setD(() => n++) : null, icon: const Icon(Icons.add)),
+            ]),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Valider')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final first = _starts.first;
+    setState(() => _starts
+      ..clear()
+      ..addAll([for (var i = 0; i < n; i++) DateTime(first.year, first.month, first.day + 7 * i, first.hour, first.minute)]));
   }
 
   Future<void> _send() async {
     if (!_form.currentState!.validate()) return;
-    if (_start == null) {
+    if (_starts.isEmpty) {
       showError(context, 'Choisis la date et l’heure du cours.');
       return;
     }
@@ -542,7 +640,7 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
         'title': _title.text.trim(),
         'kind': _kind,
         'description': _description.text.trim(),
-        'startsAt': _start!.millisecondsSinceEpoch,
+        'sessions': [for (final d in _starts) d.millisecondsSinceEpoch],
         'durationMin': _durationMin,
         'seats': _seatCount,
         if (_paid) ...{'payerName': _name.text.trim(), 'payerPhone': _phone.text.trim(), 'reference': _ref.text.trim()},
@@ -563,7 +661,8 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final seats = _seatCount;
-    final total = seats == null ? null : seats * _seatPrice;
+    final n = math.max(_starts.length, 1);
+    final total = seats == null ? null : seats * _seatPrice * n;
     final payment = _o['payment'] as String?;
     final durations = [for (var m = 30; m <= _maxHours * 60; m += m < 120 ? 30 : 60) m];
     if (!durations.contains(_durationMin)) _durationMin = durations.contains(120) ? 120 : durations.last;
@@ -595,13 +694,29 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
             maxLines: 4,
             decoration: const InputDecoration(labelText: 'Description (facultatif)'),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event_outlined),
-            title: Text(_start == null ? 'Choisir la date et l’heure' : _when(_start!.millisecondsSinceEpoch)),
-            trailing: const Icon(Icons.edit_calendar_outlined),
-            onTap: _pickDate,
-          ),
+          Text(_starts.length > 1 ? '${_starts.length} séances (même code, mêmes participants)' : 'Date du cours',
+              style: text.titleSmall),
+          for (var i = 0; i < _starts.length; i++)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(radius: 14, child: Text('${i + 1}', style: const TextStyle(fontSize: 12))),
+              title: Text(_when(_starts[i].millisecondsSinceEpoch)),
+              onTap: () => _pickDate(i),
+              trailing: IconButton(
+                tooltip: 'Retirer cette séance',
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(() => _starts.removeAt(i)),
+              ),
+            ),
+          Wrap(spacing: 8, children: [
+            TextButton.icon(
+              onPressed: _starts.length < _maxSessions ? () => _pickDate() : null,
+              icon: const Icon(Icons.event_outlined),
+              label: Text(_starts.isEmpty ? 'Choisir la date et l’heure' : 'Ajouter une séance'),
+            ),
+            if (_starts.isNotEmpty)
+              TextButton.icon(onPressed: _repeatWeekly, icon: const Icon(Icons.repeat_rounded), label: const Text('Chaque semaine…')),
+          ]),
           Row(children: [
             const Icon(Icons.timer_outlined),
             const SizedBox(width: 16),
@@ -636,7 +751,7 @@ class _ClassroomRequestScreenState extends State<ClassroomRequestScreen> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Prix de la location', style: text.titleSmall),
                 Text(total == null ? '—' : _money(total), style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
-                if (seats != null) Text('$seats places × ${_money(_seatPrice)}'),
+                if (seats != null) Text('$seats places × ${_money(_seatPrice)}${n > 1 ? ' × $n séances' : ''}'),
                 if (!_paid)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -693,6 +808,7 @@ class ClassroomAttendanceSheet extends StatefulWidget {
 
 class _ClassroomAttendanceSheetState extends State<ClassroomAttendanceSheet> {
   Map<String, dynamic>? _room;
+  int? _session; // début de la séance affichée
   List<Map<String, dynamic>> _list = [];
   Object? _error;
 
@@ -704,10 +820,11 @@ class _ClassroomAttendanceSheetState extends State<ClassroomAttendanceSheet> {
 
   Future<void> _load() async {
     try {
-      final r = await AppScope.read(context).classroom(widget.classroomId);
+      final r = await AppScope.read(context).classroom(widget.classroomId, session: _session);
       if (!mounted) return;
       setState(() {
         _room = Map<String, dynamic>.from(r['room'] as Map);
+        _session = (r['session'] as num?)?.toInt();
         _list = [for (final m in (r['attendance'] as List? ?? const [])) Map<String, dynamic>.from(m as Map)];
         _error = null;
       });
@@ -760,6 +877,24 @@ class _ClassroomAttendanceSheetState extends State<ClassroomAttendanceSheet> {
               IconButton(tooltip: 'Actualiser', icon: const Icon(Icons.refresh), onPressed: _load),
             ]),
           ),
+          if (_room != null && _sessionsOf(_room!).length > 1)
+            SizedBox(
+              height: 44,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+                for (final (i, s) in _sessionsOf(_room!).indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text('Séance ${i + 1} · ${_short(s)}'),
+                      selected: s == _session,
+                      onSelected: (_) {
+                        setState(() => _session = s);
+                        _load();
+                      },
+                    ),
+                  ),
+              ]),
+            ),
           if (_error != null) Padding(padding: const EdgeInsets.all(16), child: Text('$_error')),
           if (_error == null && _room != null && _list.isEmpty)
             const Padding(
@@ -787,9 +922,9 @@ class _ClassroomAttendanceSheetState extends State<ClassroomAttendanceSheet> {
                     ),
                   ]),
                   title: Text(m['name'] as String? ?? ''),
-                  subtitle: Text(m['firstSeen'] == null
-                      ? 'Inscrit · pas encore venu'
-                      : '${m['present'] == true ? 'Présent' : 'Parti'} · arrivé à ${_hour(m['firstSeen'] as int)} · ${m['minutes']} min dans la salle'),
+                  subtitle: Text('${m['firstSeen'] == null ? 'Pas venu à cette séance' : '${m['present'] == true ? 'Présent' : 'Parti'} · arrivé à ${_hour(m['firstSeen'] as int)} · ${m['minutes']} min'}'
+                      '${_room != null && _sessionsOf(_room!).length > 1 ? '\nVenu à ${m['sessionsAttended'] ?? 0} / ${_sessionsOf(_room!).length} séances' : ''}'),
+                  isThreeLine: _room != null && _sessionsOf(_room!).length > 1,
                   trailing: IconButton(
                     tooltip: 'Retirer',
                     icon: const Icon(Icons.person_remove_outlined),
@@ -850,6 +985,7 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
     final min = TextEditingController(text: '${d['minSeats']}');
     final max = TextEditingController(text: '${d['maxSeats']}');
     final hours = TextEditingController(text: '${d['maxHours']}');
+    final sessions = TextEditingController(text: '${d['maxSessions'] ?? 20}');
     int? n(TextEditingController c) => int.tryParse(c.text.replaceAll(RegExp(r'\s'), ''));
     final ok = await showDialog<bool>(
       context: context,
@@ -867,6 +1003,10 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Places au maximum', helperText: 'Selon la puissance du serveur LiveKit')),
             TextField(controller: hours, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Durée maximum', suffixText: 'heures')),
+            TextField(
+                controller: sessions,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Séances au maximum par salle', helperText: 'Prix = places × prix par place × séances')),
           ]),
         ),
         actions: [
@@ -881,6 +1021,7 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
       if (n(min) != null) 'minSeats': n(min),
       if (n(max) != null) 'maxSeats': n(max),
       if (n(hours) != null) 'maxHours': n(hours),
+      if (n(sessions) != null) 'maxSessions': n(sessions),
     });
   }
 
@@ -932,7 +1073,7 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
                 ListTile(
                   leading: const Icon(Icons.sell_outlined),
                   title: Text('${_money(d['seatPrice'] as num)} par place'),
-                  subtitle: Text('De ${d['minSeats']} à ${d['maxSeats']} places · ${d['maxHours']} h au maximum'),
+                  subtitle: Text('De ${d['minSeats']} à ${d['maxSeats']} places · ${d['maxHours']} h et ${d['maxSessions'] ?? 20} séances au maximum'),
                   trailing: const Icon(Icons.edit_outlined),
                   onTap: _editSettings,
                 ),
@@ -966,7 +1107,7 @@ class _OwnerClassroomsScreenState extends State<OwnerClassroomsScreen> {
                         ]),
                         const SizedBox(height: 4),
                         Text('${_kind(r)} de ${r['ownerName']} (@${r['ownerUsername'] ?? '?'})\n'
-                            '${_when(r['startsAt'] as int)} · ${_duration(r['durationMin'] as int)}\n'
+                            '${_schedule(r)}\n'
                             '${r['seats']} places (${r['registered']} inscrits) · ${r['price']}'
                             '${r['payerPhone'] != null ? '\nPayé par ${r['payerName']} · ${r['payerPhone']}${r['reference'] != null ? ' · réf. ${r['reference']}' : ''}' : ''}'
                             '${r['code'] != null ? '\nCode : ${r['code']}' : ''}'),

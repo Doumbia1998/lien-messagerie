@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.repeat_rounded, 'Plusieurs séances dans une même salle',
+        'Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d’accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.'),
+  ]),
   NewsRelease('1.26.2', [
     NewsItem(Icons.copy_rounded, 'Copier un message',
         'Appuie longuement sur un message puis touche l’icône Copier. Tu peux copier plusieurs messages d’un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n’en copier qu’un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.'),
@@ -204,6 +208,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.repeat_rounded, 'Séances multiples des salles',
+        'Colonne classrooms.sessions (débuts en JSON, l’ancienne starts_at = première séance) et table classroom_attendance (présence par séance). Prix = places × prix par place × séances ; réglage « séances au maximum » (20 par défaut). Ouverture possible une heure avant chaque séance ; le Live se ferme 15 min après la fin de la séance en cours. PUT /schedule prend la liste complète (même nombre, séances finies inchangées). GET /api/classrooms/:id?session= donne la présence d’une séance. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.2', [
     NewsItem(Icons.copy_outlined, 'Copier-coller et appli en français',
         'Bouton Copier dans la barre de sélection des messages (texte ou légende ; plusieurs messages au format « [date heure] Nom : texte »), et feuille « Sélectionner le texte » (SelectableText). MaterialApp en locale fr avec GlobalMaterialLocalizations.delegates (Material, Cupertino, Widgets) : barre Copier/Coller, boutons des boîtes de dialogue et calendriers en français. <html lang="fr"> sur la version web. Faire Redeploy dans Coolify.'),
