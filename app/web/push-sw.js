@@ -7,6 +7,7 @@ const TEXTS = {
   missed: { title: 'Appel manqué', body: 'Quelqu’un t’a appelé sur Axis Free : touche pour voir qui', tag: 'axis-call' },
   owner: { title: 'Axis Free', body: 'Nouvelle demande d’achat de stockage : touche pour valider', tag: 'axis-owner' },
   message: { title: 'Axis Free', body: 'Nouveau message', tag: 'axis-message' },
+  cotisation: { title: 'Cotisation du grin', body: 'Baptême, mariage… : touche pour voir le rappel', tag: 'axis-cotisation' },
 };
 
 self.addEventListener('install', () => self.skipWaiting());

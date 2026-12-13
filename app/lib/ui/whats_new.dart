@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.32.0', [
+    NewsItem(Icons.volunteer_activism_rounded, 'Cotisations du grin',
+        'Baptême, mariage, décès… Dans un groupe, touche ⋮ > « Cotisations » puis « Nouvelle cotisation » : choisis pour qui, le jour, et le montant par personne (ou libre). Tout le groupe est prévenu. Celui qui ramasse l’argent coche qui a cotisé : l’appli calcule le total et ce qui reste, et peut rappeler ceux qui n’ont pas encore payé. Chacun reçoit un rappel 3 jours avant s’il n’a pas cotisé, puis la veille et le jour de l’événement.'),
+  ]),
   NewsRelease('1.31.0', [
     NewsItem(Icons.chat_bubble_rounded, 'Voir quand on t’écrit',
         'Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».'),
@@ -227,6 +231,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.32.0', [
+    NewsItem(Icons.volunteer_activism_outlined, 'Cotisations du grin',
+        'Nouveau module server/src/cotisations.ts : tables cotisations (groupe, type, titre, bénéficiaire, collecteur, date, montant conseillé, statut, rappels envoyés) et cotisation_payments (qui, combien, noté par qui). Données en clair sur le serveur (nécessaire pour les calculs et les rappels), messages toujours chiffrés. Routes /api/conversations/:id/cotisations, /api/cotisations (+ /:id, /payments/:userId, /remind une fois par heure, /close). Rappels automatiques chaque minute : 3 jours avant (non-payés), veille et 3 h avant (tout le groupe). Événement « cotisation » et nouveau réveil push « cotisation » (Android et Web Push). Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.31.0', [
     NewsItem(Icons.chat_bubble_outline_rounded, 'Indicateur « écrit… » / « enregistre un vocal… »',
         "Nouvelle trame WebSocket éphémère { type: 'typing', conv, state: typing | recording | idle } : le serveur vérifie que l'auteur est membre et la relaie aux autres membres connectés, sans file d'attente ni Firebase. L'appli renvoie l'état toutes les 3 s au plus pendant la saisie ou l'enregistrement ; chez le destinataire il s'efface après 6 s sans nouvelle ou dès qu'un message de cette personne arrive. Les anciennes versions ignorent la trame. Faire Redeploy dans Coolify."),

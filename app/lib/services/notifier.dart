@@ -159,6 +159,28 @@ class Notifier {
     }
   }
 
+  /// Cotisations du grin : annonce, rappel avant le jour de l'événement, cotisation reçue.
+  Future<void> showCotisation({required String id, required String title, required String body}) async {
+    if (!_ready) return;
+    try {
+      await _plugin.show(
+        id: (id.hashCode & 0x7ffffff) + 200000000,
+        title: title,
+        body: body,
+        payload: 'cotisation:$id',
+        notificationDetails: const NotificationDetails(
+            android: AndroidNotificationDetails('cotisations', 'Cotisations du grin',
+                channelDescription: 'Baptêmes, mariages… : annonces et rappels de cotisation',
+                importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder,
+                styleInformation: BigTextStyleInformation(''), icon: 'ic_stat_axis', color: brandAccent),
+            iOS: DarwinNotificationDetails(),
+            macOS: DarwinNotificationDetails()),
+      );
+    } catch (e) {
+      debugPrint('Notification de cotisation non affichée : $e');
+    }
+  }
+
   /// Espace de stockage presque plein ou plein.
   Future<void> showStorageAlert({required String title, required String body}) async {
     if (!_ready) return;

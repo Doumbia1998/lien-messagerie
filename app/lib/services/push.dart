@@ -103,6 +103,18 @@ Future<void> axisPushBackgroundHandler(RemoteMessage m) async {
             additionalFlags: Int32List.fromList([4])), // FLAG_INSISTENT : sonne jusqu'à ce qu'on la regarde
       ),
     );
+  } else if (m.data['type'] == 'cotisation') {
+    // Cotisation du grin (annonce ou rappel) : les détails s'affichent à l'ouverture.
+    await plugin.show(
+      id: 7,
+      title: appName,
+      body: 'Cotisation du grin : touche pour voir le rappel',
+      payload: 'cotisations',
+      notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails('cotisations', 'Cotisations du grin',
+              channelDescription: 'Baptêmes, mariages… : annonces et rappels de cotisation',
+              importance: Importance.high, priority: Priority.high, icon: 'ic_stat_axis', color: brandAccent)),
+    );
   } else {
     await plugin.show(
       id: 3,
@@ -130,7 +142,7 @@ class Push {
     }
   }
 
-  /// Réveils reçus pendant que l'appli est ouverte ou réduite (type : call, message, owner).
+  /// Réveils reçus pendant que l'appli est ouverte ou réduite (type : call, message, owner, cotisation).
   static Stream<String> get wakeUps =>
       pushSupported && Firebase.apps.isNotEmpty ? FirebaseMessaging.onMessage.map((m) => m.data['type']?.toString() ?? '') : const Stream.empty();
 

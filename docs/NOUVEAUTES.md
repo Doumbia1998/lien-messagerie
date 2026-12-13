@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.32.0
+
+- **Cotisations du grin** : Baptême, mariage, décès… Dans un groupe, touche ⋮ > « Cotisations » puis « Nouvelle cotisation » : choisis pour qui, le jour, et le montant par personne (ou libre). Tout le groupe est prévenu. Celui qui ramasse l'argent coche qui a cotisé : l'appli calcule le total et ce qui reste, et peut rappeler ceux qui n'ont pas encore payé. Chacun reçoit un rappel 3 jours avant s'il n'a pas cotisé, puis la veille et le jour de l'événement.
+
 ## 1.31.0
 
 - **Voir quand on t'écrit** : Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».

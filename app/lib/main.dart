@@ -8,6 +8,7 @@ import 'state/app_state.dart';
 import 'ui/app_lock_ui.dart';
 import 'ui/call_screen.dart';
 import 'ui/chat_screen.dart';
+import 'ui/cotisation_screens.dart';
 import 'ui/group_call_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/owner_screen.dart';
@@ -32,6 +33,11 @@ void main() {
       if (nav == null) return;
       nav.popUntil((r) => r.isFirst);
       nav.push(MaterialPageRoute(builder: (_) => const OwnerScreen(initialTab: 1)));
+    }
+    ..onOpenCotisation = (id) {
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(builder: (_) => id.isEmpty ? const CotisationsScreen() : CotisationDetailScreen(id: id)));
     }
     ..onOpenStorage = () {
       final nav = navigatorKey.currentState;

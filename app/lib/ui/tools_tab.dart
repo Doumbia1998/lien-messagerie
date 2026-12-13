@@ -16,6 +16,7 @@ import 'update_ui.dart';
 import 'wake_guide.dart';
 import 'wallpaper_screen.dart';
 import 'whats_new.dart';
+import 'cotisation_screens.dart';
 import 'scheduled_screens.dart';
 import 'profile_screen.dart';
 import 'scope.dart';
@@ -338,6 +339,13 @@ class _ToolsTabState extends State<ToolsTab> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const ChatsSettingsScreen())),
           )),
+      _Option(_Topic.chats, 'Cotisations du grin', 'cotisation cotiser grin bapteme mariage deces tontine argent rappel evenement', (ctx) => ListTile(
+            leading: const Icon(Icons.volunteer_activism_outlined),
+            title: const Text('Cotisations du grin'),
+            subtitle: const Text('Baptêmes, mariages… de tous tes groupes'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => const CotisationsScreen())),
+          )),
       _Option(_Topic.chats, 'Fond d’écran', 'fond ecran wallpaper arriere plan theme photo image couleur', (ctx) => ListTile(
             leading: const Icon(Icons.wallpaper),
             title: const Text('Fond d’écran'),
@@ -623,7 +631,7 @@ class _ToolsTabState extends State<ToolsTab> {
 enum _Topic {
   account(Icons.key_outlined, 'Compte', 'Mot de passe, numéro, nom et photo'),
   privacy(Icons.lock_outline, 'Confidentialité et sécurité', 'Chiffrement, verrouillage de l’appli'),
-  chats(Icons.chat_outlined, 'Discussions', 'Fond d’écran, taille du texte, sauvegarde, import WhatsApp'),
+  chats(Icons.chat_outlined, 'Discussions', 'Cotisations, fond d’écran, taille du texte, sauvegarde'),
   notifications(Icons.notifications_outlined, 'Notifications et appels', 'Sonnerie, appels appli fermée'),
   look(Icons.palette_outlined, 'Apparence', 'Mode sombre, style'),
   storage(Icons.cloud_outlined, 'Stockage et Cloud', 'Espace utilisé, sauvegarder, importer'),
