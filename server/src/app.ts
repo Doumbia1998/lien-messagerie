@@ -17,6 +17,7 @@ import { classroomsModule } from './classrooms.ts';
 import { resourcesModule } from './resources.ts';
 import { scheduledModule } from './scheduled.ts';
 import { followsModule } from './follows.ts';
+import { cotisationsModule } from './cotisations.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -193,7 +194,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const publicOrigin = () => (db.prepare("SELECT value FROM settings WHERE key = 'publicOrigin'").get() as { value: string } | undefined)?.value ?? 'mailto:admin@axis-free.app';
   const webPush = opts.webPush ?? new WebPushSender(vapid, publicOrigin);
 
-  async function wake(userId: string, type: 'message' | 'call' | 'owner' | 'missed', ttlSeconds = 3600): Promise<WakeResult> {
+  async function wake(userId: string, type: 'message' | 'call' | 'owner' | 'missed' | 'cotisation', ttlSeconds = 3600): Promise<WakeResult> {
     if (type === 'message') {
       if ((lastWake.get(userId) ?? 0) > now() - 5000) return 'sent'; // un réveil suffit pour une rafale
       lastWake.set(userId, now());
@@ -358,6 +359,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   const scheduleTimer = setInterval(() => { try { scheduled.releaseDue(); } catch { /* base fermée */ } }, opts.schedulerMs ?? 15_000);
   scheduleTimer.unref();
+
+  // Cotisations du grin (baptêmes, mariages…) : annonce au groupe, suivi de qui a cotisé, rappels avant le jour J.
+  const cotisations = cotisationsModule({
+    db, fail,
+    notify: (id, payload, wakeUp) => {
+      deliver(id, payload, false);
+      if (!wakeUp) return;
+      if (!sockets.get(id)?.size) void wake(id, 'cotisation');
+      else probe(id, () => void wake(id, 'cotisation'));
+    },
+  });
+  const cotisationTimer = setInterval(() => { try { cotisations.remindDue(); } catch { /* base fermée */ } }, opts.schedulerMs ?? 60_000);
+  cotisationTimer.unref();
 
   // Nom affiché : 1 à 40 caractères (lettres de toutes langues, espaces) ; vide = revenir au nom d'utilisateur.
   const setDisplayName = (userId: string, raw: unknown) => {
@@ -690,6 +704,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     classrooms.user(api);
     statuses.routes(api);
     scheduled.routes(api);
+    cotisations.routes(api);
     follows.routes(api);
 
     api.get('/api/me', async (req) => {
@@ -1143,6 +1158,6 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   }, heartbeatMs);
   heartbeat.unref();
 
-  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(scheduleTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });
+  app.addHook('onClose', async () => { clearInterval(purgeTimer); clearInterval(scheduleTimer); clearInterval(cotisationTimer); clearInterval(heartbeat); lives.close(); resources.close(); db.close(); });
   return app;
 }

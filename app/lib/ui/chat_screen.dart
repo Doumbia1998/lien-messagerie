@@ -22,6 +22,7 @@ import '../services/whatsapp_import.dart' show audioDurationMs, isWhatsAppSystem
 import '../state/app_state.dart';
 import 'business_screens.dart';
 import 'conversation_info_screen.dart';
+import 'cotisation_screens.dart';
 import 'media_viewer.dart';
 import 'scheduled_screens.dart';
 import 'scope.dart';
@@ -858,10 +859,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         if (v == 'info') {
                           Navigator.push(context, MaterialPageRoute(builder: (_) => ConversationInfoScreen(convId: conv.id)));
                         }
+                        if (v == 'cotisations') {
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => CotisationsScreen(convId: conv.id)));
+                        }
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'search', child: Text('Rechercher')),
-                        PopupMenuItem(value: 'info', child: Text('Infos de la discussion')),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'search', child: Text('Rechercher')),
+                        if (conv.isGroup) const PopupMenuItem(value: 'cotisations', child: Text('Cotisations (baptême, mariage…)')),
+                        const PopupMenuItem(value: 'info', child: Text('Infos de la discussion')),
                       ],
                     ),
                   ],

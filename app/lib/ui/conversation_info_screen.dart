@@ -9,6 +9,7 @@ import '../services/whatsapp_import.dart';
 import '../state/app_state.dart';
 import '../services/translator.dart';
 import 'business_screens.dart';
+import 'cotisation_screens.dart';
 import 'profile_screen.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
@@ -126,6 +127,14 @@ class ConversationInfoScreen extends StatelessWidget {
                 builder: (_) => BusinessProfileScreen(userId: c.other(state.myId!)!.id, username: c.other(state.myId!)!.username),
               ),
             ),
+          ),
+        if (c.isGroup)
+          ListTile(
+            leading: const Icon(Icons.volunteer_activism_outlined),
+            title: const Text('Cotisations du grin'),
+            subtitle: const Text('Baptêmes, mariages… : qui a cotisé, total, rappels'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CotisationsScreen(convId: c.id))),
           ),
         if (c.isGroup && admin && c.inviteCode != null)
           ListTile(

@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto/e2ee.dart';
 import '../config.dart';
 import '../services/api.dart';
+import '../services/cotisation_text.dart';
 import '../services/notifier.dart';
 import '../services/phone.dart';
 import '../services/push.dart';
@@ -747,6 +748,45 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  // ---------- cotisations du grin (baptêmes, mariages…) ----------
+  /// Augmente à chaque changement : les écrans des cotisations se rechargent.
+  int cotisationVersion = 0;
+  /// Notification de cotisation touchée : ouvre la fiche.
+  void Function(String id)? onOpenCotisation;
+  Future<List<Map<String, dynamic>>> groupCotisations(String convId) async =>
+      List<Map<String, dynamic>>.from((await api!.get('/api/conversations/$convId/cotisations') as List).map((e) => Map<String, dynamic>.from(e)));
+  Future<List<Map<String, dynamic>>> myCotisations() async =>
+      List<Map<String, dynamic>>.from((await api!.get('/api/cotisations') as List).map((e) => Map<String, dynamic>.from(e)));
+  Future<Map<String, dynamic>> cotisation(String id) async => Map<String, dynamic>.from(await api!.get('/api/cotisations/$id'));
+  Future<Map<String, dynamic>> createCotisation(String convId, Map<String, dynamic> body) async {
+    final c = Map<String, dynamic>.from(await api!.post('/api/conversations/$convId/cotisations', body));
+    cotisationVersion++;
+    notifyListeners();
+    return c;
+  }
+  Future<Map<String, dynamic>> updateCotisation(String id, Map<String, dynamic> changes) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/cotisations/$id', changes));
+  Future<Map<String, dynamic>> markCotisationPaid(String id, String userId, int amount) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/cotisations/$id/payments/$userId', {'amount': amount}));
+  Future<Map<String, dynamic>> unmarkCotisationPaid(String id, String userId) async =>
+      Map<String, dynamic>.from(await api!.delete('/api/cotisations/$id/payments/$userId'));
+  /// Relance ceux qui n'ont pas encore cotisé ; renvoie combien ont été prévenus.
+  Future<int> remindCotisation(String id) async => ((await api!.post('/api/cotisations/$id/remind'))['reminded'] as num).toInt();
+  Future<Map<String, dynamic>> closeCotisation(String id, {bool reopen = false}) async =>
+      Map<String, dynamic>.from(await api!.post('/api/cotisations/$id/close', {'reopen': reopen}));
+  Future<void> cancelCotisation(String id) async {
+    await api!.delete('/api/cotisations/$id');
+    cotisationVersion++;
+    notifyListeners();
+  }
+
+  Future<void> _onCotisationEvent(Map<String, dynamic> p) async {
+    cotisationVersion++;
+    notifyListeners();
+    final n = cotisationNotice(p);
+    if (n != null) await notifier.showCotisation(id: p['id'] as String, title: n.title, body: n.body);
+  }
+
   Future<void> _onLiveEvent(Map<String, dynamic> p) async {
     if (p['action'] == 'start' && p['classroomId'] != null) {
       await notifier.showLive(
@@ -1085,6 +1125,8 @@ class AppState extends ChangeNotifier {
         liveStage.add(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'live-full') {
         liveFull.value = Map<String, dynamic>.from(payload);
+      } else if (payload['kind'] == 'cotisation') {
+        await _onCotisationEvent(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'classroom') {
         await _onClassroomEvent(Map<String, dynamic>.from(payload));
       } else if (payload['kind'] == 'live-offer') {
@@ -1636,6 +1678,10 @@ class AppState extends ChangeNotifier {
       onOpenOwner?.call();
     } else if (payload == 'storage') {
       onOpenStorage?.call();
+    } else if (payload.startsWith('cotisation:')) {
+      onOpenCotisation?.call(payload.substring(11));
+    } else if (payload == 'cotisations') {
+      onOpenCotisation?.call('');
     } else if (payload == 'lives') {
       tab.value = 1; // onglet Story : Lives en cours
     }
