@@ -156,7 +156,8 @@ class _ToolsTabState extends State<ToolsTab> {
     final state = AppScope.read(context);
     // iPhone dans Safari : l'autorisation n'existe qu'une fois Axis Free ajoutée à l'écran d'accueil.
     if (kIsWeb && state.webPushStatus == 'ios-install') {
-      showError(context, (await state.enableWebPush())!);
+      final err = await state.enableWebPush();
+      if (mounted) showError(context, err!);
       return;
     }
     final ok = await state.notifier.requestPermission();
