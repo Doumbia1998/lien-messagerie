@@ -32,6 +32,11 @@ class NewsRelease {
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.group_add_rounded, 'Ajouter des membres à un groupe',
+        'Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d’utilisateur ou un numéro. Tu peux aussi partager le code d’invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».'),
+    NewsItem(Icons.info_outline_rounded, 'Qui arrive, qui part',
+        'Comme sur WhatsApp, une ligne s’affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».'),
+  ]),
     NewsItem(Icons.repeat_rounded, 'Plusieurs séances dans une même salle',
         'Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d’accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.'),
   ]),
@@ -209,6 +214,9 @@ const newsReleases = [
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.group_add_outlined, 'Ajout de membres réparé + lignes d’événements de groupe',
+        'POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d’un coup), trouve le compte par nom d’utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s’il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d’invitation collé en entier et ne renotifie pas un membre déjà présent. L’événement conv porte maintenant targets, names, groupName, ts et eid : l’appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.'),
+  ]),
     NewsItem(Icons.repeat_rounded, 'Séances multiples des salles',
         'Colonne classrooms.sessions (débuts en JSON, l’ancienne starts_at = première séance) et table classroom_attendance (présence par séance). Prix = places × prix par place × séances ; réglage « séances au maximum » (20 par défaut). Ouverture possible une heure avant chaque séance ; le Live se ferme 15 min après la fin de la séance en cours. PUT /schedule prend la liste complète (même nombre, séances finies inchangées). GET /api/classrooms/:id?session= donne la présence d’une séance. Faire Redeploy dans Coolify.'),
   ]),

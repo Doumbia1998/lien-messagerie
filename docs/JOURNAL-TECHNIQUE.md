@@ -4,6 +4,8 @@
 
 ## 1.27.0
 
+- **Ajout de membres réparé + lignes d'événements de groupe** : POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d'un coup), trouve le compte par nom d'utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s'il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d'invitation collé en entier et ne renotifie pas un membre déjà présent. L'événement conv porte maintenant targets, names, groupName, ts et eid : l'appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.
+
 - **Séances multiples des salles** : Colonne classrooms.sessions (débuts en JSON, l'ancienne starts_at = première séance) et table classroom_attendance (présence par séance). Prix = places × prix par place × séances ; réglage « séances au maximum » (20 par défaut). Ouverture possible une heure avant chaque séance ; le Live se ferme 15 min après la fin de la séance en cours. PUT /schedule prend la liste complète (même nombre, séances finies inchangées). GET /api/classrooms/:id?session= donne la présence d'une séance. Faire Redeploy dans Coolify.
 
 ## 1.26.2

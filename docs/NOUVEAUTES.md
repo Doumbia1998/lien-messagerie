@@ -7,6 +7,9 @@
 
 ## 1.27.0
 
+- **Ajouter des membres à un groupe** : Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d'utilisateur ou un numéro. Tu peux aussi partager le code d'invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».
+- **Qui arrive, qui part** : Comme sur WhatsApp, une ligne s'affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».
+
 - **Plusieurs séances dans une même salle** : Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d'accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.
 
 ## 1.26.2

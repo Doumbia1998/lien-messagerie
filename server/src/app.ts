@@ -381,9 +381,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     else probe(to, () => void wake(to, 'missed'));
   }
 
-  function notifyConvChange(convId: string, extraRecipients: string[] = [], action = 'updated', actor?: string) {
+  // Changement d'une discussion : chaque membre recharge sa liste. Pour un groupe, « targets » et « names »
+  // permettent à l'appli d'afficher une ligne comme WhatsApp (« Awa a ajouté Moussa », « Ali a quitté le groupe »).
+  function notifyConvChange(convId: string, extraRecipients: string[] = [], action = 'updated', actor?: string, targets: string[] = []) {
     const ids = new Set<string>([...(q.members.all(convId) as any[]).map((m) => m.id), ...extraRecipients]);
-    for (const id of ids) deliver(id, { kind: 'conv', action, convId, actor });
+    const names: Record<string, string> = {};
+    for (const uid of new Set([actor, ...targets].filter(Boolean) as string[])) {
+      const u = q.userById.get(uid) as UserRow | undefined;
+      if (u) names[uid] = u.display_name || u.username;
+    }
+    const conv = q.conv.get(convId) as ConvRow | undefined;
+    const payload = { kind: 'conv', action, convId, actor, targets, names, groupName: conv?.name ?? null, ts: now(), eid: randomUUID() };
+    for (const id of ids) deliver(id, payload);
+  }
+
+  /** Retrouve un compte par nom d'utilisateur (majuscules indifférentes), sinon par nom affiché s'il est unique. */
+  function findUser(raw: unknown): UserRow | undefined {
+    const name = String(raw ?? '').trim().replace(/^@/, '');
+    if (!name) return undefined;
+    const byName = q.userByName.get(name) as UserRow | undefined;
+    if (byName) return byName;
+    const rows = db.prepare('SELECT * FROM users WHERE display_name = ? COLLATE NOCASE LIMIT 2').all(name) as unknown as UserRow[];
+    return rows.length === 1 ? rows[0] : undefined;
   }
 
   // ---------- authentification ----------
@@ -805,25 +824,43 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       if (b.type === 'group') {
         const name = String(b.name ?? '').trim();
         if (!name || name.length > 64) fail(400, 'nom de groupe requis (64 caractères max)');
-        const others = (b.members ?? []).map((n) => q.userByName.get(n) as UserRow | undefined);
+        const others = (b.members ?? []).map((n) => findUser(n));
         if (others.some((u) => !u)) fail(400, 'un des membres est inconnu');
         const id = randomUUID();
         db.prepare('INSERT INTO conversations (id, type, name, invite_code, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, 'group', name, token(9), me, now());
         q.addMember.run(id, me, 'admin', now());
         for (const u of others) if (u!.id !== me) q.addMember.run(id, u!.id, 'member', now());
-        notifyConvChange(id, [], 'created', me);
+        notifyConvChange(id, [], 'created', me, others.map((u) => u!.id).filter((x) => x !== me));
         return convView(q.conv.get(id) as unknown as ConvRow, me);
       }
       return fail(400, 'type de conversation invalide');
     });
 
+    // Ajout d'un ou plusieurs membres (nom d'utilisateur ou nom affiché) par un administrateur du groupe.
     api.post('/api/conversations/:id/members', async (req) => {
       const { conv, role } = requireMember((req.params as any).id, req.userId!);
       if (conv.type !== 'group' || role !== 'admin') fail(403, 'seul un administrateur du groupe peut ajouter des membres');
-      const u = q.userByName.get((req.body as any)?.username ?? '') as UserRow | undefined;
-      if (!u) fail(404, 'utilisateur inconnu');
-      q.addMember.run(conv.id, u!.id, 'member', now());
-      notifyConvChange(conv.id, [], 'member_added', req.userId);
+      const b = (req.body ?? {}) as { username?: string; usernames?: string[]; userIds?: string[] };
+      const wanted: UserRow[] = [];
+      for (const n of [...(b.username ? [b.username] : []), ...(Array.isArray(b.usernames) ? b.usernames : [])]) {
+        const u = findUser(n);
+        if (!u) fail(404, `utilisateur inconnu : « ${String(n).trim()} ». Vérifie son nom d’utilisateur (Outils > Mon profil).`);
+        wanted.push(u!);
+      }
+      for (const id of Array.isArray(b.userIds) ? b.userIds : []) {
+        const u = q.userById.get(String(id)) as UserRow | undefined;
+        if (!u) fail(404, 'utilisateur inconnu');
+        wanted.push(u!);
+      }
+      if (!wanted.length) fail(400, 'choisis au moins une personne à ajouter');
+      const added: string[] = [];
+      for (const u of wanted) {
+        if (added.includes(u.id) || q.member.get(conv.id, u.id)) continue;
+        q.addMember.run(conv.id, u.id, 'member', now());
+        added.push(u.id);
+      }
+      if (!added.length) fail(409, wanted.length === 1 ? `${wanted[0].display_name || wanted[0].username} est déjà dans le groupe` : 'ces personnes sont déjà dans le groupe');
+      notifyConvChange(conv.id, [], 'member_added', req.userId, added);
       return convView(conv, req.userId!);
     });
 
@@ -831,8 +868,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const { id, userId } = req.params as { id: string; userId: string };
       const { conv, role } = requireMember(id, req.userId!);
       if (conv.type !== 'group' || role !== 'admin') fail(403, 'seul un administrateur du groupe peut retirer des membres');
+      if (!q.member.get(id, userId)) fail(404, 'cette personne n’est plus dans le groupe');
       q.removeMember.run(id, userId);
-      notifyConvChange(id, [userId], 'member_removed', req.userId);
+      notifyConvChange(id, [userId], 'member_removed', req.userId, [userId]);
       return convView(conv, req.userId!);
     });
 
@@ -844,11 +882,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     });
 
     api.post('/api/conversations/join', async (req) => {
-      const code = String((req.body as any)?.code ?? '');
+      // Code seul ou message d'invitation collé en entier : on garde le code.
+      const raw = String((req.body as any)?.code ?? '').trim();
+      const code = /(?:code[^:]*:|group=)\s*([A-Za-z0-9_-]{6,32})/i.exec(raw)?.[1] ?? raw;
       const conv = db.prepare("SELECT * FROM conversations WHERE invite_code = ? AND type = 'group'").get(code) as ConvRow | undefined;
-      if (!code || !conv) fail(404, 'lien d’invitation invalide');
-      q.addMember.run(conv!.id, req.userId!, 'member', now());
-      notifyConvChange(conv!.id, [], 'member_joined', req.userId);
+      if (!code || !conv) fail(404, 'code d’invitation invalide ou remplacé par un nouveau code');
+      if (!q.member.get(conv!.id, req.userId!)) {
+        q.addMember.run(conv!.id, req.userId!, 'member', now());
+        notifyConvChange(conv!.id, [], 'member_joined', req.userId, [req.userId!]);
+      }
       return convView(conv!, req.userId!);
     });
 
@@ -862,7 +904,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       } else if (role === 'admin' && !rest.some((m) => m.role === 'admin')) {
         db.prepare("UPDATE members SET role = 'admin' WHERE conv_id = ? AND user_id = ?").run(conv.id, rest[0].id);
       }
-      if (rest.length) notifyConvChange(conv.id, [req.userId!], 'member_left', req.userId);
+      if (rest.length) notifyConvChange(conv.id, [req.userId!], 'member_left', req.userId, [req.userId!]);
       return { ok: true };
     });
 

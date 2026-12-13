@@ -2,8 +2,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../services/phone.dart';
 import '../services/whatsapp_import.dart';
+import '../state/app_state.dart';
 import '../services/translator.dart';
 import 'business_screens.dart';
 import 'scope.dart';
@@ -121,6 +124,14 @@ class ConversationInfoScreen extends StatelessWidget {
             subtitle: SelectableText(c.inviteCode!),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
+                tooltip: 'Partager',
+                icon: const Icon(Icons.share_outlined),
+                onPressed: () => SharePlus.instance.share(ShareParams(
+                    subject: 'Rejoins le groupe ${c.name ?? ''}',
+                    text: 'Rejoins le groupe « ${c.name ?? 'Groupe'} » sur Axis Free : ouvre l’appli, menu ⋮ > « Rejoindre un groupe », '
+                        'puis colle ce message ou ce code.\nCode du groupe : ${c.inviteCode}')),
+              ),
+              IconButton(
                 tooltip: 'Copier',
                 icon: const Icon(Icons.copy),
                 onPressed: () {
@@ -137,11 +148,9 @@ class ConversationInfoScreen extends StatelessWidget {
         if (c.isGroup && admin)
           ListTile(
             leading: const Icon(Icons.person_add),
-            title: const Text('Ajouter un membre'),
-            onTap: () async {
-              final name = await askText(context, title: 'Ajouter un membre', label: 'Nom d’utilisateur', action: 'Ajouter');
-              if (name != null && name.trim().isNotEmpty && context.mounted) await _guard(context, () => state.addMember(c.id, name));
-            },
+            title: const Text('Ajouter des membres'),
+            subtitle: const Text('Choisis dans tes contacts, ou tape un nom ou un numéro'),
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AddMembersScreen(convId: c.id))),
           ),
         const Divider(),
         Padding(
@@ -261,5 +270,129 @@ Future<bool> runWhatsAppImport(BuildContext context, String convId, WaExport ex,
       }
     }
     return false;
+  }
+}
+
+/// Ajouter des membres à un groupe, comme WhatsApp : on coche des contacts (personnes de mes autres
+/// discussions), ou on tape un nom d'utilisateur, un nom affiché ou un numéro de téléphone.
+class AddMembersScreen extends StatefulWidget {
+  final String convId;
+  const AddMembersScreen({super.key, required this.convId});
+  @override
+  State<AddMembersScreen> createState() => _AddMembersScreenState();
+}
+
+class _AddMembersScreenState extends State<AddMembersScreen> {
+  final _search = TextEditingController();
+  final _picked = <String>{};
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _add({String? typed}) async {
+    final state = AppScope.read(context);
+    setState(() => _busy = true);
+    try {
+      await state.addMembers(widget.convId, userIds: _picked.toList(), usernames: [if (typed != null) typed]);
+      if (!mounted) return;
+      final n = _picked.length + (typed == null ? 0 : 1);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n > 1 ? '$n membres ajoutés' : 'Membre ajouté')));
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = AppScope.of(context);
+    final c = state.conv(widget.convId);
+    final cs = Theme.of(context).colorScheme;
+    if (c == null) return Scaffold(appBar: AppBar(), body: const Center(child: Text('Groupe introuvable')));
+    final inGroup = {for (final m in c.members) m.id};
+    // Contacts : toutes les personnes de mes discussions qui ne sont pas encore dans ce groupe.
+    final contacts = <String, Member>{};
+    for (final other in state.conversations) {
+      for (final m in other.members) {
+        if (m.id != state.myId && !inGroup.contains(m.id)) contacts.putIfAbsent(m.id, () => m);
+      }
+    }
+    final q = _search.text.trim().toLowerCase();
+    final list = contacts.values
+        .where((m) => q.isEmpty || m.name.toLowerCase().contains(q) || m.username.toLowerCase().contains(q))
+        .toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final typed = _search.text.trim();
+    final exact = list.any((m) => m.username.toLowerCase() == q || m.name.toLowerCase() == q);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_picked.isEmpty ? 'Ajouter des membres' : '${_picked.length} sélectionné${_picked.length > 1 ? 's' : ''}'),
+      ),
+      floatingActionButton: _picked.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _busy ? null : () => _add(),
+              icon: _busy
+                  ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.check),
+              label: const Text('Ajouter'),
+            ),
+      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: TextField(
+            controller: _search,
+            autofocus: contacts.isEmpty,
+            decoration: const InputDecoration(
+              labelText: 'Rechercher un contact, un nom d’utilisateur ou un numéro',
+              hintText: 'moussa  ou  +223 74 74 57 58',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (v) => v.trim().isEmpty || _busy || exact ? null : _add(typed: v.trim()),
+          ),
+        ),
+        if (typed.isNotEmpty && !exact)
+          ListTile(
+            leading: CircleAvatar(backgroundColor: cs.primaryContainer, child: Icon(looksLikePhone(typed) ? Icons.phone : Icons.person_search)),
+            title: Text('Ajouter « $typed »'),
+            subtitle: Text(looksLikePhone(typed) ? 'Par numéro de téléphone' : 'Par nom d’utilisateur ou nom affiché'),
+            onTap: _busy ? null : () => _add(typed: typed),
+          ),
+        if (contacts.isEmpty && typed.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+                'Tape le nom d’utilisateur ou le numéro de la personne. Tu peux aussi lui partager le code d’invitation du groupe depuis l’écran précédent.',
+                style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+        if (list.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text('Mes contacts', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+          ),
+        for (final m in list)
+          CheckboxListTile(
+            value: _picked.contains(m.id),
+            onChanged: _busy ? null : (v) => setState(() => v == true ? _picked.add(m.id) : _picked.remove(m.id)),
+            secondary: Avatar(m.name, userId: m.id),
+            title: Text(m.business ?? m.name),
+            subtitle: Text('@${m.username}'),
+          ),
+        if (c.members.isNotEmpty) ...[
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Text('Déjà dans le groupe : ${c.members.length}', style: TextStyle(color: cs.onSurfaceVariant)),
+          ),
+        ],
+      ]),
+    );
   }
 }

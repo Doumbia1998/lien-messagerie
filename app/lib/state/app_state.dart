@@ -1054,6 +1054,7 @@ class AppState extends ChangeNotifier {
         await _onMissedCall(payload);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+        await _addGroupEventLine(payload);
       } else if (payload['kind'] == 'status') {
         _scheduleStatusRefresh();
       } else if (payload['kind'] == 'storage-request') {
@@ -1283,9 +1284,43 @@ class AppState extends ChangeNotifier {
     return c;
   }
 
-  Future<void> addMember(String convId, String username) async {
-    await api!.post('/api/conversations/$convId/members', {'username': username.trim()});
+  Future<void> addMember(String convId, String username) => addMembers(convId, usernames: [username]);
+
+  /// Ajoute des membres à un groupe : par identifiant (contacts choisis dans la liste) ou par nom
+  /// d'utilisateur / nom affiché / numéro de téléphone tapé.
+  Future<void> addMembers(String convId, {List<String> userIds = const [], List<String> usernames = const []}) async {
+    final ids = [...userIds];
+    final names = <String>[];
+    for (final raw in usernames.map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+      if (looksLikePhone(raw)) {
+        final e164 = normalizePhone(raw);
+        if (e164 == null) throw ApiException(400, 'Numéro de téléphone invalide : $raw');
+        final found = await lookupPhones([e164]);
+        if (found.isEmpty) throw ApiException(404, 'Aucun compte Axis Free avec le numéro $e164');
+        ids.add(found.values.first['id'] as String);
+      } else {
+        names.add(raw);
+      }
+    }
+    await api!.post('/api/conversations/$convId/members', {'userIds': ids, 'usernames': names});
     await refreshConversations();
+  }
+
+  /// Ligne d'information dans un groupe, comme WhatsApp : « Awa a ajouté Moussa », « Issa a rejoint le groupe »…
+  /// Créée sur l'appareil à partir de l'événement du serveur (une seule fois grâce à son identifiant).
+  Future<void> _addGroupEventLine(Map<String, dynamic> p) async {
+    final convId = p['convId'] as String?;
+    final eid = p['eid'] as String?;
+    final c = convId == null ? null : conv(convId);
+    if (c == null || !c.isGroup || eid == null) return;
+    final text = groupEventText(p, myId);
+    if (text == null) return;
+    final actor = p['actor'] as String? ?? '';
+    await _append(ChatMessage(
+        id: 'sys-$eid', convId: c.id, senderId: actor, senderName: '', ts: (p['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        content: {'type': 'system', 'text': text, 'event': p['action']}));
+    conversations.sort((a, b) => lastTs(b).compareTo(lastTs(a)));
+    notifyListeners();
   }
 
   Future<void> removeMember(String convId, String userId) async {
@@ -2079,4 +2114,39 @@ class AppState extends ChangeNotifier {
     _lifecycle?.dispose();
     super.dispose();
   }
+}
+
+/// Texte de la ligne d'information d'un groupe (membre ajouté, arrivé, parti, retiré, groupe créé).
+String? groupEventText(Map<String, dynamic> p, String? myId) {
+  final actor = p['actor'] as String?;
+  final targets = [for (final t in (p['targets'] as List? ?? const [])) t as String];
+  final names = Map<String, dynamic>.from(p['names'] as Map? ?? const {});
+  String name(String? id) => '${names[id] ?? 'Quelqu’un'}';
+  String list(List<String> ids) {
+    final n = ids.map(name).toList();
+    if (n.length <= 1) return n.join();
+    return '${n.sublist(0, n.length - 1).join(', ')} et ${n.last}';
+  }
+
+  final me = actor != null && actor == myId;
+  final others = targets.where((t) => t != myId).toList();
+  final mine = targets.contains(myId);
+  switch (p['action']) {
+    case 'created':
+      final g = p['groupName'] == null ? 'le groupe' : 'le groupe « ${p['groupName']} »';
+      if (me) return 'Vous avez créé $g';
+      return mine ? '${name(actor)} a créé $g et vous a ajouté' : '${name(actor)} a créé $g';
+    case 'member_added':
+      if (me) return others.isEmpty ? null : 'Vous avez ajouté ${list(others)}';
+      if (mine) return others.isEmpty ? '${name(actor)} vous a ajouté' : '${name(actor)} vous a ajouté, ainsi que ${list(others)}';
+      return '${name(actor)} a ajouté ${list(others)}';
+    case 'member_joined':
+      return me ? 'Vous avez rejoint le groupe avec le code d’invitation' : '${name(actor)} a rejoint le groupe avec le code d’invitation';
+    case 'member_left':
+      return me ? null : '${name(actor)} a quitté le groupe';
+    case 'member_removed':
+      if (mine) return null; // le groupe disparaît de ma liste
+      return me ? 'Vous avez retiré ${list(others)}' : '${name(actor)} a retiré ${list(others)}';
+  }
+  return null;
 }
