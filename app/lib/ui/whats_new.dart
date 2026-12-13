@@ -37,6 +37,10 @@ const newsReleases = [
     NewsItem(Icons.info_outline_rounded, 'Qui arrive, qui part',
         'Comme sur WhatsApp, une ligne s’affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».'),
   ]),
+  NewsRelease('1.26.2', [
+    NewsItem(Icons.copy_rounded, 'Copier un message',
+        'Appuie longuement sur un message puis touche l’icône Copier. Tu peux copier plusieurs messages d’un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n’en copier qu’un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
         'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
@@ -209,6 +213,10 @@ const ownerNewsReleases = [
   NewsRelease('1.27.0', [
     NewsItem(Icons.group_add_outlined, 'Ajout de membres réparé + lignes d’événements de groupe',
         'POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d’un coup), trouve le compte par nom d’utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s’il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d’invitation collé en entier et ne renotifie pas un membre déjà présent. L’événement conv porte maintenant targets, names, groupName, ts et eid : l’appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.'),
+  ]),
+  NewsRelease('1.26.2', [
+    NewsItem(Icons.copy_outlined, 'Copier-coller et appli en français',
+        'Bouton Copier dans la barre de sélection des messages (texte ou légende ; plusieurs messages au format « [date heure] Nom : texte »), et feuille « Sélectionner le texte » (SelectableText). MaterialApp en locale fr avec GlobalMaterialLocalizations.delegates (Material, Cupertino, Widgets) : barre Copier/Coller, boutons des boîtes de dialogue et calendriers en français. <html lang="fr"> sur la version web. Faire Redeploy dans Coolify.'),
   ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',

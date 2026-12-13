@@ -6,6 +6,10 @@
 
 - **Ajout de membres réparé + lignes d'événements de groupe** : POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d'un coup), trouve le compte par nom d'utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s'il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d'invitation collé en entier et ne renotifie pas un membre déjà présent. L'événement conv porte maintenant targets, names, groupName, ts et eid : l'appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.
 
+## 1.26.2
+
+- **Copier-coller et appli en français** : Bouton Copier dans la barre de sélection des messages (texte ou légende ; plusieurs messages au format « [date heure] Nom : texte »), et feuille « Sélectionner le texte » (SelectableText). MaterialApp en locale fr avec GlobalMaterialLocalizations.delegates (Material, Cupertino, Widgets) : barre Copier/Coller, boutons des boîtes de dialogue et calendriers en français. <html lang="fr"> sur la version web. Faire Redeploy dans Coolify.
+
 ## 1.26.1
 
 - **PDF des salles en lecture seule** : Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l'appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.
