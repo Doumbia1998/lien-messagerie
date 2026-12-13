@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.26.2', [
+    NewsItem(Icons.copy_rounded, 'Copier un message',
+        'Appuie longuement sur un message puis touche l’icône Copier. Tu peux copier plusieurs messages d’un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n’en copier qu’un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
         'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
@@ -200,6 +204,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.26.2', [
+    NewsItem(Icons.copy_outlined, 'Copier-coller et appli en français',
+        'Bouton Copier dans la barre de sélection des messages (texte ou légende ; plusieurs messages au format « [date heure] Nom : texte »), et feuille « Sélectionner le texte » (SelectableText). MaterialApp en locale fr avec GlobalMaterialLocalizations.delegates (Material, Cupertino, Widgets) : barre Copier/Coller, boutons des boîtes de dialogue et calendriers en français. <html lang="fr"> sur la version web. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',
         'Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l’appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.'),

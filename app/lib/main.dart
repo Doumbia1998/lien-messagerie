@@ -65,6 +65,10 @@ class AxisApp extends StatelessWidget {
       title: appName,
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
+      // Appli en français : menus système (Copier, Coller, Tout sélectionner…), boutons et calendriers.
+      locale: const Locale('fr'),
+      supportedLocales: const [Locale('fr'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       theme: look.theme(Brightness.light),
       darkTheme: look.theme(Brightness.dark),
       themeMode: look.mode,
