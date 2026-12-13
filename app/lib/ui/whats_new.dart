@@ -31,6 +31,11 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.notifications_active_rounded, 'Notifications sur iPhone',
+        'Sur iPhone, ajoute Axis Free à l’écran d’accueil (Safari > Partager > Sur l’écran d’accueil), puis touche Outils > « Activer les notifications ». '
+            'Tu es prévenu des appels et des messages même quand Axis Free est fermée.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
         'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
@@ -200,6 +205,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.notifications_active_rounded, 'Web Push pour la version web',
+        'Le serveur envoie lui-même les notifications Web Push (iPhone sur l’écran d’accueil, navigateurs) : clés VAPID générées une fois et gardées dans la base, contenu chiffré (RFC 8291) réduit au type de réveil. Aucun réglage Firebase en plus. Abonnements dans push_tokens (platform web). Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',
         'Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l’appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.'),

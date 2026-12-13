@@ -241,8 +241,8 @@ class CallController extends ChangeNotifier {
     if (phase != CallPhase.outgoing || id != peerId || _peerReached) return;
     serverAnswered = true;
     reachNote = switch (reason) {
-      'no-device' => 'Son téléphone n’est pas encore inscrit pour être réveillé : il doit ouvrir Axis Free une fois. '
-          'L’appel sonnera dès qu’il l’ouvre.',
+      'no-device' => 'Son téléphone n’est pas inscrit pour être prévenu appli fermée. Sur iPhone, il doit ajouter Axis Free '
+          'à l’écran d’accueil puis toucher Outils > « Activer les notifications ». L’appel sonnera dès qu’il ouvre Axis Free.',
       'no-push' => 'Le serveur ne peut pas réveiller les téléphones (Firebase non configuré). '
           'L’appel sonnera dès qu’il ouvre Axis Free.',
       _ => 'Son téléphone ne répond pas encore. On continue d’essayer…',

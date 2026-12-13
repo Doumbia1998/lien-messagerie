@@ -153,7 +153,22 @@ class _ToolsTabState extends State<ToolsTab> {
   }
 
   Future<void> _askNotifications() async {
-    final ok = await AppScope.read(context).notifier.requestPermission();
+    final state = AppScope.read(context);
+    // iPhone dans Safari : l'autorisation n'existe qu'une fois Axis Free ajoutée à l'écran d'accueil.
+    if (kIsWeb && state.webPushStatus == 'ios-install') {
+      showError(context, (await state.enableWebPush())!);
+      return;
+    }
+    final ok = await state.notifier.requestPermission();
+    if (kIsWeb && ok) {
+      // Version web : abonnement aux notifications quand Axis Free est fermée (iPhone, navigateurs).
+      final err = await state.enableWebPush();
+      if (mounted) {
+        showError(context, err ?? 'Notifications activées : tu seras prévenu des appels et messages même appli fermée.');
+        setState(() {});
+      }
+      return;
+    }
     if (mounted) {
       showError(context,
           ok ? 'Notifications activées' : 'Notifications refusées : autorise-les dans les réglages de l’appareil ou du navigateur.');
@@ -324,6 +339,21 @@ class _ToolsTabState extends State<ToolsTab> {
       // Notifications et appels
       _Option(_Topic.notifications, 'Activer les notifications', 'notifications alertes autoriser permission', (ctx) {
         final state = AppScope.of(ctx);
+        if (kIsWeb) {
+          final st = state.webPushStatus;
+          return ListTile(
+            leading: Icon(st == 'granted' ? Icons.notifications_active : Icons.notifications_active_outlined),
+            title: const Text('Activer les notifications'),
+            subtitle: Text(switch (st) {
+              'ios-install' => 'iPhone : ajoute d’abord Axis Free à l’écran d’accueil (Partager > Sur l’écran d’accueil)',
+              'granted' => 'Activées : appels et messages signalés même appli fermée. Touche pour vérifier.',
+              'denied' => 'Refusées : autorise-les dans les réglages, puis touche ici',
+              'unsupported' => 'Ce navigateur ne prévient pas quand Axis Free est fermée',
+              _ => 'Pour être prévenu des appels et messages même quand Axis Free est fermée',
+            }),
+            onTap: _askNotifications,
+          );
+        }
         return state.notifier.webNeedsPermission
             ? ListTile(
                 leading: const Icon(Icons.notifications_active_outlined),

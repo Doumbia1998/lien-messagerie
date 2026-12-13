@@ -7,6 +7,7 @@ import { mkdirSync, createReadStream, existsSync, writeFileSync, statSync, rmSyn
 import { join } from 'node:path';
 import { openDb, type Db } from './db.ts';
 import type { PushSender } from './push.ts';
+import { generateVapidKeys, parseSubscription, WebPushSender, type VapidKeys } from './webpush.ts';
 import { businessRoutes } from './business.ts';
 import { storeModule } from './store.ts';
 import { storageModule } from './storage.ts';
@@ -28,6 +29,7 @@ export interface AppOptions {
   turnUrls?: string[]; // ex. turn:chat.mondomaine.com:3478?transport=udp
   stunUrls?: string[];
   push?: PushSender; // réveil des appareils dont l'appli est fermée (Firebase)
+  webPush?: PushSender; // notifications de la version web (remplaçable dans les tests)
   pushConfigError?: string; // pourquoi Firebase est désactivé (montré au propriétaire)
   memberInvitesPerDay?: number; // invitations qu'un membre peut créer par jour (0 : réservé au propriétaire)
   livekit?: LiveKitConfig; // serveur LiveKit pour les Lives (facultatif)
@@ -178,20 +180,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   type WakeResult = 'sent' | 'no-push' | 'no-device' | 'error';
   const lastWake = new Map<string, number>();
   const pushHealth: { lastOkAt: number | null; lastError: string | null; lastErrorAt: number | null } = { lastOkAt: null, lastError: null, lastErrorAt: null };
+  // Version web (iPhone sur l'écran d'accueil, navigateurs) : notifications Web Push signées par ce serveur.
+  const vapid = (() => {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'vapid'").get() as { value: string } | undefined;
+    if (row) { try { return JSON.parse(row.value) as VapidKeys; } catch { /* clés illisibles : on en refait */ } }
+    const k = generateVapidKeys();
+    db.prepare("INSERT INTO settings (key, value) VALUES ('vapid', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(k));
+    return k;
+  })();
+  // « sub » du jeton VAPID : l'adresse du serveur, retenue quand un navigateur s'abonne (Apple l'exige valide).
+  const publicOrigin = () => (db.prepare("SELECT value FROM settings WHERE key = 'publicOrigin'").get() as { value: string } | undefined)?.value ?? 'mailto:admin@axis-free.app';
+  const webPush = opts.webPush ?? new WebPushSender(vapid, publicOrigin);
+
   async function wake(userId: string, type: 'message' | 'call' | 'owner' | 'missed', ttlSeconds = 3600): Promise<WakeResult> {
-    if (!opts.push) return 'no-push';
     if (type === 'message') {
       if ((lastWake.get(userId) ?? 0) > now() - 5000) return 'sent'; // un réveil suffit pour une rafale
       lastWake.set(userId, now());
     }
-    const tokens = db.prepare('SELECT token FROM push_tokens WHERE user_id = ?').all(userId) as { token: string }[];
-    if (!tokens.length) return 'no-device';
+    const all = db.prepare('SELECT token, platform FROM push_tokens WHERE user_id = ?').all(userId) as { token: string; platform: string | null }[];
+    // Android passe par Firebase (si configuré) ; la version web par Web Push, toujours disponible.
+    const tokens = all.filter((t) => t.platform === 'web' || opts.push);
+    if (!tokens.length) return all.length ? 'no-push' : 'no-device';
     let sent = false;
-    for (const { token: t } of tokens) {
-      const r = await opts.push.send(t, { type }, { ttlSeconds });
+    for (const { token: t, platform } of tokens) {
+      const sender = platform === 'web' ? webPush : opts.push!;
+      const r = await sender.send(t, { type }, { ttlSeconds });
       if (r === 'invalid') db.prepare('DELETE FROM push_tokens WHERE token = ?').run(t);
       if (r === 'ok') sent = true;
-      if (r === 'error') { pushHealth.lastError = opts.push.lastError ?? 'erreur inconnue'; pushHealth.lastErrorAt = now(); }
+      if (r === 'error') { pushHealth.lastError = sender.lastError ?? 'erreur inconnue'; pushHealth.lastErrorAt = now(); }
     }
     if (sent) { pushHealth.lastOkAt = now(); return 'sent'; }
     return db.prepare('SELECT 1 FROM push_tokens WHERE user_id = ? LIMIT 1').get(userId) ? 'error' : 'no-device';
@@ -753,11 +769,21 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       const b = (req.body ?? {}) as { token?: string; platform?: string };
       const t = String(b.token ?? '');
       if (t.length < 20 || t.length > 4096) fail(400, 'jeton de notification invalide');
+      if (b.platform === 'web') {
+        if (!parseSubscription(t)) fail(400, 'abonnement de notification invalide');
+        const origin = String(req.headers.origin ?? '');
+        if (/^https:\/\/[^/\s]+$/.test(origin)) {
+          db.prepare("INSERT INTO settings (key, value) VALUES ('publicOrigin', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(origin);
+        }
+      }
       const session = sha256(req.headers.authorization!.slice(7));
       db.prepare('INSERT INTO push_tokens (token, user_id, session_hash, platform, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, session_hash = excluded.session_hash, platform = excluded.platform, updated_at = excluded.updated_at')
         .run(t, req.userId!, session, String(b.platform ?? '').slice(0, 16), now());
-      return { ok: true, enabled: !!opts.push };
+      return { ok: true, enabled: b.platform === 'web' || !!opts.push };
     });
+
+    // Clé publique pour l'abonnement aux notifications de la version web.
+    api.get('/api/push/web-key', async () => ({ publicKey: vapid.publicKey }));
 
     api.post('/api/auth/logout', async (req) => {
       const t = req.headers.authorization!.slice(7);

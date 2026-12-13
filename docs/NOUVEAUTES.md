@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.27.0
+
+- **Notifications sur iPhone** : sur iPhone, ajoute Axis Free à l'écran d'accueil (Safari > Partager > Sur l'écran d'accueil), puis touche Outils > « Activer les notifications ». Tu es prévenu des appels et des messages même quand Axis Free est fermée.
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.
