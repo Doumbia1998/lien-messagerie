@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.group_add_rounded, 'Ajouter des membres à un groupe',
+        'Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d’utilisateur ou un numéro. Tu peux aussi partager le code d’invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».'),
+    NewsItem(Icons.info_outline_rounded, 'Qui arrive, qui part',
+        'Comme sur WhatsApp, une ligne s’affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
         'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
@@ -200,6 +206,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.group_add_outlined, 'Ajout de membres réparé + lignes d’événements de groupe',
+        'POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d’un coup), trouve le compte par nom d’utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s’il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d’invitation collé en entier et ne renotifie pas un membre déjà présent. L’événement conv porte maintenant targets, names, groupName, ts et eid : l’appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',
         'Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l’appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.'),

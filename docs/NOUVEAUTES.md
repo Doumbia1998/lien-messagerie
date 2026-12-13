@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.27.0
+
+- **Ajouter des membres à un groupe** : Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d'utilisateur ou un numéro. Tu peux aussi partager le code d'invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».
+- **Qui arrive, qui part** : Comme sur WhatsApp, une ligne s'affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.
