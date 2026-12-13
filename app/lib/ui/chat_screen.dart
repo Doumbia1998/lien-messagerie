@@ -293,6 +293,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final text = m == null ? null : _copyableText(m);
     if (text == null) return;
     _clearSelection();
+    final messenger = ScaffoldMessenger.of(context);
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -319,7 +320,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   await Clipboard.setData(ClipboardData(text: text));
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message copié')));
+                  messenger.showSnackBar(const SnackBar(content: Text('Message copié')));
                 },
               ),
             ),
