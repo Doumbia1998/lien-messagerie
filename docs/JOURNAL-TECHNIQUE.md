@@ -2,15 +2,23 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
-## 1.27.0
+## 1.31.0
 
 - **Indicateur « écrit… » / « enregistre un vocal… »** : Nouvelle trame WebSocket éphémère { type: 'typing', conv, state: typing | recording | idle } : le serveur vérifie que l'auteur est membre et la relaie aux autres membres connectés, sans file d'attente ni Firebase. L'appli renvoie l'état toutes les 3 s au plus pendant la saisie ou l'enregistrement ; chez le destinataire il s'efface après 6 s sans nouvelle ou dès qu'un message de cette personne arrive. Les anciennes versions ignorent la trame. Faire Redeploy dans Coolify.
 
+## 1.30.0
+
 - **Web Push pour la version web** : Le serveur envoie lui-même les notifications Web Push (iPhone sur l'écran d'accueil, navigateurs) : clés VAPID générées une fois et gardées dans la base, contenu chiffré (RFC 8291) réduit au type de réveil. Aucun réglage Firebase en plus. Abonnements dans push_tokens (platform web). Faire Redeploy dans Coolify.
+
+## 1.29.0
 
 - **Abonnements entre profils** : Nouveau module server/src/follows.ts : table follows (abonné, suivi, date ; effacée avec le compte), colonne users.likes_received (J'aime cumulés, +1 à la première réaction sur une story, -1 si elle est retirée, gardés après les 24 h). Routes /api/profiles/:id (+ /followers, /following, 200 personnes au plus), PUT et DELETE /api/follows/:id, DELETE /api/followers/:id ; événement « follow » envoyé à la personne suivie. 5000 abonnements au plus par compte. Faire Redeploy dans Coolify.
 
+## 1.28.0
+
 - **Ajout de membres réparé + lignes d'événements de groupe** : POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d'un coup), trouve le compte par nom d'utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s'il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d'invitation collé en entier et ne renotifie pas un membre déjà présent. L'événement conv porte maintenant targets, names, groupName, ts et eid : l'appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.
+
+## 1.27.0
 
 - **Séances multiples des salles** : Colonne classrooms.sessions (débuts en JSON, l'ancienne starts_at = première séance) et table classroom_attendance (présence par séance). Prix = places × prix par place × séances ; réglage « séances au maximum » (20 par défaut). Ouverture possible une heure avant chaque séance ; le Live se ferme 15 min après la fin de la séance en cours. PUT /schedule prend la liste complète (même nombre, séances finies inchangées). GET /api/classrooms/:id?session= donne la présence d'une séance. Faire Redeploy dans Coolify.
 

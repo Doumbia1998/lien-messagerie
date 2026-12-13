@@ -31,22 +31,26 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
-  NewsRelease('1.27.0', [
+  NewsRelease('1.31.0', [
     NewsItem(Icons.chat_bubble_rounded, 'Voir quand on t’écrit',
         'Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».'),
   ]),
+  NewsRelease('1.30.0', [
     NewsItem(Icons.notifications_active_rounded, 'Notifications sur iPhone',
         'Sur iPhone, ajoute Axis Free à l’écran d’accueil (Safari > Partager > Sur l’écran d’accueil), puis touche Outils > « Activer les notifications ». '
             'Tu es prévenu des appels et des messages même quand Axis Free est fermée.'),
   ]),
+  NewsRelease('1.29.0', [
     NewsItem(Icons.people_alt_rounded, 'Abonnés, Suivis et J’aime sur les profils',
         'Touche le nom d’un contact puis « Voir le profil », ou un membre d’un groupe : tu vois ses Suivis, ses Abonnés et les J’aime reçus sur ses stories, et tu peux t’abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.'),
   ]),
+  NewsRelease('1.28.0', [
     NewsItem(Icons.group_add_rounded, 'Ajouter des membres à un groupe',
         'Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d’utilisateur ou un numéro. Tu peux aussi partager le code d’invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».'),
     NewsItem(Icons.info_outline_rounded, 'Qui arrive, qui part',
         'Comme sur WhatsApp, une ligne s’affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».'),
   ]),
+  NewsRelease('1.27.0', [
     NewsItem(Icons.repeat_rounded, 'Plusieurs séances dans une même salle',
         'Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d’accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.'),
   ]),
@@ -223,19 +227,23 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
-  NewsRelease('1.27.0', [
+  NewsRelease('1.31.0', [
     NewsItem(Icons.chat_bubble_outline_rounded, 'Indicateur « écrit… » / « enregistre un vocal… »',
         "Nouvelle trame WebSocket éphémère { type: 'typing', conv, state: typing | recording | idle } : le serveur vérifie que l'auteur est membre et la relaie aux autres membres connectés, sans file d'attente ni Firebase. L'appli renvoie l'état toutes les 3 s au plus pendant la saisie ou l'enregistrement ; chez le destinataire il s'efface après 6 s sans nouvelle ou dès qu'un message de cette personne arrive. Les anciennes versions ignorent la trame. Faire Redeploy dans Coolify."),
   ]),
+  NewsRelease('1.30.0', [
     NewsItem(Icons.notifications_active_rounded, 'Web Push pour la version web',
         'Le serveur envoie lui-même les notifications Web Push (iPhone sur l’écran d’accueil, navigateurs) : clés VAPID générées une fois et gardées dans la base, contenu chiffré (RFC 8291) réduit au type de réveil. Aucun réglage Firebase en plus. Abonnements dans push_tokens (platform web). Faire Redeploy dans Coolify.'),
   ]),
+  NewsRelease('1.29.0', [
     NewsItem(Icons.people_alt_outlined, 'Abonnements entre profils',
         'Nouveau module server/src/follows.ts : table follows (abonné, suivi, date ; effacée avec le compte), colonne users.likes_received (J’aime cumulés, +1 à la première réaction sur une story, -1 si elle est retirée, gardés après les 24 h). Routes /api/profiles/:id (+ /followers, /following, 200 personnes au plus), PUT et DELETE /api/follows/:id, DELETE /api/followers/:id ; événement « follow » envoyé à la personne suivie. 5000 abonnements au plus par compte. Faire Redeploy dans Coolify.'),
   ]),
+  NewsRelease('1.28.0', [
     NewsItem(Icons.group_add_outlined, 'Ajout de membres réparé + lignes d’événements de groupe',
         'POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d’un coup), trouve le compte par nom d’utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s’il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d’invitation collé en entier et ne renotifie pas un membre déjà présent. L’événement conv porte maintenant targets, names, groupName, ts et eid : l’appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.'),
   ]),
+  NewsRelease('1.27.0', [
     NewsItem(Icons.repeat_rounded, 'Séances multiples des salles',
         'Colonne classrooms.sessions (débuts en JSON, l’ancienne starts_at = première séance) et table classroom_attendance (présence par séance). Prix = places × prix par place × séances ; réglage « séances au maximum » (20 par défaut). Ouverture possible une heure avant chaque séance ; le Live se ferme 15 min après la fin de la séance en cours. PUT /schedule prend la liste complète (même nombre, séances finies inchangées). GET /api/classrooms/:id?session= donne la présence d’une séance. Faire Redeploy dans Coolify.'),
   ]),
