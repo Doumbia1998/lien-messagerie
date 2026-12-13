@@ -31,6 +31,10 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.people_alt_rounded, 'Abonnés, Suivis et J’aime sur les profils',
+        'Touche le nom d’un contact puis « Voir le profil », ou un membre d’un groupe : tu vois ses Suivis, ses Abonnés et les J’aime reçus sur ses stories, et tu peux t’abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'Documents du cours en lecture seule',
         'Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.'),
@@ -200,6 +204,10 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.27.0', [
+    NewsItem(Icons.people_alt_outlined, 'Abonnements entre profils',
+        'Nouveau module server/src/follows.ts : table follows (abonné, suivi, date ; effacée avec le compte), colonne users.likes_received (J’aime cumulés, +1 à la première réaction sur une story, -1 si elle est retirée, gardés après les 24 h). Routes /api/profiles/:id (+ /followers, /following, 200 personnes au plus), PUT et DELETE /api/follows/:id, DELETE /api/followers/:id ; événement « follow » envoyé à la personne suivie. 5000 abonnements au plus par compte. Faire Redeploy dans Coolify.'),
+  ]),
   NewsRelease('1.26.1', [
     NewsItem(Icons.lock_outline_rounded, 'PDF des salles en lecture seule',
         'Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l’appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.'),

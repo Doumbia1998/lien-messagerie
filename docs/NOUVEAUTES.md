@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.27.0
+
+- **Abonnés, Suivis et J'aime sur les profils** : Touche le nom d'un contact puis « Voir le profil », ou un membre d'un groupe : tu vois ses Suivis, ses Abonnés et les J'aime reçus sur ses stories, et tu peux t'abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.

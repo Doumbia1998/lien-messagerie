@@ -27,6 +27,8 @@ export interface StatusDeps {
   deliver: (userId: string, payload: object) => void;
   /** Refuse l'envoi si l'espace de stockage est plein. */
   ensureRoom: (userId: string, bytes: number) => void;
+  /** Un « J'aime » de plus (1) ou de moins (-1) sur une story de cet auteur (compteur du profil). */
+  onLike?: (ownerId: string, delta: 1 | -1) => void;
   now?: () => number;
 }
 
@@ -219,11 +221,13 @@ export function statusModule(deps: StatusDeps) {
       if (s.owner_id === me) fail(400, 'impossible de réagir à sa propre story');
       const emoji = String((req.body as any)?.emoji ?? '');
       if (!emoji) {
-        db.prepare('DELETE FROM status_reactions WHERE status_id = ? AND user_id = ?').run(s.id, me);
+        const r = db.prepare('DELETE FROM status_reactions WHERE status_id = ? AND user_id = ?').run(s.id, me);
+        if (r.changes) deps.onLike?.(s.owner_id, -1);
         return { reaction: null };
       }
       if (!STORY_REACTIONS.includes(emoji)) fail(400, 'réaction inconnue');
       db.prepare('INSERT INTO status_views (status_id, viewer_id, viewed_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(s.id, me, now());
+      if (!db.prepare('SELECT 1 FROM status_reactions WHERE status_id = ? AND user_id = ?').get(s.id, me)) deps.onLike?.(s.owner_id, 1);
       db.prepare(`INSERT INTO status_reactions (status_id, user_id, emoji, at) VALUES (?, ?, ?, ?)
         ON CONFLICT(status_id, user_id) DO UPDATE SET emoji = excluded.emoji, at = excluded.at`).run(s.id, me, emoji, now());
       deps.deliver(s.owner_id, { kind: 'status', action: 'reaction', id: s.id });
