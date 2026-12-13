@@ -9,6 +9,10 @@
 
 - **Abonnés, Suivis et J'aime sur les profils** : Touche le nom d'un contact puis « Voir le profil », ou un membre d'un groupe : tu vois ses Suivis, ses Abonnés et les J'aime reçus sur ses stories, et tu peux t'abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.
 
+## 1.26.2
+
+- **Copier un message** : Appuie longuement sur un message puis touche l'icône Copier. Tu peux copier plusieurs messages d'un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n'en copier qu'un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.
