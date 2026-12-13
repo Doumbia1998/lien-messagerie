@@ -14,6 +14,7 @@ import '../services/api.dart';
 import '../services/notifier.dart';
 import '../services/phone.dart';
 import '../services/push.dart';
+import '../services/web_push.dart';
 import '../services/ringer.dart';
 import '../services/image_utils.dart';
 import '../services/media_cache.dart';
@@ -142,6 +143,9 @@ class StatusItem {
 }
 
 enum ConnectionStatus { offline, connecting, online }
+
+/// Ce qu'un contact est en train de faire dans une discussion.
+enum PeerActivity { typing, recording }
 
 /// État global de l'application : compte, conversations, messages, connexion temps réel.
 class AppState extends ChangeNotifier {
@@ -694,7 +698,9 @@ class AppState extends ChangeNotifier {
   /// Augmente quand une de mes salles change (validée, refusée, nouvel inscrit) : les écrans se rechargent.
   int classroomVersion = 0;
   Future<Map<String, dynamic>> classrooms() async => Map<String, dynamic>.from(await api!.get('/api/classrooms'));
-  Future<Map<String, dynamic>> classroom(String id) async => Map<String, dynamic>.from(await api!.get('/api/classrooms/$id'));
+  /// Fiche d'une salle ; le formateur a la présence de la séance [session] (début), sinon de la séance en cours ou de la dernière.
+  Future<Map<String, dynamic>> classroom(String id, {int? session}) async =>
+      Map<String, dynamic>.from(await api!.get('/api/classrooms/$id${session != null ? '?session=$session' : ''}'));
   Future<Map<String, dynamic>> requestClassroom(Map<String, dynamic> body) async =>
       Map<String, dynamic>.from(await api!.post('/api/classrooms', body));
   Future<void> cancelClassroom(String id) async => api!.delete('/api/classrooms/$id');
@@ -703,9 +709,9 @@ class AppState extends ChangeNotifier {
   Future<void> leaveClassroom(String id) async => api!.post('/api/classrooms/$id/leave');
   /// Formateur : ouvrir la salle (même réponse que le démarrage d'un Live).
   Future<Map<String, dynamic>> startClassroom(String id) async => Map<String, dynamic>.from(await api!.post('/api/classrooms/$id/start'));
-  /// Formateur : changer la date et l'heure (même durée, mêmes places ; code et inscrits gardés).
-  Future<Map<String, dynamic>> rescheduleClassroom(String id, DateTime start) async =>
-      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'startsAt': start.millisecondsSinceEpoch}));
+  /// Formateur : changer les dates des séances (même nombre, même durée, mêmes places ; code et inscrits gardés).
+  Future<Map<String, dynamic>> rescheduleClassroom(String id, List<int> sessions) async =>
+      Map<String, dynamic>.from(await api!.putJson('/api/classrooms/$id/schedule', {'sessions': sessions}));
   // Documents du cours (PDF) : déposés par le formateur, lisibles à tout moment par les inscrits.
   Future<Map<String, dynamic>> classroomDocuments(String id) async =>
       Map<String, dynamic>.from(await api!.get('/api/classrooms/$id/documents'));
@@ -737,7 +743,7 @@ class AppState extends ChangeNotifier {
         String two(int n) => n.toString().padLeft(2, '0');
         await notifier.showLive(
             title: 'Nouvel horaire 📅',
-            body: '« $title » est déplacé au ${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}.');
+            body: '« $title » : ${(p['moved'] as num? ?? 1) > 1 ? 'des séances sont déplacées, dont une' : 'séance déplacée'} au ${two(d.day)}/${two(d.month)}/${d.year} à ${two(d.hour)}:${two(d.minute)}.');
     }
   }
 
@@ -987,6 +993,7 @@ class AppState extends ChangeNotifier {
       // (serveur réinstallé, jeton renouvelé par Google), le téléphone redevient joignable appli fermée.
       final pt = _pushToken;
       if (pt != null) unawaited(api!.putJson('/api/me/push', {'token': pt, 'platform': 'android'}).catchError((_) => null));
+      if (kIsWeb) unawaited(_refreshWebPush());
     } catch (e) {
       debugPrint('Connexion impossible : $e');
       if (gen == _connGen) _scheduleReconnect();
@@ -1043,6 +1050,7 @@ class AppState extends ChangeNotifier {
       _lastPong = DateTime.now();
       return;
     }
+    if (frame['type'] == 'typing') return _onPeerActivity(frame['conv'] as String, frame['from'] as String, frame['state'] as String?);
     if (frame['type'] != 'event') return;
     final payload = frame['payload'] as Map<String, dynamic>;
     try {
@@ -1052,6 +1060,7 @@ class AppState extends ChangeNotifier {
         await _onMissedCall(payload);
       } else if (payload['kind'] == 'conv') {
         await refreshConversations();
+        await _addGroupEventLine(payload);
       } else if (payload['kind'] == 'status') {
         _scheduleStatusRefresh();
       } else if (payload['kind'] == 'storage-request') {
@@ -1086,6 +1095,10 @@ class AppState extends ChangeNotifier {
         storageFull = false;
         notifyListeners();
         unawaited(refreshStorageStatus());
+      } else if (payload['kind'] == 'follow') {
+        // Nouvel abonné ou désabonnement : compteurs du profil à jour.
+        followVersion++;
+        notifyListeners();
       } else if (payload['kind'] == 'profile') {
         if (payload['business'] == true || payload['refresh'] == true) {
           final uid = payload['userId'] as String;
@@ -1107,6 +1120,91 @@ class AppState extends ChangeNotifier {
       'type': 'ack',
       'ids': [frame['qid']]
     }));
+  }
+
+  // ---------- « écrit… » / « enregistre un vocal… » ----------
+  /// Ce que font mes contacts en ce moment, par discussion puis par personne (écrit ou enregistre).
+  final Map<String, Map<String, ({PeerActivity what, DateTime until})>> _activity = {};
+  Timer? _activitySweep;
+  /// Dernier état envoyé, par discussion : on ne le renvoie que s'il change ou toutes les 3 s.
+  final Map<String, ({PeerActivity? what, DateTime at})> _myActivity = {};
+
+  /// Je suis en train d'écrire / d'enregistrer un vocal dans [convId] (null : j'ai arrêté).
+  /// Appelé souvent (à chaque lettre) : l'envoi au serveur est limité à un toutes les 3 s.
+  void setMyActivity(String convId, PeerActivity? what) {
+    final last = _myActivity[convId];
+    final now = DateTime.now();
+    if (last != null && last.what == what && (what == null || now.difference(last.at) < const Duration(seconds: 3))) return;
+    if (last == null && what == null) return;
+    _myActivity[convId] = (what: what, at: now);
+    if (what == null) _myActivity.remove(convId);
+    final ws = _ws;
+    if (ws == null || status != ConnectionStatus.online) return;
+    try {
+      ws.sink.add(jsonEncode({'type': 'typing', 'conv': convId, 'state': what?.name ?? 'idle'}));
+    } catch (_) {}
+  }
+
+  void _onPeerActivity(String convId, String from, String? state) {
+    if (from == myId) return;
+    final what = PeerActivity.values.where((a) => a.name == state).firstOrNull;
+    final byUser = _activity.putIfAbsent(convId, () => {});
+    if (what == null) {
+      if (byUser.remove(from) == null) return;
+      if (byUser.isEmpty) _activity.remove(convId);
+    } else {
+      // Sans nouvelle dans 6 s (réseau coupé, appli fermée), l'indication disparaît d'elle-même.
+      byUser[from] = (what: what, until: DateTime.now().add(const Duration(seconds: 6)));
+      _activitySweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepActivity());
+    }
+    notifyListeners();
+  }
+
+  void _sweepActivity() {
+    final now = DateTime.now();
+    var changed = false;
+    _activity.removeWhere((_, byUser) {
+      final before = byUser.length;
+      byUser.removeWhere((_, a) => a.until.isBefore(now));
+      if (byUser.length != before) changed = true;
+      return byUser.isEmpty;
+    });
+    if (_activity.isEmpty) {
+      _activitySweep?.cancel();
+      _activitySweep = null;
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Un message est arrivé de [from] : il a fini d'écrire.
+  void _clearPeerActivity(String convId, String from) {
+    final byUser = _activity[convId];
+    if (byUser == null || byUser.remove(from) == null) return;
+    if (byUser.isEmpty) _activity.remove(convId);
+  }
+
+  /// Texte à montrer à la place du dernier message et sous le nom : « écrit… », « Awa enregistre un vocal… »,
+  /// « Awa et Bob écrivent… ». null si personne n'écrit.
+  String? activityLabel(Conversation c) {
+    final byUser = _activity[c.id];
+    if (byUser == null || byUser.isEmpty) return null;
+    final now = DateTime.now();
+    final live = byUser.entries.where((e) => e.value.until.isAfter(now)).toList();
+    if (live.isEmpty) return null;
+    final recording = live.where((e) => e.value.what == PeerActivity.recording).toList();
+    // L'enregistrement d'un vocal passe avant l'écriture, comme sur WhatsApp.
+    final who = recording.isNotEmpty ? recording : live;
+    final rec = recording.isNotEmpty;
+    if (!c.isGroup) return rec ? 'enregistre un vocal…' : 'écrit…';
+    String nameOf(String id) {
+      final m = c.members.where((m) => m.id == id).firstOrNull;
+      return m == null ? 'Quelqu’un' : m.name.split(' ').first;
+    }
+    if (who.length == 1) return '${nameOf(who.first.key)} ${rec ? 'enregistre un vocal…' : 'écrit…'}';
+    if (who.length == 2) {
+      return '${nameOf(who[0].key)} et ${nameOf(who[1].key)} ${rec ? 'enregistrent un vocal…' : 'écrivent…'}';
+    }
+    return '${who.length} personnes ${rec ? 'enregistrent un vocal…' : 'écrivent…'}';
   }
 
   // ---------- appels : signalisation chiffrée de bout en bout ----------
@@ -1208,6 +1306,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
+    _clearPeerActivity(convId, sender.id);
     await _append(
         ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.name, ts: serverTs, content: content));
     // Photo reçue : on la télécharge tout de suite, elle sera prête à l'ouverture de la discussion.
@@ -1281,9 +1380,43 @@ class AppState extends ChangeNotifier {
     return c;
   }
 
-  Future<void> addMember(String convId, String username) async {
-    await api!.post('/api/conversations/$convId/members', {'username': username.trim()});
+  Future<void> addMember(String convId, String username) => addMembers(convId, usernames: [username]);
+
+  /// Ajoute des membres à un groupe : par identifiant (contacts choisis dans la liste) ou par nom
+  /// d'utilisateur / nom affiché / numéro de téléphone tapé.
+  Future<void> addMembers(String convId, {List<String> userIds = const [], List<String> usernames = const []}) async {
+    final ids = [...userIds];
+    final names = <String>[];
+    for (final raw in usernames.map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+      if (looksLikePhone(raw)) {
+        final e164 = normalizePhone(raw);
+        if (e164 == null) throw ApiException(400, 'Numéro de téléphone invalide : $raw');
+        final found = await lookupPhones([e164]);
+        if (found.isEmpty) throw ApiException(404, 'Aucun compte Axis Free avec le numéro $e164');
+        ids.add(found.values.first['id'] as String);
+      } else {
+        names.add(raw);
+      }
+    }
+    await api!.post('/api/conversations/$convId/members', {'userIds': ids, 'usernames': names});
     await refreshConversations();
+  }
+
+  /// Ligne d'information dans un groupe, comme WhatsApp : « Awa a ajouté Moussa », « Issa a rejoint le groupe »…
+  /// Créée sur l'appareil à partir de l'événement du serveur (une seule fois grâce à son identifiant).
+  Future<void> _addGroupEventLine(Map<String, dynamic> p) async {
+    final convId = p['convId'] as String?;
+    final eid = p['eid'] as String?;
+    final c = convId == null ? null : conv(convId);
+    if (c == null || !c.isGroup || eid == null) return;
+    final text = groupEventText(p, myId);
+    if (text == null) return;
+    final actor = p['actor'] as String? ?? '';
+    await _append(ChatMessage(
+        id: 'sys-$eid', convId: c.id, senderId: actor, senderName: '', ts: (p['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch,
+        content: {'type': 'system', 'text': text, 'event': p['action']}));
+    conversations.sort((a, b) => lastTs(b).compareTo(lastTs(a)));
+    notifyListeners();
   }
 
   Future<void> removeMember(String convId, String userId) async {
@@ -1526,6 +1659,57 @@ class AppState extends ChangeNotifier {
     await _registerPush();
   }
 
+  // ---------- notifications de la version web (iPhone sur l'écran d'accueil, navigateurs) ----------
+  /// « ios-install », « unsupported », « default », « granted » ou « denied ».
+  String get webPushStatus => webPushState();
+  bool get webPushOnIphone => webPushIsIos();
+
+  Future<String?> _webPushKey() async {
+    try {
+      return (await api!.get('/api/push/web-key'))['publicKey'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Bouton « Activer les notifications » (geste de l'utilisateur, obligatoire sur iPhone).
+  /// Renvoie null si c'est fait, sinon la raison à afficher.
+  Future<String?> enableWebPush() async {
+    final st = webPushState();
+    if (st == 'ios-install') {
+      return 'Sur iPhone, ajoute d’abord Axis Free à l’écran d’accueil : dans Safari, touche Partager puis « Sur l’écran d’accueil ». '
+          'Ouvre ensuite Axis Free depuis cette icône et reviens ici.';
+    }
+    if (st == 'unsupported') return 'Ce navigateur ne permet pas les notifications quand Axis Free est fermée.';
+    final key = await _webPushKey();
+    if (key == null) return 'Serveur injoignable : réessaie dans un instant.';
+    final sub = await webPushSubscribe(key);
+    if (sub == null) {
+      return webPushState() == 'denied'
+          ? 'Notifications refusées. Sur iPhone : Réglages > Notifications > Axis Free > Autoriser. Ailleurs : réglages du navigateur.'
+          : 'Notifications non activées.';
+    }
+    try {
+      await api!.putJson('/api/me/push', {'token': sub, 'platform': 'web'});
+    } catch (e) {
+      return 'Inscription impossible : $e';
+    }
+    notifyListeners();
+    return null;
+  }
+
+  /// À chaque connexion : l'abonnement déjà autorisé est redonné au serveur (il peut changer).
+  Future<void> _refreshWebPush() async {
+    if (webPushState() != 'granted') return;
+    final key = await _webPushKey();
+    if (key == null) return;
+    final sub = await webPushCurrent(key);
+    if (sub == null) return;
+    try {
+      await api!.putJson('/api/me/push', {'token': sub, 'platform': 'web'});
+    } catch (_) {}
+  }
+
   StreamSubscription<String>? _tokenSub;
   StreamSubscription<String>? _wakeSub;
   String? _pushToken;
@@ -1620,6 +1804,42 @@ class AppState extends ChangeNotifier {
   Future<Conversation> directWith(String userId, String username) async {
     final existing = conversations.where((c) => !c.isGroup && c.members.any((m) => m.id == userId)).firstOrNull;
     return existing ?? await startDirect(username);
+  }
+
+  // ---------- abonnements entre profils (Suivis, Abonnés, J'aime) ----------
+  /// Augmente quand quelqu'un s'abonne ou se désabonne : les écrans de profil se rechargent.
+  int followVersion = 0;
+
+  /// Profil public d'une personne avec ses compteurs (following, followers, likes) et isFollowing / followsMe.
+  Future<Map<String, dynamic>> profile(String userId) async {
+    final p = Map<String, dynamic>.from(await api!.get('/api/profiles/$userId'));
+    avatarVers[userId] = p['avatarVer'] as int?;
+    return p;
+  }
+
+  /// S'abonner (on = true) ou se désabonner ; renvoie le profil à jour.
+  Future<Map<String, dynamic>> setFollowing(String userId, bool on) async {
+    final r = on ? await api!.putJson('/api/follows/$userId', {}) : await api!.delete('/api/follows/$userId');
+    followVersion++;
+    notifyListeners();
+    return Map<String, dynamic>.from(r);
+  }
+
+  /// Retire quelqu'un de mes abonnés.
+  Future<void> removeFollower(String userId) async {
+    await api!.delete('/api/followers/$userId');
+    followVersion++;
+    notifyListeners();
+  }
+
+  /// Abonnés (followers = true) ou abonnements d'une personne, les plus récents d'abord.
+  Future<List<Map<String, dynamic>>> followList(String userId, {required bool followers}) async {
+    final rows = await api!.get('/api/profiles/$userId/${followers ? 'followers' : 'following'}') as List;
+    final out = [for (final r in rows) Map<String, dynamic>.from(r as Map)];
+    for (final u in out) {
+      avatarVers[u['id'] as String] = u['avatarVer'] as int?;
+    }
+    return out;
   }
 
   // ---------- photos de profil ----------
@@ -2077,4 +2297,39 @@ class AppState extends ChangeNotifier {
     _lifecycle?.dispose();
     super.dispose();
   }
+}
+
+/// Texte de la ligne d'information d'un groupe (membre ajouté, arrivé, parti, retiré, groupe créé).
+String? groupEventText(Map<String, dynamic> p, String? myId) {
+  final actor = p['actor'] as String?;
+  final targets = [for (final t in (p['targets'] as List? ?? const [])) t as String];
+  final names = Map<String, dynamic>.from(p['names'] as Map? ?? const {});
+  String name(String? id) => '${names[id] ?? 'Quelqu’un'}';
+  String list(List<String> ids) {
+    final n = ids.map(name).toList();
+    if (n.length <= 1) return n.join();
+    return '${n.sublist(0, n.length - 1).join(', ')} et ${n.last}';
+  }
+
+  final me = actor != null && actor == myId;
+  final others = targets.where((t) => t != myId).toList();
+  final mine = targets.contains(myId);
+  switch (p['action']) {
+    case 'created':
+      final g = p['groupName'] == null ? 'le groupe' : 'le groupe « ${p['groupName']} »';
+      if (me) return 'Vous avez créé $g';
+      return mine ? '${name(actor)} a créé $g et vous a ajouté' : '${name(actor)} a créé $g';
+    case 'member_added':
+      if (me) return others.isEmpty ? null : 'Vous avez ajouté ${list(others)}';
+      if (mine) return others.isEmpty ? '${name(actor)} vous a ajouté' : '${name(actor)} vous a ajouté, ainsi que ${list(others)}';
+      return '${name(actor)} a ajouté ${list(others)}';
+    case 'member_joined':
+      return me ? 'Vous avez rejoint le groupe avec le code d’invitation' : '${name(actor)} a rejoint le groupe avec le code d’invitation';
+    case 'member_left':
+      return me ? null : '${name(actor)} a quitté le groupe';
+    case 'member_removed':
+      if (mine) return null; // le groupe disparaît de ma liste
+      return me ? 'Vous avez retiré ${list(others)}' : '${name(actor)} a retiré ${list(others)}';
+  }
+  return null;
 }

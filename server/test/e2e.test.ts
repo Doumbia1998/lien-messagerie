@@ -118,6 +118,40 @@ test('groupes : créer, inviter, rejoindre, quitter', async () => {
   assert.equal(after.members.find((m: any) => m.username === 'ben').role, 'admin');
 });
 
+test('groupes : ajout par nom affiché ou majuscules, plusieurs à la fois, et lignes « a rejoint / a ajouté / a quitté »', async () => {
+  const awa = await user('awa_g');
+  const moussa = await user('moussa_g');
+  const fanta = await user('fanta_g');
+  const issa = await user('issa_g');
+  await fanta.call('PUT', '/api/me/name', { name: 'Fanta Traoré' });
+
+  const g = await awa.call('POST', '/api/conversations', { type: 'group', name: 'Équipe', members: [] });
+  // Nom d'utilisateur avec majuscules et @, et nom affiché : les deux marchent, en un seul envoi.
+  const v = await awa.call('POST', `/api/conversations/${g.id}/members`, { usernames: ['@Moussa_G', 'fanta traoré'] });
+  assert.deepEqual(v.members.map((m: any) => m.username).sort(), ['awa_g', 'fanta_g', 'moussa_g']);
+  await assert.rejects(awa.call('POST', `/api/conversations/${g.id}/members`, { username: 'personne_x' }), /inconnu : « personne_x »/);
+  await assert.rejects(awa.call('POST', `/api/conversations/${g.id}/members`, { username: 'moussa_g' }), /déjà dans le groupe/);
+
+  const added = (await moussa.inbox()).find((e) => e.kind === 'conv' && e.action === 'member_added');
+  assert.equal(added.actor, awa.userId);
+  assert.deepEqual([...added.targets].sort(), [moussa.userId, fanta.userId].sort());
+  assert.equal(added.names[fanta.userId], 'Fanta Traoré');
+  assert.equal(added.groupName, 'Équipe');
+  assert.ok(added.eid && added.ts);
+
+  // Rejoindre en collant tout le message d'invitation : le code est retrouvé ; rejoindre deux fois ne répète rien.
+  await moussa.inbox();
+  await issa.call('POST', '/api/conversations/join', { code: `Rejoins le groupe\nCode du groupe : ${v.inviteCode}` });
+  await issa.call('POST', '/api/conversations/join', { code: v.inviteCode });
+  const joins = (await moussa.inbox()).filter((e) => e.kind === 'conv' && e.action === 'member_joined');
+  assert.equal(joins.length, 1);
+  assert.equal(joins[0].names[issa.userId], 'issa_g');
+
+  await issa.call('POST', `/api/conversations/${g.id}/leave`);
+  const left = (await moussa.inbox()).find((e) => e.kind === 'conv' && e.action === 'member_left');
+  assert.deepEqual(left.targets, [issa.userId]);
+});
+
 test('pièce jointe chiffrée (photo, document, vocal)', async () => {
   const alice = await user('alice4');
   const bob = await user('bob4');

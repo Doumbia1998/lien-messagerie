@@ -472,6 +472,7 @@ class _ChatsTabState extends State<_ChatsTab> {
                     final msgs = state.messages[c.id] ?? const [];
                     final last = msgs.isEmpty ? null : msgs.last;
                     final unread = state.unread[c.id] ?? 0;
+                    final activity = state.activityLabel(c);
                     return ListTile(
                       leading: Avatar(c.title(state.myId!), userId: c.other(state.myId!)?.id, group: c.isGroup, radius: 26),
                       title: Row(children: [
@@ -482,7 +483,12 @@ class _ChatsTabState extends State<_ChatsTab> {
                         if (state.favorites.contains(c.id))
                           Padding(padding: const EdgeInsets.only(left: 4), child: Icon(Icons.favorite, size: 14, color: brandAccent)),
                       ]),
-                      subtitle: Text(
+                      subtitle: activity != null
+                          ? Text(activity,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: brandAccent, fontWeight: FontWeight.w600))
+                          : Text(
                         last == null
                             ? (c.isGroup ? '${c.members.length} membres' : 'Discussion chiffrée')
                             : '${c.isGroup && last.senderId != state.myId ? '${c.members.where((m) => m.id == last.senderId).firstOrNull?.name ?? last.senderName} : ' : ''}${last.preview}',

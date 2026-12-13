@@ -37,7 +37,7 @@ export interface ClassroomsDeps {
   now?: () => number;
 }
 
-export const CLASSROOM_DEFAULTS = { seatPrice: 500, minSeats: 5, maxSeats: 300, maxHours: 8 };
+export const CLASSROOM_DEFAULTS = { seatPrice: 500, minSeats: 5, maxSeats: 300, maxHours: 8, maxSessions: 20 };
 /** Le formateur peut ouvrir sa salle une heure avant l'heure prévue. */
 export const OPEN_BEFORE = 60 * 60_000;
 /** Dépassement toléré après la fin de la location, avant la fermeture automatique. */
@@ -52,10 +52,10 @@ const PHONE_RE = /^\+?[0-9][0-9 ().-]{5,24}$/;
 const tidy = (v: unknown, max: number) => String(v ?? '').replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 const fcfa = (n: number) => `${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FCFA`;
 
-/** Prix d'une salle : nombre de places × prix par place. */
-export function classroomPrice(seats: number, seatPrice: number) {
-  const amount = Math.round(seats * seatPrice);
-  return { amount, price: `${fcfa(amount)} (${seats} places × ${fcfa(seatPrice)})` };
+/** Prix d'une salle : nombre de places × prix par place × nombre de séances. */
+export function classroomPrice(seats: number, seatPrice: number, sessions = 1) {
+  const amount = Math.round(seats * seatPrice * sessions);
+  return { amount, price: `${fcfa(amount)} (${seats} places × ${fcfa(seatPrice)}${sessions > 1 ? ` × ${sessions} séances` : ''})` };
 }
 
 /** Code d'accès lisible : 8 caractères en deux groupes, ex. « K7QM-P2XA ». */
@@ -73,6 +73,7 @@ interface RoomRow {
   status: string; code: string | null; note: string | null;
   payer_name: string | null; payer_phone: string | null; reference: string | null;
   requested_at: number; decided_at: number | null;
+  sessions: string | null; // séances : débuts en JSON (null : une seule séance, starts_at)
 }
 
 interface MemberRow { user_id: string; registered_at: number; first_seen: number | null; last_seen: number | null; present_ms: number }
@@ -110,6 +111,18 @@ export function migrateClassrooms(db: Db) {
     PRIMARY KEY (room_id, user_id)
   )`);
   db.exec('CREATE INDEX IF NOT EXISTS classroom_members_user ON classroom_members(user_id)');
+  // Plusieurs séances dans une même salle (même code, mêmes inscrits) et présence par séance.
+  const ccols = (db.prepare('PRAGMA table_info(classrooms)').all() as { name: string }[]).map((c) => c.name);
+  if (!ccols.includes('sessions')) db.exec('ALTER TABLE classrooms ADD COLUMN sessions TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS classroom_attendance (
+    room_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    session_start INTEGER NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    present_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (room_id, user_id, session_start)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS classroom_documents (
     id TEXT PRIMARY KEY,
     room_id TEXT NOT NULL,
@@ -152,6 +165,12 @@ export function classroomsModule(deps: ClassroomsDeps) {
     seen: db.prepare(`UPDATE classroom_members SET
       present_ms = present_ms + CASE WHEN last_seen IS NOT NULL AND ? - last_seen <= 60000 THEN ? - last_seen ELSE 0 END,
       first_seen = COALESCE(first_seen, ?), last_seen = ? WHERE room_id = ? AND user_id = ?`),
+    seenSession: db.prepare(`INSERT INTO classroom_attendance (room_id, user_id, session_start, first_seen, last_seen) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (room_id, user_id, session_start) DO UPDATE SET
+      present_ms = present_ms + CASE WHEN excluded.last_seen - last_seen <= 60000 THEN excluded.last_seen - last_seen ELSE 0 END,
+      last_seen = excluded.last_seen`),
+    sessionAttendance: db.prepare('SELECT user_id, first_seen, last_seen, present_ms FROM classroom_attendance WHERE room_id = ? AND session_start = ?'),
+    attendedCount: db.prepare('SELECT user_id, COUNT(*) AS n FROM classroom_attendance WHERE room_id = ? GROUP BY user_id'),
   };
   const setting = (k: string) => (q.setting.get(k) as { value: string } | undefined)?.value ?? null;
   const num = (k: string, def: number, min: number, max: number) => {
@@ -165,6 +184,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
     minSeats: num('classroomMinSeats', CLASSROOM_DEFAULTS.minSeats, 1, 100_000),
     maxSeats: num('classroomMaxSeats', CLASSROOM_DEFAULTS.maxSeats, 1, 100_000),
     maxHours: num('classroomMaxHours', CLASSROOM_DEFAULTS.maxHours, 1, 72),
+    maxSessions: num('classroomMaxSessions', CLASSROOM_DEFAULTS.maxSessions, 1, 200),
     paymentsOpen: paymentsOpen(),
   });
   const offer = () => ({
@@ -173,7 +193,39 @@ export function classroomsModule(deps: ClassroomsDeps) {
     notice: paymentsOpen() ? null : 'Pendant la bêta, la location est gratuite : Axis Free valide ta demande. ' + BETA_PAYMENTS_MESSAGE,
   });
 
-  const endsAt = (r: RoomRow) => r.starts_at + r.duration_min * 60_000;
+  const dur = (r: RoomRow) => r.duration_min * 60_000;
+  /** Débuts des séances, dans l'ordre. */
+  const sessionsOf = (r: RoomRow): number[] => {
+    try {
+      const list = r.sessions ? (JSON.parse(r.sessions) as unknown[]).map(Number).filter(Number.isFinite) : [];
+      if (list.length) return list.sort((a, b) => a - b);
+    } catch { /* ancienne salle : une seule séance */ }
+    return [r.starts_at];
+  };
+  /** Fin de la location : fin de la dernière séance. */
+  const endsAt = (r: RoomRow) => sessionsOf(r).at(-1)! + dur(r);
+  /** Séance qu'on peut ouvrir maintenant (une heure avant son début jusqu'à sa fin), sinon null. */
+  const currentSession = (r: RoomRow, t = now()) => sessionsOf(r).find((s) => t >= s - OPEN_BEFORE && t <= s + dur(r)) ?? null;
+  /** Prochaine séance (ou celle en cours) ; la dernière si tout est fini. */
+  const nextSession = (r: RoomRow, t = now()) => sessionsOf(r).find((s) => s + dur(r) >= t) ?? sessionsOf(r).at(-1)!;
+
+  /** Séances demandées : `sessions` (liste de débuts) ou `startsAt` (une seule). Triées, sans chevauchement. */
+  function parseSessions(b: Record<string, unknown>, durationMin: number, keep: number[] = []): number[] {
+    const raw = Array.isArray(b.sessions) ? b.sessions : [b.startsAt];
+    const max = settings().maxSessions;
+    if (raw.length === 0) fail(400, 'choisis au moins une date');
+    if (raw.length > max) fail(400, `${max} séances au maximum par salle`);
+    const list = [...new Set(raw.map((v) => Math.round(Number(v))))].sort((a, c) => a - c);
+    for (const s of list) {
+      if (!Number.isFinite(s)) fail(400, 'date invalide');
+      if (!keep.includes(s) && s < now() - 5 * 60_000) fail(400, 'choisis une date et une heure à venir');
+      if (s > now() + 366 * 86_400_000) fail(400, 'date trop lointaine (un an au plus)');
+    }
+    for (let i = 1; i < list.length; i++) {
+      if (list[i] - list[i - 1] < durationMin * 60_000) fail(400, 'deux séances se chevauchent : espace-les d’au moins la durée du cours');
+    }
+    return list;
+  }
   const registered = (id: string) => (q.count.get(id) as { n: number }).n;
   const getRoom = (id: unknown) => {
     const r = q.room.get(String(id ?? '')) as RoomRow | undefined;
@@ -189,9 +241,10 @@ export function classroomsModule(deps: ClassroomsDeps) {
     return {
       id: r.id, title: r.title, kind: r.kind, description: r.description,
       ownerId: r.owner_id, ownerName: deps.displayName(r.owner_id),
-      startsAt: r.starts_at, durationMin: r.duration_min, endsAt: endsAt(r), seats: r.seats,
+      startsAt: nextSession(r, t), firstStartsAt: sessionsOf(r)[0], durationMin: r.duration_min, endsAt: endsAt(r), seats: r.seats,
+      sessions: sessionsOf(r).map((s) => ({ startsAt: s, done: s + dur(r) < t })),
       registered: registered(r.id), documents: (q.docCount.get(r.id) as { n: number }).n, status: r.status, ended: endsAt(r) + GRACE_AFTER < t,
-      canOpen: r.status === 'approved' && t >= r.starts_at - OPEN_BEFORE && t <= endsAt(r),
+      canOpen: r.status === 'approved' && currentSession(r, t) !== null,
       liveId: live?.id ?? null, mine: owner,
       ...(owner ? {
         code: r.code, price: r.price, amount: r.amount, note: r.note,
@@ -201,21 +254,41 @@ export function classroomsModule(deps: ClassroomsDeps) {
     };
   }
 
-  /** Liste de présence : inscrits, arrivée, dernière présence, temps passé dans la salle. */
-  function attendance(r: RoomRow) {
-    const present = deps.lives.presentIn(r.id);
-    return (q.members.all(r.id) as unknown as MemberRow[]).map((m) => ({
-      userId: m.user_id, name: deps.displayName(m.user_id), registeredAt: m.registered_at,
-      firstSeen: m.first_seen, lastSeen: m.last_seen, minutes: Math.round(m.present_ms / 60_000), present: present.has(m.user_id),
-    }));
+  /** Séance affichée dans la liste de présence : celle demandée, sinon celle en cours ou la dernière commencée. */
+  function attendanceSession(r: RoomRow, wanted?: unknown) {
+    const list = sessionsOf(r);
+    const w = Number(wanted);
+    if (wanted !== undefined && wanted !== '' && list.includes(w)) return w;
+    const t = now();
+    return currentSession(r, t) ?? [...list].reverse().find((s) => s <= t) ?? list[0];
   }
 
-  function link(r: RoomRow): ClassroomLink {
+  /** Liste de présence d'une séance : inscrits, présent maintenant, arrivée, minutes ; et séances suivies en tout. */
+  function attendance(r: RoomRow, session: number) {
+    const present = currentSession(r) === session ? deps.lives.presentIn(r.id) : new Set<string>();
+    const rows = new Map((q.sessionAttendance.all(r.id, session) as { user_id: string; first_seen: number; last_seen: number; present_ms: number }[]).map((a) => [a.user_id, a]));
+    const counts = new Map((q.attendedCount.all(r.id) as { user_id: string; n: number }[]).map((c) => [c.user_id, c.n]));
+    return (q.members.all(r.id) as unknown as MemberRow[]).map((m) => {
+      const a = rows.get(m.user_id);
+      return {
+        userId: m.user_id, name: deps.displayName(m.user_id), registeredAt: m.registered_at,
+        firstSeen: a?.first_seen ?? null, lastSeen: a?.last_seen ?? null, minutes: Math.round((a?.present_ms ?? 0) / 60_000),
+        present: present.has(m.user_id), sessionsAttended: counts.get(m.user_id) ?? 0, totalMinutes: Math.round(m.present_ms / 60_000),
+      };
+    });
+  }
+
+  /** Live d'une séance : fermé 15 min après la fin de cette séance ; présence comptée pour cette séance. */
+  function link(r: RoomRow, session: number): ClassroomLink {
     return {
-      id: r.id, kind: r.kind, seats: r.seats, endsAt: endsAt(r) + GRACE_AFTER,
+      id: r.id, kind: r.kind, seats: r.seats, endsAt: session + dur(r) + GRACE_AFTER,
       allowed: (uid) => !!q.isMember.get(r.id, uid),
       audience: () => (q.memberIds.all(r.id) as { user_id: string }[]).map((m) => m.user_id),
-      seen: (uid) => { const t = now(); q.seen.run(t, t, t, t, r.id, uid); },
+      seen: (uid) => {
+        const t = now();
+        q.seen.run(t, t, t, t, r.id, uid);
+        if (q.isMember.get(r.id, uid)) q.seenSession.run(r.id, uid, session, t, t);
+      },
     };
   }
 
@@ -326,11 +399,10 @@ export function classroomsModule(deps: ClassroomsDeps) {
       if (title.length < 3) fail(400, 'donne un titre à ta salle (le nom du cours ou de la conférence)');
       const kind = KINDS.includes(b.kind as any) ? String(b.kind) : 'classe';
       const description = tidy(b.description, 500) || null;
-      const startsAt = Number(b.startsAt);
-      if (!Number.isFinite(startsAt) || startsAt < now() - 5 * 60_000) fail(400, 'choisis une date et une heure à venir');
-      if (startsAt > now() + 366 * 86_400_000) fail(400, 'date trop lointaine (un an au plus)');
       const durationMin = Math.round(Number(b.durationMin));
       if (!Number.isFinite(durationMin) || durationMin < 15 || durationMin > s.maxHours * 60) fail(400, `durée invalide (15 minutes à ${s.maxHours} heures)`);
+      const sessions = parseSessions(b, durationMin);
+      const startsAt = sessions[0];
       const seats = Math.round(Number(b.seats));
       if (!Number.isFinite(seats) || seats < s.minSeats || seats > s.maxSeats) fail(400, `nombre de places invalide (${s.minSeats} à ${s.maxSeats})`);
       const u = db.prepare('SELECT username, display_name FROM users WHERE id = ?').get(uid) as { username: string; display_name: string | null };
@@ -338,14 +410,14 @@ export function classroomsModule(deps: ClassroomsDeps) {
       const payerPhone = tidy(b.payerPhone, 25) || null;
       if (payerPhone && !PHONE_RE.test(payerPhone)) fail(400, 'numéro de téléphone invalide');
       const reference = tidy(b.reference, 60) || null;
-      const { amount, price } = classroomPrice(seats, s.seatPrice);
+      const { amount, price } = classroomPrice(seats, s.seatPrice, sessions.length);
       const id = randomUUID();
       const at = now();
       db.exec('BEGIN');
       try {
-        db.prepare(`INSERT INTO classrooms (id, owner_id, title, kind, description, starts_at, duration_min, seats, price, amount, status, payer_name, payer_phone, reference, requested_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`)
-          .run(id, uid, title, kind, description, startsAt, durationMin, seats, price, amount, payerName, payerPhone, reference, at);
+        db.prepare(`INSERT INTO classrooms (id, owner_id, title, kind, description, starts_at, duration_min, seats, price, amount, status, payer_name, payer_phone, reference, requested_at, sessions)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`)
+          .run(id, uid, title, kind, description, startsAt, durationMin, seats, price, amount, payerName, payerPhone, reference, at, JSON.stringify(sessions));
         // Paiements ouverts : la demande apparaît aussi dans le rapport des paiements du propriétaire.
         if (paymentsOpen() && amount > 0) {
           db.prepare(`INSERT INTO storage_payments (id, user_id, username, plan_id, gb, price, amount, payer_name, payer_phone, reference, status, requested_at, period, days, product)
@@ -402,7 +474,9 @@ export function classroomsModule(deps: ClassroomsDeps) {
       const uid = req.userId!;
       const r = getRoom((req.params as any).id);
       if (r.owner_id !== uid && !q.isMember.get(r.id, uid)) fail(404, 'salle introuvable');
-      return { room: roomView(r, uid), ...(r.owner_id === uid ? { attendance: attendance(r) } : {}) };
+      if (r.owner_id !== uid) return { room: roomView(r, uid) };
+      const session = attendanceSession(r, (req.query as any)?.session);
+      return { room: roomView(r, uid), session, attendance: attendance(r, session) };
     });
 
     // Formateur : ouvrir la salle (Live réservé aux inscrits).
@@ -412,14 +486,16 @@ export function classroomsModule(deps: ClassroomsDeps) {
       if (r.owner_id !== uid) fail(404, 'salle introuvable');
       if (r.status !== 'approved') fail(409, r.status === 'pending' ? 'Ta demande n’est pas encore validée par Axis Free.' : 'Cette salle n’est pas disponible.');
       const t = now();
-      if (t < r.starts_at - OPEN_BEFORE) fail(409, 'Trop tôt : tu pourras ouvrir la salle une heure avant le début du cours.');
       if (t > endsAt(r)) fail(410, 'La location de cette salle est terminée.');
-      const res = deps.lives.startLive(uid, r.title, { classroom: link(r) });
+      const session = currentSession(r, t);
+      if (session === null) fail(409, 'Trop tôt : tu pourras ouvrir la salle une heure avant le début de la séance.');
+      const res = deps.lives.startLive(uid, r.title, { classroom: link(r, session!) });
       return { ...res, room: roomView(r, uid) };
     });
 
-    // Formateur : changer la date et l'heure. Avant validation comme après : même durée, mêmes places, donc même prix.
-    // Le code d'accès et les inscrits sont gardés ; les participants sont prévenus du nouvel horaire.
+    // Formateur : changer les dates et heures (`sessions`, ou `startsAt` pour une salle d'une séance).
+    // Avant validation comme après : même nombre de séances, même durée, mêmes places, donc même prix.
+    // Les séances déjà finies ne bougent pas. Le code et les inscrits sont gardés ; les participants sont prévenus.
     api.put('/api/classrooms/:id/schedule', async (req) => {
       const uid = req.userId!;
       const r = getRoom((req.params as any).id);
@@ -427,13 +503,18 @@ export function classroomsModule(deps: ClassroomsDeps) {
       if (r.status !== 'pending' && r.status !== 'approved') fail(409, 'Cette salle n’est plus disponible.');
       if (endsAt(r) < now()) fail(410, 'La location de cette salle est terminée.');
       if (deps.lives.classroomLive(r.id)) fail(409, 'La salle est ouverte : ferme-la avant de changer l’horaire.');
-      const startsAt = Number((req.body as any)?.startsAt);
-      if (!Number.isFinite(startsAt) || startsAt < now() - 5 * 60_000) fail(400, 'choisis une date et une heure à venir');
-      if (startsAt > now() + 366 * 86_400_000) fail(400, 'date trop lointaine (un an au plus)');
-      db.prepare('UPDATE classrooms SET starts_at = ? WHERE id = ?').run(startsAt, r.id);
-      if (r.status === 'approved' && startsAt !== r.starts_at) {
+      const old = sessionsOf(r);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      if (!Array.isArray(b.sessions) && old.length > 1) fail(400, 'indique toutes les séances (sessions)');
+      const done = old.filter((s) => s + dur(r) < now());
+      const list = parseSessions(b, r.duration_min, done);
+      if (list.length !== old.length) fail(400, `garde ${old.length} séance(s) : le nombre de séances fait le prix`);
+      if (done.some((s) => !list.includes(s))) fail(400, 'une séance déjà finie ne peut pas être déplacée');
+      db.prepare('UPDATE classrooms SET starts_at = ?, sessions = ? WHERE id = ?').run(list[0], JSON.stringify(list), r.id);
+      const moved = list.filter((s) => !old.includes(s));
+      if (r.status === 'approved' && moved.length) {
         for (const id of (q.memberIds.all(r.id) as { user_id: string }[]).map((m) => m.user_id)) {
-          deps.deliver(id, { kind: 'classroom', action: 'rescheduled', id: r.id, title: r.title, startsAt, oldStartsAt: r.starts_at, name: deps.displayName(uid) });
+          deps.deliver(id, { kind: 'classroom', action: 'rescheduled', id: r.id, title: r.title, startsAt: moved[0], moved: moved.length, name: deps.displayName(uid) });
         }
       }
       return roomView(getRoom(r.id), uid);
@@ -454,7 +535,8 @@ export function classroomsModule(deps: ClassroomsDeps) {
       const who = String((req.params as any).uid);
       deps.lives.kickFromClassroom(r.id, who);
       q.delMember.run(r.id, who);
-      return { attendance: attendance(r) };
+      const session = attendanceSession(r, (req.query as any)?.session);
+      return { session, attendance: attendance(r, session) };
     });
   }
 
@@ -516,6 +598,7 @@ export function classroomsModule(deps: ClassroomsDeps) {
       set('classroomMinSeats', 'minSeats', 1, 100_000, 'nombre minimum de places');
       set('classroomMaxSeats', 'maxSeats', 1, 100_000, 'nombre maximum de places');
       set('classroomMaxHours', 'maxHours', 1, 72, 'durée maximum');
+      set('classroomMaxSessions', 'maxSessions', 1, 200, 'nombre maximum de séances');
       if ('paymentsOpen' in b) writes.push(['classroomPaymentsOpen', b.paymentsOpen === true ? '1' : '0']);
       const after = (key: string, cur: number) => Number(writes.find(([k]) => k === key)?.[1] ?? cur);
       if (after('classroomMinSeats', settings().minSeats) > after('classroomMaxSeats', settings().maxSeats)) fail(400, 'le minimum de places dépasse le maximum');

@@ -5,6 +5,27 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.31.0
+
+- **Voir quand on t'écrit** : Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».
+
+## 1.30.0
+
+- **Notifications sur iPhone** : sur iPhone, ajoute Axis Free à l'écran d'accueil (Safari > Partager > Sur l'écran d'accueil), puis touche Outils > « Activer les notifications ». Tu es prévenu des appels et des messages même quand Axis Free est fermée.
+
+## 1.29.0
+
+- **Abonnés, Suivis et J'aime sur les profils** : Touche le nom d'un contact puis « Voir le profil », ou un membre d'un groupe : tu vois ses Suivis, ses Abonnés et les J'aime reçus sur ses stories, et tu peux t'abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.
+
+## 1.28.0
+
+- **Ajouter des membres à un groupe** : Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d'utilisateur ou un numéro. Tu peux aussi partager le code d'invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».
+- **Qui arrive, qui part** : Comme sur WhatsApp, une ligne s'affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».
+
+## 1.27.0
+
+- **Plusieurs séances dans une même salle** : Formateurs : en louant une salle, ajoute plusieurs dates, ou touche « Chaque semaine… » pour répéter le cours (par exemple 5 lundis à 18 h). Le code d'accès et les participants sont les mêmes pour toutes les séances. Le prix est calculé par place et par séance. Tu peux déplacer une séance, et la liste de présence se consulte séance par séance.
+
 ## 1.26.2
 
 - **Copier un message** : Appuie longuement sur un message puis touche l'icône Copier. Tu peux copier plusieurs messages d'un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n'en copier qu'un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.
