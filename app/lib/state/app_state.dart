@@ -14,6 +14,7 @@ import '../services/api.dart';
 import '../services/notifier.dart';
 import '../services/phone.dart';
 import '../services/push.dart';
+import '../services/web_push.dart';
 import '../services/ringer.dart';
 import '../services/image_utils.dart';
 import '../services/media_cache.dart';
@@ -989,6 +990,7 @@ class AppState extends ChangeNotifier {
       // (serveur réinstallé, jeton renouvelé par Google), le téléphone redevient joignable appli fermée.
       final pt = _pushToken;
       if (pt != null) unawaited(api!.putJson('/api/me/push', {'token': pt, 'platform': 'android'}).catchError((_) => null));
+      if (kIsWeb) unawaited(_refreshWebPush());
     } catch (e) {
       debugPrint('Connexion impossible : $e');
       if (gen == _connGen) _scheduleReconnect();
@@ -1565,6 +1567,57 @@ class AppState extends ChangeNotifier {
       }));
     }
     await _registerPush();
+  }
+
+  // ---------- notifications de la version web (iPhone sur l'écran d'accueil, navigateurs) ----------
+  /// « ios-install », « unsupported », « default », « granted » ou « denied ».
+  String get webPushStatus => webPushState();
+  bool get webPushOnIphone => webPushIsIos();
+
+  Future<String?> _webPushKey() async {
+    try {
+      return (await api!.get('/api/push/web-key'))['publicKey'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Bouton « Activer les notifications » (geste de l'utilisateur, obligatoire sur iPhone).
+  /// Renvoie null si c'est fait, sinon la raison à afficher.
+  Future<String?> enableWebPush() async {
+    final st = webPushState();
+    if (st == 'ios-install') {
+      return 'Sur iPhone, ajoute d’abord Axis Free à l’écran d’accueil : dans Safari, touche Partager puis « Sur l’écran d’accueil ». '
+          'Ouvre ensuite Axis Free depuis cette icône et reviens ici.';
+    }
+    if (st == 'unsupported') return 'Ce navigateur ne permet pas les notifications quand Axis Free est fermée.';
+    final key = await _webPushKey();
+    if (key == null) return 'Serveur injoignable : réessaie dans un instant.';
+    final sub = await webPushSubscribe(key);
+    if (sub == null) {
+      return webPushState() == 'denied'
+          ? 'Notifications refusées. Sur iPhone : Réglages > Notifications > Axis Free > Autoriser. Ailleurs : réglages du navigateur.'
+          : 'Notifications non activées.';
+    }
+    try {
+      await api!.putJson('/api/me/push', {'token': sub, 'platform': 'web'});
+    } catch (e) {
+      return 'Inscription impossible : $e';
+    }
+    notifyListeners();
+    return null;
+  }
+
+  /// À chaque connexion : l'abonnement déjà autorisé est redonné au serveur (il peut changer).
+  Future<void> _refreshWebPush() async {
+    if (webPushState() != 'granted') return;
+    final key = await _webPushKey();
+    if (key == null) return;
+    final sub = await webPushCurrent(key);
+    if (sub == null) return;
+    try {
+      await api!.putJson('/api/me/push', {'token': sub, 'platform': 'web'});
+    } catch (_) {}
   }
 
   StreamSubscription<String>? _tokenSub;

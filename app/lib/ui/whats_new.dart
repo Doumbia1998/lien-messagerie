@@ -32,6 +32,10 @@ class NewsRelease {
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.notifications_active_rounded, 'Notifications sur iPhone',
+        'Sur iPhone, ajoute Axis Free à l’écran d’accueil (Safari > Partager > Sur l’écran d’accueil), puis touche Outils > « Activer les notifications ». '
+            'Tu es prévenu des appels et des messages même quand Axis Free est fermée.'),
+  ]),
     NewsItem(Icons.people_alt_rounded, 'Abonnés, Suivis et J’aime sur les profils',
         'Touche le nom d’un contact puis « Voir le profil », ou un membre d’un groupe : tu vois ses Suivis, ses Abonnés et les J’aime reçus sur ses stories, et tu peux t’abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.'),
   ]),
@@ -217,6 +221,9 @@ const newsReleases = [
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.notifications_active_rounded, 'Web Push pour la version web',
+        'Le serveur envoie lui-même les notifications Web Push (iPhone sur l’écran d’accueil, navigateurs) : clés VAPID générées une fois et gardées dans la base, contenu chiffré (RFC 8291) réduit au type de réveil. Aucun réglage Firebase en plus. Abonnements dans push_tokens (platform web). Faire Redeploy dans Coolify.'),
+  ]),
     NewsItem(Icons.people_alt_outlined, 'Abonnements entre profils',
         'Nouveau module server/src/follows.ts : table follows (abonné, suivi, date ; effacée avec le compte), colonne users.likes_received (J’aime cumulés, +1 à la première réaction sur une story, -1 si elle est retirée, gardés après les 24 h). Routes /api/profiles/:id (+ /followers, /following, 200 personnes au plus), PUT et DELETE /api/follows/:id, DELETE /api/followers/:id ; événement « follow » envoyé à la personne suivie. 5000 abonnements au plus par compte. Faire Redeploy dans Coolify.'),
   ]),

@@ -168,9 +168,12 @@ class _WakeGuideScreenState extends State<WakeGuideScreen> {
   List<Widget> _otherPlatforms(TextTheme text) => [
         Text('iPhone (version web dans Safari)', style: text.titleMedium),
         const SizedBox(height: 6),
-        const _Bullet('Sur iPhone, $appName fonctionne dans Safari. Apple ne laisse pas une page web sonner comme un vrai appel '
-            'quand elle est fermée : c’est une limite d’Apple, pas un réglage.'),
-        const _Bullet('Pour recevoir un appel sur iPhone, garde $appName ouverte (ou en arrière-plan récent) dans Safari.'),
+        const _Bullet('1. Dans Safari, touche Partager puis « Sur l’écran d’accueil ». Ouvre ensuite $appName depuis cette icône.'),
+        const _Bullet('2. Outils > « Activer les notifications » puis « Autoriser » (iOS 16.4 ou plus).'),
+        const _Bullet('Ensuite, appli fermée, tu reçois une notification « Appel entrant » ou « Nouveau message ». '
+            'Touche-la : $appName s’ouvre et l’appel sonne.'),
+        const _Bullet('Apple ne laisse pas une page web sonner en plein écran comme un vrai appel téléphonique : '
+            'sur iPhone, c’est une notification. C’est une limite d’Apple, pas un réglage.'),
         const _Bullet('Sur Android, avec l’appli $appName, les appels sonnent même appli fermée.'),
         const SizedBox(height: 12),
         Text('Ordinateur', style: text.titleMedium),
