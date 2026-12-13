@@ -7,7 +7,7 @@
 
 ## 1.31.0
 
-- **Voir quand on t’écrit** : Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».
+- **Voir quand on t'écrit** : Quand ton contact écrit ou enregistre un message vocal, tu vois « écrit… » ou « enregistre un vocal… » à la place du dernier message dans la liste des discussions, et sous son nom en haut de la discussion ouverte. Dans les groupes, tu vois qui : « Awa écrit… ».
 
 ## 1.30.0
 
