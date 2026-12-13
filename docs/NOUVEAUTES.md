@@ -7,6 +7,8 @@
 
 ## 1.27.0
 
+- **Abonnés, Suivis et J'aime sur les profils** : Touche le nom d'un contact puis « Voir le profil », ou un membre d'un groupe : tu vois ses Suivis, ses Abonnés et les J'aime reçus sur ses stories, et tu peux t'abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.
+
 - **Ajouter des membres à un groupe** : Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d'utilisateur ou un numéro. Tu peux aussi partager le code d'invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».
 - **Qui arrive, qui part** : Comme sur WhatsApp, une ligne s'affiche dans la discussion du groupe : « Awa a ajouté Moussa », « Issa a rejoint le groupe », « Fanta a quitté le groupe ».
 

@@ -32,6 +32,9 @@ class NewsRelease {
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.people_alt_rounded, 'Abonnés, Suivis et J’aime sur les profils',
+        'Touche le nom d’un contact puis « Voir le profil », ou un membre d’un groupe : tu vois ses Suivis, ses Abonnés et les J’aime reçus sur ses stories, et tu peux t’abonner en un geste. Touche un compteur pour voir la liste des personnes. Ton propre profil est dans Outils › Mon profil, où tu peux aussi retirer un abonné.'),
+  ]),
     NewsItem(Icons.group_add_rounded, 'Ajouter des membres à un groupe',
         'Dans les infos du groupe, touche « Ajouter des membres » : coche tes contacts dans la liste, ou tape un nom, un nom d’utilisateur ou un numéro. Tu peux aussi partager le code d’invitation par WhatsApp ou SMS : il suffit de coller le message reçu dans « Rejoindre un groupe ».'),
     NewsItem(Icons.info_outline_rounded, 'Qui arrive, qui part',
@@ -214,6 +217,9 @@ const newsReleases = [
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
   NewsRelease('1.27.0', [
+    NewsItem(Icons.people_alt_outlined, 'Abonnements entre profils',
+        'Nouveau module server/src/follows.ts : table follows (abonné, suivi, date ; effacée avec le compte), colonne users.likes_received (J’aime cumulés, +1 à la première réaction sur une story, -1 si elle est retirée, gardés après les 24 h). Routes /api/profiles/:id (+ /followers, /following, 200 personnes au plus), PUT et DELETE /api/follows/:id, DELETE /api/followers/:id ; événement « follow » envoyé à la personne suivie. 5000 abonnements au plus par compte. Faire Redeploy dans Coolify.'),
+  ]),
     NewsItem(Icons.group_add_outlined, 'Ajout de membres réparé + lignes d’événements de groupe',
         'POST /api/conversations/:id/members accepte usernames[] et userIds[] (plusieurs d’un coup), trouve le compte par nom d’utilisateur (sans tenir compte des majuscules ni du @) ou par nom affiché s’il est unique ; message clair si inconnu ou déjà membre. La création de groupe accepte aussi les noms affichés. /join retrouve le code dans un message d’invitation collé en entier et ne renotifie pas un membre déjà présent. L’événement conv porte maintenant targets, names, groupName, ts et eid : l’appli en fait une ligne système locale (sys-<eid>, sans doublon). Faire Redeploy dans Coolify.'),
   ]),

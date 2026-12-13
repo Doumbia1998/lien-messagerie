@@ -9,6 +9,7 @@ import '../services/whatsapp_import.dart';
 import '../state/app_state.dart';
 import '../services/translator.dart';
 import 'business_screens.dart';
+import 'profile_screen.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
 import 'translate_ui.dart';
@@ -59,6 +60,15 @@ class ConversationInfoScreen extends StatelessWidget {
             child: NameWithBadge(c.title(state.myId!),
                 verified: c.other(state.myId!)?.verified == true, style: Theme.of(context).textTheme.titleLarge)),
         const SizedBox(height: 16),
+        if (!c.isGroup && c.other(state.myId!) != null)
+          ListTile(
+            leading: const Icon(Icons.person_outline_rounded),
+            title: const Text('Voir le profil'),
+            subtitle: const Text('Suivis, abonnés, J’aime et bouton S’abonner'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+                context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: c.other(state.myId!)!.id))),
+          ),
         ListTile(
           leading: const Icon(Icons.download_outlined),
           title: const Text('Importer une discussion WhatsApp'),
@@ -162,14 +172,19 @@ class ConversationInfoScreen extends StatelessWidget {
             leading: Avatar(m.name, userId: m.id),
             title: Text(m.id == state.myId ? '${m.name} (moi)' : m.name),
             subtitle: m.role == 'admin' ? const Text('Administrateur') : null,
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: m.id))),
             trailing: m.id == state.myId
                 ? null
                 : PopupMenuButton<String>(
                     onSelected: (v) {
+                      if (v == 'profile') {
+                        Navigator.push(context, MaterialPageRoute(builder: (_) => ProfileScreen(userId: m.id)));
+                      }
                       if (v == 'verify') _showSafety(context, m.id, m.name);
                       if (v == 'remove') _guard(context, () => state.removeMember(c.id, m.id));
                     },
                     itemBuilder: (_) => [
+                      const PopupMenuItem(value: 'profile', child: Text('Voir le profil')),
                       const PopupMenuItem(value: 'verify', child: Text('Vérifier le numéro de sécurité')),
                       if (c.isGroup && admin) const PopupMenuItem(value: 'remove', child: Text('Retirer du groupe')),
                     ],

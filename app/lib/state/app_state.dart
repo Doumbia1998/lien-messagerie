@@ -1089,6 +1089,10 @@ class AppState extends ChangeNotifier {
         storageFull = false;
         notifyListeners();
         unawaited(refreshStorageStatus());
+      } else if (payload['kind'] == 'follow') {
+        // Nouvel abonné ou désabonnement : compteurs du profil à jour.
+        followVersion++;
+        notifyListeners();
       } else if (payload['kind'] == 'profile') {
         if (payload['business'] == true || payload['refresh'] == true) {
           final uid = payload['userId'] as String;
@@ -1657,6 +1661,42 @@ class AppState extends ChangeNotifier {
   Future<Conversation> directWith(String userId, String username) async {
     final existing = conversations.where((c) => !c.isGroup && c.members.any((m) => m.id == userId)).firstOrNull;
     return existing ?? await startDirect(username);
+  }
+
+  // ---------- abonnements entre profils (Suivis, Abonnés, J'aime) ----------
+  /// Augmente quand quelqu'un s'abonne ou se désabonne : les écrans de profil se rechargent.
+  int followVersion = 0;
+
+  /// Profil public d'une personne avec ses compteurs (following, followers, likes) et isFollowing / followsMe.
+  Future<Map<String, dynamic>> profile(String userId) async {
+    final p = Map<String, dynamic>.from(await api!.get('/api/profiles/$userId'));
+    avatarVers[userId] = p['avatarVer'] as int?;
+    return p;
+  }
+
+  /// S'abonner (on = true) ou se désabonner ; renvoie le profil à jour.
+  Future<Map<String, dynamic>> setFollowing(String userId, bool on) async {
+    final r = on ? await api!.putJson('/api/follows/$userId', {}) : await api!.delete('/api/follows/$userId');
+    followVersion++;
+    notifyListeners();
+    return Map<String, dynamic>.from(r);
+  }
+
+  /// Retire quelqu'un de mes abonnés.
+  Future<void> removeFollower(String userId) async {
+    await api!.delete('/api/followers/$userId');
+    followVersion++;
+    notifyListeners();
+  }
+
+  /// Abonnés (followers = true) ou abonnements d'une personne, les plus récents d'abord.
+  Future<List<Map<String, dynamic>>> followList(String userId, {required bool followers}) async {
+    final rows = await api!.get('/api/profiles/$userId/${followers ? 'followers' : 'following'}') as List;
+    final out = [for (final r in rows) Map<String, dynamic>.from(r as Map)];
+    for (final u in out) {
+      avatarVers[u['id'] as String] = u['avatarVer'] as int?;
+    }
+    return out;
   }
 
   // ---------- photos de profil ----------

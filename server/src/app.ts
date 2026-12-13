@@ -15,6 +15,7 @@ import { livesModule, type LiveKitConfig } from './lives.ts';
 import { classroomsModule } from './classrooms.ts';
 import { resourcesModule } from './resources.ts';
 import { scheduledModule } from './scheduled.ts';
+import { followsModule } from './follows.ts';
 
 export interface AppOptions {
   dbPath: string;
@@ -271,11 +272,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   });
   const storage = storageModule({ db, historyDir, isAdmin: (req) => isAdmin(req), fail, notify: (id) => deliver(id, { kind: 'storage' }, false), alertOwners,
     exempt: (id) => ownerAlertUsers().includes(id), live: lives, classroom: classrooms });
+  // Abonnements entre profils (Suivis, Abonnés, J'aime).
+  const follows = followsModule({ db, fail, deliver: (id, payload) => deliver(id, payload, false) });
   const statuses = statusModule({
     db, blobDir, fail,
     verify: (uid, msg, sig) => { const u = q.userById.get(uid) as UserRow | undefined; return !!u && verifyEd25519(u.identity_key, msg, sig); },
     deliver: (id, payload) => deliver(id, payload, false),
     ensureRoom: (id, bytes) => storage.ensureRoom(id, bytes),
+    onLike: (owner, delta) => follows.addLike(owner, delta),
   });
   // Statuts expirés (24 h) effacés du serveur, avec leurs photos et vidéos.
   // Ressources du VPS et utilisateurs actifs (Espace propriétaire).
@@ -670,6 +674,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     classrooms.user(api);
     statuses.routes(api);
     scheduled.routes(api);
+    follows.routes(api);
 
     api.get('/api/me', async (req) => {
       const u = q.userById.get(req.userId!) as unknown as UserRow;

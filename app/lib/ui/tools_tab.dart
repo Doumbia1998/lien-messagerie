@@ -17,6 +17,7 @@ import 'wake_guide.dart';
 import 'wallpaper_screen.dart';
 import 'whats_new.dart';
 import 'scheduled_screens.dart';
+import 'profile_screen.dart';
 import 'scope.dart';
 import 'storage_screen.dart';
 import 'store_screens.dart' show AxisStoreScreen;
@@ -234,6 +235,13 @@ class _ToolsTabState extends State<ToolsTab> {
     final android = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
     return [
       // Compte
+      _Option(_Topic.account, 'Mon profil', 'profil abonnes abonnements suivis suivre followers jaime', (ctx) => ListTile(
+            leading: const Icon(Icons.person_outline_rounded),
+            title: const Text('Mon profil'),
+            subtitle: const Text('Suivis, abonnés et J’aime'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(ctx, MaterialPageRoute(builder: (_) => ProfileScreen(userId: AppScope.read(ctx).myId!))),
+          )),
       _Option(_Topic.account, 'Mot de passe', 'reconnexion connexion compte perdu securite', (ctx) {
         final state = AppScope.of(ctx);
         return ValueListenableBuilder<bool>(
