@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 // Le sélecteur d'emojis est construit avec les widgets Material du SDK : on lui fournit leur contexte.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart' as sdk;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/appearance.dart';
@@ -264,6 +265,70 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// Texte d'un message qu'on peut copier (texte ou légende d'une photo, vidéo, fichier).
+  String? _copyableText(ChatMessage m) => m.isDeleted ? null : translatableText(m.content);
+
+  /// Copier : un message → son texte ; plusieurs → « [date heure] Nom : texte », comme WhatsApp.
+  Future<void> _copy() async {
+    final list = _selectedMessages().where((m) => _copyableText(m) != null).toList()..sort((a, b) => a.ts.compareTo(b.ts));
+    if (list.isEmpty) return;
+    String two(int n) => n.toString().padLeft(2, '0');
+    String line(ChatMessage m) {
+      final d = DateTime.fromMillisecondsSinceEpoch(m.ts);
+      final who = m.senderId == _state.myId ? 'Moi' : m.senderName;
+      return '[${two(d.day)}/${two(d.month)}/${d.year} ${two(d.hour)}:${two(d.minute)}] $who : ${_copyableText(m)}';
+    }
+
+    final text = list.length == 1 ? _copyableText(list.first)! : list.map(line).join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    _clearSelection();
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(list.length == 1 ? 'Message copié' : '${list.length} messages copiés')));
+  }
+
+  /// Sélectionner une partie du texte d'un message, pour n'en copier qu'un morceau.
+  Future<void> _selectText() async {
+    final m = _selectedMessages().firstOrNull;
+    final text = m == null ? null : _copyableText(m);
+    if (text == null) return;
+    _clearSelection();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Sélectionner le texte', style: Theme.of(ctx).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text('Appuie longuement sur un mot puis déplace les poignées.', style: Theme.of(ctx).textTheme.bodySmall),
+            const SizedBox(height: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.55),
+              child: SingleChildScrollView(child: SelectableText(text, style: const TextStyle(fontSize: 17))),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.copy_rounded),
+                label: const Text('Tout copier'),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Message copié')));
+                },
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
   Future<void> _forward() async {
     final list = _selectedMessages().where((m) => !m.isDeleted).toList();
     if (list.isEmpty) return;
@@ -462,11 +527,14 @@ class _ChatScreenState extends State<ChatScreen> {
     final canEdit = one != null && one.senderId == _state.myId && one.type == 'text' && !one.isDeleted;
     final canSave = one != null && one.isAttachment && !one.isDeleted;
     final canTranslate = Translations.available && one != null && translatableText(one.content) != null;
+    final canCopy = list.any((m) => _copyableText(m) != null);
+    final canSelectText = one != null && _copyableText(one) != null;
     return AppBar(
       leading: IconButton(icon: const Icon(Icons.arrow_back), onPressed: _clearSelection),
       title: Text('${list.length}'),
       actions: [
         if (one != null && !one.isDeleted) IconButton(tooltip: 'Répondre', icon: const Icon(Icons.reply), onPressed: _reply),
+        if (canCopy) IconButton(tooltip: 'Copier', icon: const Icon(Icons.copy_rounded), onPressed: _copy),
         if (one != null) IconButton(tooltip: 'Infos', icon: const Icon(Icons.info_outline), onPressed: _info),
         IconButton(tooltip: 'Supprimer', icon: const Icon(Icons.delete_outline), onPressed: _delete),
         if (list.any((m) => !m.isDeleted)) IconButton(tooltip: 'Transférer', icon: const Icon(Icons.shortcut), onPressed: _forward),
@@ -476,9 +544,10 @@ class _ChatScreenState extends State<ChatScreen> {
             icon: const Icon(Icons.translate),
             onPressed: _translate,
           ),
-        if (canEdit || canSave || canTranslate)
+        if (canEdit || canSave || canTranslate || canSelectText)
           PopupMenuButton<String>(
             onSelected: (v) async {
+              if (v == 'select') _selectText();
               if (v == 'edit') _edit();
               if (v == 'translate') _translate(chooseLanguage: true);
               if (v == 'save') {
@@ -487,6 +556,7 @@ class _ChatScreenState extends State<ChatScreen> {
               }
             },
             itemBuilder: (_) => [
+              if (canSelectText) const PopupMenuItem(value: 'select', child: Text('Sélectionner le texte')),
               if (canEdit) const PopupMenuItem(value: 'edit', child: Text('Modifier')),
               if (canSave) const PopupMenuItem(value: 'save', child: Text('Enregistrer le fichier')),
               if (canTranslate) const PopupMenuItem(value: 'translate', child: Text('Traduire en…')),

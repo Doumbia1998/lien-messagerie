@@ -2,6 +2,10 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.26.2
+
+- **Copier-coller et appli en français** : Bouton Copier dans la barre de sélection des messages (texte ou légende ; plusieurs messages au format « [date heure] Nom : texte »), et feuille « Sélectionner le texte » (SelectableText). MaterialApp en locale fr avec GlobalMaterialLocalizations.delegates (Material, Cupertino, Widgets) : barre Copier/Coller, boutons des boîtes de dialogue et calendriers en français. <html lang="fr"> sur la version web. Faire Redeploy dans Coolify.
+
 ## 1.26.1
 
 - **PDF des salles en lecture seule** : Choix du propriétaire : plus de téléchargement des documents de salle pour les participants. Colonne downloadable forcée à 0 (anciens documents compris), réglage par fichier retiré de l'appli et ignoré par le serveur. Le formateur garde le bouton Télécharger sur ses propres fichiers. Faire Redeploy dans Coolify.

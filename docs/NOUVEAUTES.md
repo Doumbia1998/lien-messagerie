@@ -5,6 +5,10 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.26.2
+
+- **Copier un message** : Appuie longuement sur un message puis touche l'icône Copier. Tu peux copier plusieurs messages d'un coup, ou choisir « Sélectionner le texte » dans le menu ⋮ pour n'en copier qu'un morceau. Les menus Copier, Coller et Tout sélectionner sont maintenant en français.
+
 ## 1.26.1
 
 - **Documents du cours en lecture seule** : Les PDF déposés par le formateur se lisent dans Axis Free, à tout moment, mais ne se téléchargent plus : le bouton Télécharger a disparu pour les participants.
