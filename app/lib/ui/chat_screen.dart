@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatf
 import 'package:flutter/material.dart' as sdk;
 import 'package:material_ui/material_ui.dart';
 
+import '../config.dart' show brandAccent;
 import '../services/appearance.dart';
 import '../services/chat_wallpaper.dart';
 import '../services/search_text.dart';
@@ -63,6 +64,8 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
       if (has != _hasText) setState(() => _hasText = has);
+      // « écrit… » chez les autres tant qu'il y a du texte (pas pendant une modification de message).
+      if (!_recording) _state.setMyActivity(widget.convId, has && _editing == null ? PeerActivity.typing : null);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _state.markRead(widget.convId));
   }
@@ -70,6 +73,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     if (_state.openConversation == widget.convId) _state.openConversation = null;
+    _state.setMyActivity(widget.convId, null);
     _input.dispose();
     _focus.dispose();
     _search.dispose();
@@ -605,8 +609,10 @@ class _ChatScreenState extends State<ChatScreen> {
       _recording = true;
       _holding = hold;
     });
+    _state.setMyActivity(widget.convId, PeerActivity.recording);
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
+      _state.setMyActivity(widget.convId, PeerActivity.recording); // renvoyé toutes les 3 s au plus
       if (_recorder.elapsed > const Duration(minutes: 15)) {
         _stopRecording(send: true); // limite de sécurité
       } else {
@@ -622,6 +628,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _recording = false;
       _holding = false;
     });
+    _state.setMyActivity(widget.convId, _hasText && _editing == null ? PeerActivity.typing : null);
     if (!send) {
       await _recorder.cancel();
       return;
@@ -729,11 +736,19 @@ class _ChatScreenState extends State<ChatScreen> {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           NameWithBadge(conv.title(state.myId!), verified: conv.other(state.myId!)?.verified == true),
-                          Text(
-                              conv.isGroup
-                                  ? '${conv.members.length} membres'
-                                  : (conv.other(state.myId!)?.verified == true ? 'Compte Business · chiffré' : 'Chiffré de bout en bout'),
-                              style: Theme.of(context).textTheme.bodySmall),
+                          Builder(builder: (context) {
+                            final activity = state.activityLabel(conv);
+                            return Text(
+                                activity ??
+                                    (conv.isGroup
+                                        ? '${conv.members.length} membres'
+                                        : (conv.other(state.myId!)?.verified == true ? 'Compte Business · chiffré' : 'Chiffré de bout en bout')),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: activity == null
+                                    ? Theme.of(context).textTheme.bodySmall
+                                    : Theme.of(context).textTheme.bodySmall?.copyWith(color: brandAccent, fontWeight: FontWeight.w600));
+                          }),
                         ]),
                       ),
                     ]),

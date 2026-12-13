@@ -143,6 +143,9 @@ class StatusItem {
 
 enum ConnectionStatus { offline, connecting, online }
 
+/// Ce qu'un contact est en train de faire dans une discussion.
+enum PeerActivity { typing, recording }
+
 /// État global de l'application : compte, conversations, messages, connexion temps réel.
 class AppState extends ChangeNotifier {
   final store = LocalStore();
@@ -1043,6 +1046,7 @@ class AppState extends ChangeNotifier {
       _lastPong = DateTime.now();
       return;
     }
+    if (frame['type'] == 'typing') return _onPeerActivity(frame['conv'] as String, frame['from'] as String, frame['state'] as String?);
     if (frame['type'] != 'event') return;
     final payload = frame['payload'] as Map<String, dynamic>;
     try {
@@ -1107,6 +1111,91 @@ class AppState extends ChangeNotifier {
       'type': 'ack',
       'ids': [frame['qid']]
     }));
+  }
+
+  // ---------- « écrit… » / « enregistre un vocal… » ----------
+  /// Ce que font mes contacts en ce moment, par discussion puis par personne (écrit ou enregistre).
+  final Map<String, Map<String, ({PeerActivity what, DateTime until})>> _activity = {};
+  Timer? _activitySweep;
+  /// Dernier état envoyé, par discussion : on ne le renvoie que s'il change ou toutes les 3 s.
+  final Map<String, ({PeerActivity? what, DateTime at})> _myActivity = {};
+
+  /// Je suis en train d'écrire / d'enregistrer un vocal dans [convId] (null : j'ai arrêté).
+  /// Appelé souvent (à chaque lettre) : l'envoi au serveur est limité à un toutes les 3 s.
+  void setMyActivity(String convId, PeerActivity? what) {
+    final last = _myActivity[convId];
+    final now = DateTime.now();
+    if (last != null && last.what == what && (what == null || now.difference(last.at) < const Duration(seconds: 3))) return;
+    if (last == null && what == null) return;
+    _myActivity[convId] = (what: what, at: now);
+    if (what == null) _myActivity.remove(convId);
+    final ws = _ws;
+    if (ws == null || status != ConnectionStatus.online) return;
+    try {
+      ws.sink.add(jsonEncode({'type': 'typing', 'conv': convId, 'state': what?.name ?? 'idle'}));
+    } catch (_) {}
+  }
+
+  void _onPeerActivity(String convId, String from, String? state) {
+    if (from == myId) return;
+    final what = PeerActivity.values.where((a) => a.name == state).firstOrNull;
+    final byUser = _activity.putIfAbsent(convId, () => {});
+    if (what == null) {
+      if (byUser.remove(from) == null) return;
+      if (byUser.isEmpty) _activity.remove(convId);
+    } else {
+      // Sans nouvelle dans 6 s (réseau coupé, appli fermée), l'indication disparaît d'elle-même.
+      byUser[from] = (what: what, until: DateTime.now().add(const Duration(seconds: 6)));
+      _activitySweep ??= Timer.periodic(const Duration(seconds: 1), (_) => _sweepActivity());
+    }
+    notifyListeners();
+  }
+
+  void _sweepActivity() {
+    final now = DateTime.now();
+    var changed = false;
+    _activity.removeWhere((_, byUser) {
+      final before = byUser.length;
+      byUser.removeWhere((_, a) => a.until.isBefore(now));
+      if (byUser.length != before) changed = true;
+      return byUser.isEmpty;
+    });
+    if (_activity.isEmpty) {
+      _activitySweep?.cancel();
+      _activitySweep = null;
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Un message est arrivé de [from] : il a fini d'écrire.
+  void _clearPeerActivity(String convId, String from) {
+    final byUser = _activity[convId];
+    if (byUser == null || byUser.remove(from) == null) return;
+    if (byUser.isEmpty) _activity.remove(convId);
+  }
+
+  /// Texte à montrer à la place du dernier message et sous le nom : « écrit… », « Awa enregistre un vocal… »,
+  /// « Awa et Bob écrivent… ». null si personne n'écrit.
+  String? activityLabel(Conversation c) {
+    final byUser = _activity[c.id];
+    if (byUser == null || byUser.isEmpty) return null;
+    final now = DateTime.now();
+    final live = byUser.entries.where((e) => e.value.until.isAfter(now)).toList();
+    if (live.isEmpty) return null;
+    final recording = live.where((e) => e.value.what == PeerActivity.recording).toList();
+    // L'enregistrement d'un vocal passe avant l'écriture, comme sur WhatsApp.
+    final who = recording.isNotEmpty ? recording : live;
+    final rec = recording.isNotEmpty;
+    if (!c.isGroup) return rec ? 'enregistre un vocal…' : 'écrit…';
+    String nameOf(String id) {
+      final m = c.members.where((m) => m.id == id).firstOrNull;
+      return m == null ? 'Quelqu’un' : m.name.split(' ').first;
+    }
+    if (who.length == 1) return '${nameOf(who.first.key)} ${rec ? 'enregistre un vocal…' : 'écrit…'}';
+    if (who.length == 2) {
+      return '${nameOf(who[0].key)} et ${nameOf(who[1].key)} ${rec ? 'enregistrent un vocal…' : 'écrivent…'}';
+    }
+    return '${who.length} personnes ${rec ? 'enregistrent un vocal…' : 'écrivent…'}';
   }
 
   // ---------- appels : signalisation chiffrée de bout en bout ----------
@@ -1208,6 +1297,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     if (!conversations.any((c) => c.id == convId)) await refreshConversations();
+    _clearPeerActivity(convId, sender.id);
     await _append(
         ChatMessage(id: env['id'], convId: convId, senderId: sender.id, senderName: sender.name, ts: serverTs, content: content));
     // Photo reçue : on la télécharge tout de suite, elle sera prête à l'ouverture de la discussion.

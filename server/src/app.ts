@@ -1036,6 +1036,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
           } else if (db.prepare('SELECT 1 FROM members a JOIN members b ON a.conv_id = b.conv_id WHERE a.user_id = ? AND b.user_id = ? LIMIT 1').get(uid, msg.to)) {
             for (const ws of sockets.get(msg.to) ?? []) ws.send(JSON.stringify({ type: 'signal-ringing', to: uid }));
           }
+        } else if (msg.type === 'typing' && typeof msg.conv === 'string') {
+          // « écrit… » / « enregistre un vocal… » : relayé tout de suite aux autres membres connectés,
+          // jamais gardé ni envoyé par Firebase (ça ne vaut que sur le moment).
+          const state = msg.state === 'typing' || msg.state === 'recording' ? msg.state : 'idle';
+          if (!q.member.get(msg.conv, uid)) return;
+          const frame = JSON.stringify({ type: 'typing', conv: msg.conv, from: uid, state });
+          for (const m of q.members.all(msg.conv) as { id: string }[]) {
+            if (m.id === uid) continue;
+            for (const ws of sockets.get(m.id) ?? []) ws.send(frame);
+          }
         } else if (msg.type === 'ping') {
           socket.send(JSON.stringify({ type: 'pong' }));
         }
