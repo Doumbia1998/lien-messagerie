@@ -2,6 +2,11 @@
      Garder identique à ownerNewsReleases dans app/lib/ui/whats_new.dart. Jamais montré aux utilisateurs. -->
 # Journal technique d'Axis Free
 
+## 1.32.1
+
+- **Appels coupés** : accept() n'annulait pas la minuterie de sonnerie de 60 s : l'appelé coupait l'appel décroché 60 s après le début de la sonnerie. Réseau perdu : l'appelant relance la connexion (ICE restart, signal reoffer avec restart et seq) pendant 45 s au lieu de raccrocher tout de suite (appels à deux seulement). Android : service CallService de type microphone et écran allumé pendant l'appel. Version web : Screen Wake Lock. Play Store : déclarer l'usage du service de premier plan « microphone » (appels) dans la Play Console.
+- **Haut-parleur Android** : livekit_client désactive au démarrage la gestion audio de flutter_webrtc (setAudioSessionManagementEnabled(false)) : Helper.setSpeakerphoneOn ne faisait plus rien depuis l'ajout des Lives (1.13.0). La sortie du son est maintenant gérée par CallAudio.kt (setCommunicationDevice sur Android 12 et plus, isSpeakerphoneOn avant), avec casque et capteur de proximité. La tonalité d'attente ne remet plus le mode audio normal pendant l'appel.
+
 ## 1.32.0
 
 - **Cotisations du grin** : Nouveau module server/src/cotisations.ts : tables cotisations (groupe, type, titre, bénéficiaire, collecteur, date, montant conseillé, statut, rappels envoyés) et cotisation_payments (qui, combien, noté par qui). Données en clair sur le serveur (nécessaire pour les calculs et les rappels), messages toujours chiffrés. Routes /api/conversations/:id/cotisations, /api/cotisations (+ /:id, /payments/:userId, /remind une fois par heure, /close). Rappels automatiques chaque minute : 3 jours avant (non-payés), veille et 3 h avant (tout le groupe). Événement « cotisation » et nouveau réveil push « cotisation » (Android et Web Push). Faire Redeploy dans Coolify.

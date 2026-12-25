@@ -22,3 +22,6 @@ Future<void> prepareAudioOutputs() async {}
 
 /// Identifiant de la sortie haut-parleur ([speaker] vrai) ou écouteur, null si le navigateur ne la donne pas.
 String? audioOutputFor(bool speaker) => null;
+
+/// Version web : garde l'écran allumé pendant l'appel.
+Future<void> keepScreenOn(bool on) async {}

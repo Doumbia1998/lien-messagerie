@@ -25,6 +25,7 @@ import java.io.File
  */
 class MainActivity : FlutterFragmentActivity() {
     private var channel: MethodChannel? = null
+    private val audio by lazy { CallAudio(this) }
     private val pending = mutableListOf<Map<String, String>>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -68,9 +69,11 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "axis/audio").setMethodCallHandler { call, result ->
             when (call.method) {
                 // Pendant l'appel, les boutons de volume règlent le volume « Appel » (et pas celui des médias).
-                "callStart" -> { volumeControlStream = AudioManager.STREAM_VOICE_CALL; result.success(null) }
+                "callStart" -> { audio.start(); result.success(null) }
+                "callSpeaker" -> result.success(audio.route(call.argument<Boolean>("on") == true, call.argument<Boolean>("auto") == true))
+                "callConnected" -> { audio.connected(); result.success(null) }
                 "callLouder" -> result.success(callLouder())
-                "callEnd" -> { volumeControlStream = AudioManager.USE_DEFAULT_STREAM_TYPE; result.success(null) }
+                "callEnd" -> { audio.end(); result.success(null) }
                 else -> result.notImplemented()
             }
         }
@@ -175,6 +178,11 @@ class MainActivity : FlutterFragmentActivity() {
                 identifier.close()
                 result.success(null)
             }
+    }
+
+    override fun onDestroy() {
+        audio.end() // appli fermée en plein appel : on rend le son et l'écran au téléphone
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

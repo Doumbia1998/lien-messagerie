@@ -99,7 +99,7 @@ class GroupCallController extends ChangeNotifier {
     phase = CallPhase.outgoing;
     notifyListeners();
     try {
-      await _openMedia();
+      if (!await _openMedia()) return;
       final invite = {
         'kind': 'g-invite',
         'callId': callId,
@@ -130,7 +130,7 @@ class GroupCallController extends ChangeNotifier {
     phase = CallPhase.connecting;
     notifyListeners();
     try {
-      await _openMedia();
+      if (!await _openMedia()) return;
       await _broadcast({'kind': 'g-join', 'callId': callId, 'conv': convId});
       // Ceux déjà présents se présentent (g-here) et la connexion s'établit avec chacun.
       for (final id in _present.toList()) {
@@ -270,19 +270,16 @@ class GroupCallController extends ChangeNotifier {
     if (tracks.isNotEmpty) await Helper.switchCamera(tracks.first);
   }
 
-  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn);
+  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn, auto: false);
 
-  Future<void> _setSpeaker(bool on) async {
-    if (kIsWeb) return; // sur le web, seulement au toucher du bouton
+  Future<void> _setSpeaker(bool on, {bool auto = true}) async {
+    if (kIsWeb || !canToggleSpeaker) return; // sur le web, seulement au toucher du bouton
     speakerOn = on;
     notifyListeners();
-    if (!canToggleSpeaker) return;
-    try {
-      await Helper.setSpeakerphoneOn(on);
-    } catch (e) {
-      debugPrint('Haut-parleur : $e');
-    }
-    await CallVolume.louder();
+    final loud = await CallVolume.speaker(on, auto: auto);
+    if (!active || loud == speakerOn) return;
+    speakerOn = loud; // le bouton montre la vraie sortie (ex. casque branché)
+    notifyListeners();
   }
 
   /// Version web (iPhone) : chaque participant passe sur la sortie choisie (setSinkId), si le navigateur le permet.
@@ -326,23 +323,36 @@ class GroupCallController extends ChangeNotifier {
     _startedAt = DateTime.now();
   }
 
-  Future<void> _openMedia() async {
-    _local = await navigator.mediaDevices.getUserMedia({
+  /// Micro (et caméra). Renvoie false si l'appel s'est terminé pendant la demande d'autorisation.
+  Future<bool> _openMedia() async {
+    final id = callId;
+    final media = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       // Image plus petite qu'à deux : chaque téléphone envoie sa vidéo à tous les autres.
       'video': video ? {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24} : false,
     });
+    if (!active || callId != id) {
+      for (final t in media.getTracks()) {
+        await t.stop();
+      }
+      await media.dispose();
+      return false;
+    }
+    _local = media;
     localRenderer.srcObject = _local;
     micOn = true;
     cameraOn = true;
+    await CallVolume.start();
     if (kIsWeb) {
       speakerOn = true; // Safari sur iPhone : haut-parleur par défaut
       _webSink = null;
       await prepareAudioOutputs();
-      return;
+    } else {
+      await _setSpeaker(true); // appel de groupe : haut-parleur, comme une réunion
     }
-    await CallVolume.start();
-    await _setSpeaker(true); // appel de groupe : haut-parleur, comme une réunion
+    if (active && callId == id) return true;
+    await CallVolume.end(); // raccroché entre-temps
+    return false;
   }
 
   Future<void> _broadcast(Map<String, dynamic> payload) async {
@@ -413,6 +423,8 @@ class GroupCallController extends ChangeNotifier {
         if (phase != CallPhase.connected) {
           phase = CallPhase.connected;
           connectedAt = DateTime.now();
+          CallVolume.connected();
+          _setSpeaker(speakerOn); // la tonalité d'attente a pu changer la sortie du son
         }
         notifyListeners();
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
@@ -473,7 +485,7 @@ class GroupCallController extends ChangeNotifier {
     _local = null;
     localRenderer.srcObject = null;
     _present.clear();
-    if (!kIsWeb) await CallVolume.end();
+    await CallVolume.end();
     _webSink = null;
     _audioNoteTimer?.cancel();
     audioNote = null;

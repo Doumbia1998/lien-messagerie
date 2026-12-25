@@ -5,6 +5,11 @@
      (rien n'est montré aux utilisateurs, ni nouveautés ni fenêtre de mise à jour). -->
 # Nouveautés d'Axis Free
 
+## 1.32.1
+
+- **Les appels ne se coupent plus** : Un appel décroché dure aussi longtemps que tu veux. Si Internet saute un instant, Axis Free affiche « Reconnexion… » et reprend l'appel au lieu de raccrocher. Mets l'appli à jour sur les deux téléphones.
+- **Haut-parleur pendant les appels** : Sur Android, le bouton « Haut-parleur » change vraiment la sortie du son, et un casque branché est pris en compte. Quand tu mets le téléphone à l'oreille, l'écran s'éteint pour que ta joue ne raccroche pas.
+
 ## 1.32.0
 
 - **Cotisations du grin** : Baptême, mariage, décès… Dans un groupe, touche ⋮ > « Cotisations » puis « Nouvelle cotisation » : choisis pour qui, le jour, et le montant par personne (ou libre). Tout le groupe est prévenu. Celui qui ramasse l'argent coche qui a cotisé : l'appli calcule le total et ce qui reste, et peut rappeler ceux qui n'ont pas encore payé. Chacun reçoit un rappel 3 jours avant s'il n'a pas cotisé, puis la veille et le jour de l'événement.

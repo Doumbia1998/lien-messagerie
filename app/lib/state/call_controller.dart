@@ -90,6 +90,15 @@ class CallController extends ChangeNotifier {
   final List<RTCIceCandidate> _pendingCandidates = [];
   bool _remoteSet = false;
   Timer? _ringTimeout;
+  /// Abandon si la connexion ne s'établit pas ou ne revient pas.
+  Timer? _giveUp;
+  Timer? _restart;
+  int _offerSeq = 0;
+  /// Réseau perdu en plein appel : on le rétablit sans raccrocher.
+  bool reconnecting = false;
+  /// Prévient l'appli que le réseau a peut-être changé (elle vérifie sa connexion au serveur).
+  void Function()? onConnectionLost;
+  static const reconnectDuration = Duration(seconds: 45);
 
   bool get active => phase != CallPhase.idle;
   bool get hasRemoteVideo => remoteRenderer.srcObject?.getVideoTracks().isNotEmpty == true;
@@ -120,7 +129,7 @@ class CallController extends ChangeNotifier {
     phase = CallPhase.outgoing;
     notifyListeners();
     try {
-      await _openMedia();
+      if (!await _openMedia()) return;
       await _createPeer();
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
       await _pc!.setLocalDescription(offer);
@@ -141,16 +150,18 @@ class CallController extends ChangeNotifier {
     final offer = _pendingOffer;
     if (phase != CallPhase.incoming || offer == null) return;
     unlockLoudAudio();
+    _ringTimeout?.cancel(); // sinon l'appel décroché serait coupé 60 s après le début de la sonnerie
     phase = CallPhase.connecting;
     notifyListeners();
     try {
-      await _openMedia();
+      if (!await _openMedia()) return;
       await _createPeer();
       await _pc!.setRemoteDescription(RTCSessionDescription(offer['sdp'], offer['type']));
       await _remoteReady();
       final answer = await _pc!.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': video});
       await _pc!.setLocalDescription(answer);
       await send(peerId!, {'kind': 'answer', 'callId': callId, 'sdp': answer.sdp, 'type': answer.type});
+      if (phase == CallPhase.connecting) _startGiveUp();
     } catch (e) {
       await hangup(reason: 'Erreur : $e');
     }
@@ -206,7 +217,9 @@ class CallController extends ChangeNotifier {
       case 'answer':
         _ringTimeout?.cancel();
         reachNote = null;
+        if (phase != CallPhase.outgoing) return; // déjà répondu depuis un autre appareil
         phase = CallPhase.connecting;
+        _startGiveUp();
         notifyListeners();
         await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
         await _remoteReady();
@@ -218,17 +231,19 @@ class CallController extends ChangeNotifier {
           _pendingCandidates.add(c);
         }
       case 'reoffer':
-        // L'autre vient d'activer sa caméra pendant l'appel.
+        // L'autre vient d'activer sa caméra pendant l'appel, ou rétablit la connexion (« restart »).
         await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
         final answer = await _pc!.createAnswer({'offerToReceiveAudio': true, 'offerToReceiveVideo': true});
         await _pc!.setLocalDescription(answer);
-        await send(fromId, {'kind': 'reanswer', 'callId': callId, 'sdp': answer.sdp, 'type': answer.type});
-        if (!speakerOn) await _setSpeaker(true);
+        await send(fromId, {'kind': 'reanswer', 'callId': callId, 'seq': m['seq'], 'sdp': answer.sdp, 'type': answer.type});
+        if (m['restart'] != true && !speakerOn) await _setSpeaker(true);
         notifyListeners();
       case 'reanswer':
+        if (m['seq'] != null && m['seq'] != _offerSeq) return; // réponse à une offre déjà remplacée
         await _pc?.setRemoteDescription(RTCSessionDescription(m['sdp'], m['type']));
         notifyListeners();
       case 'reject':
+        if (phase != CallPhase.outgoing) return; // refusé sur un autre appareil alors qu'on se parle déjà
         await _cleanup(m['reason'] == 'busy' ? '$peerName est déjà en appel' : 'Appel refusé');
       case 'hangup':
         await _cleanup(phase == CallPhase.incoming ? 'Appel manqué' : 'Appel terminé');
@@ -312,7 +327,7 @@ class CallController extends ChangeNotifier {
       await _setSpeaker(true);
       final offer = await _pc!.createOffer({'offerToReceiveAudio': true, 'offerToReceiveVideo': true});
       await _pc!.setLocalDescription(offer);
-      await send(peerId!, {'kind': 'reoffer', 'callId': callId, 'sdp': offer.sdp, 'type': offer.type});
+      await send(peerId!, {'kind': 'reoffer', 'callId': callId, 'seq': ++_offerSeq, 'sdp': offer.sdp, 'type': offer.type});
       notifyListeners();
     } catch (e) {
       endReason = 'Caméra indisponible : $e';
@@ -320,21 +335,18 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn);
+  Future<void> toggleSpeaker() => kIsWeb ? _setSpeakerWeb(!speakerOn) : _setSpeaker(!speakerOn, auto: false);
 
   /// Choix automatique (début d'appel, passage en vidéo). Sur le web, seulement au toucher du bouton :
   /// Safari refuse de changer la sortie sans geste de l'utilisateur.
-  Future<void> _setSpeaker(bool on) async {
-    if (kIsWeb) return;
+  Future<void> _setSpeaker(bool on, {bool auto = true}) async {
+    if (kIsWeb || !canToggleSpeaker) return;
     speakerOn = on;
     notifyListeners();
-    if (!canToggleSpeaker) return;
-    try {
-      await Helper.setSpeakerphoneOn(on);
-    } catch (e) {
-      debugPrint('Haut-parleur : $e');
-    }
-    await CallVolume.louder();
+    final loud = await CallVolume.speaker(on, auto: auto);
+    if (!active || loud == speakerOn) return;
+    speakerOn = loud; // le bouton montre la vraie sortie (ex. casque branché)
+    notifyListeners();
   }
 
   /// Version web (iPhone) : le navigateur choisit la sortie du son avec setSinkId, s'il donne la liste
@@ -405,23 +417,36 @@ class CallController extends ChangeNotifier {
   }
 
   // ---------- interne ----------
-  Future<void> _openMedia() async {
-    _local = await navigator.mediaDevices.getUserMedia({
+  /// Micro (et caméra). Renvoie false si l'appel s'est terminé pendant la demande d'autorisation.
+  Future<bool> _openMedia() async {
+    final id = callId;
+    final media = await navigator.mediaDevices.getUserMedia({
       'audio': true,
       'video': video ? {'facingMode': 'user', 'width': 1280, 'height': 720} : false,
     });
+    if (!active || callId != id) {
+      for (final t in media.getTracks()) {
+        await t.stop();
+      }
+      await media.dispose();
+      return false;
+    }
+    _local = media;
     localRenderer.srcObject = _local;
     micOn = true;
     cameraOn = true;
+    await CallVolume.start();
     if (kIsWeb) {
       // Safari sur iPhone met le son de l'appel sur le haut-parleur ; le changement se fait au toucher du bouton.
       speakerOn = true;
       _webRouted = false;
       await prepareAudioOutputs(); // les noms des sorties ne sont donnés qu'après l'accès au micro
-      return;
+    } else {
+      await _setSpeaker(video); // vidéo : haut-parleur ; audio : écouteur, comme un appel classique
     }
-    await CallVolume.start();
-    await _setSpeaker(video); // vidéo : haut-parleur ; audio : écouteur, comme un appel classique
+    if (active && callId == id) return true;
+    await CallVolume.end(); // raccroché entre-temps
+    return false;
   }
 
   Future<void> _createPeer() async {
@@ -444,15 +469,75 @@ class CallController extends ChangeNotifier {
         notifyListeners();
       }
     };
-    _pc!.onConnectionState = (s) {
-      if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected && phase != CallPhase.connected) {
-        phase = CallPhase.connected;
-        connectedAt = DateTime.now();
-        notifyListeners();
-      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        hangup(reason: 'Connexion perdue');
+    final pc = _pc!;
+    pc.onConnectionState = (s) {
+      if (pc != _pc || !active) return; // appel précédent
+      switch (s) {
+        case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          _onConnected();
+        case RTCPeerConnectionState.RTCPeerConnectionStateDisconnected:
+          // Souvent une coupure d'une ou deux secondes qui se répare toute seule.
+          _onLost(const Duration(seconds: 3));
+        case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
+          _onLost(Duration.zero);
+        default:
       }
     };
+  }
+
+  void _onConnected() {
+    _giveUp?.cancel();
+    _restart?.cancel();
+    _restart = null;
+    reconnecting = false;
+    if (phase != CallPhase.connected) {
+      phase = CallPhase.connected;
+      connectedAt = DateTime.now();
+      CallVolume.connected();
+      // La tonalité d'attente a pu remettre la sortie du son par défaut : on réapplique le choix en cours.
+      _setSpeaker(speakerOn);
+    }
+    notifyListeners();
+  }
+
+  void _startGiveUp() {
+    _giveUp?.cancel();
+    _giveUp = Timer(reconnectDuration, () => hangup(
+        reason: connectedAt == null
+            ? 'La connexion entre les deux téléphones n’a pas pu s’établir. Vérifie Internet des deux côtés.'
+            : 'Connexion perdue'));
+  }
+
+  /// Réseau coupé (Wi-Fi vers 4G, zone faible…) : au lieu de raccrocher, l'appelant relance la recherche d'un
+  /// chemin (« ICE restart ») jusqu'au retour du réseau. Un seul des deux le fait : jamais d'offres croisées.
+  void _onLost(Duration wait) {
+    if (!reconnecting) {
+      reconnecting = true;
+      if (phase == CallPhase.connected) _startGiveUp();
+      onConnectionLost?.call();
+      notifyListeners();
+    } else if (wait > Duration.zero) {
+      return;
+    }
+    if (_incoming) return;
+    _restart?.cancel();
+    _restart = Timer(wait, _restartIce);
+  }
+
+  Future<void> _restartIce() async {
+    final pc = _pc;
+    if (pc == null || !reconnecting) return;
+    // Sans réponse (signal perdu, réseau pas encore revenu), on recommence.
+    _restart = Timer(const Duration(seconds: 8), _restartIce);
+    try {
+      await pc.restartIce();
+      final offer = await pc.createOffer({'mandatory': <String, dynamic>{}, 'optional': []});
+      await pc.setLocalDescription(offer);
+      if (pc != _pc) return;
+      await send(peerId!, {'kind': 'reoffer', 'restart': true, 'callId': callId, 'seq': ++_offerSeq, 'sdp': offer.sdp, 'type': offer.type});
+    } catch (e) {
+      debugPrint('Reprise de l’appel : $e');
+    }
   }
 
   Future<void> _remoteReady() async {
@@ -465,6 +550,9 @@ class CallController extends ChangeNotifier {
 
   Future<void> _cleanup(String reason) async {
     _ringTimeout?.cancel();
+    _giveUp?.cancel();
+    _restart?.cancel();
+    reconnecting = false;
     if (phase != CallPhase.idle && peerId != null) {
       final answered = connectedAt != null;
       onFinished?.call(CallLogEntry(
@@ -492,9 +580,8 @@ class CallController extends ChangeNotifier {
       remoteRenderer.muted = false;
       _remoteStream = null;
       _webRouted = false;
-    } else {
-      await CallVolume.end();
     }
+    await CallVolume.end();
     _audioNoteTimer?.cancel();
     audioNote = null;
     _pendingOffer = null;
