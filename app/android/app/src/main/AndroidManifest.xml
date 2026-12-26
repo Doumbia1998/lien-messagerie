@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <!-- Appel en cours : garder le micro écran éteint, éteindre l'écran quand le téléphone est à l'oreille. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Réservées aux applis système : inutiles ici. -->
     <uses-permission android:name="android.permission.INSTALL_PACKAGES" tools:node="remove"/>
@@ -77,6 +80,11 @@
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="remoteMessaging"/>
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="microphone"/>
         <!-- Mises à jour dans l'appli : l'APK téléchargée est transmise à l'installeur Android. -->
         <provider
             android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"

@@ -6,7 +6,7 @@ class Ringer {
   AudioPlayer? _player;
   String? _playing;
 
-  Future<void> _play(String asset, AndroidUsageType usage) async {
+  Future<void> _play(String asset, AndroidUsageType usage, {bool inCall = false, bool speaker = false}) async {
     if (_playing == asset) return;
     await stop();
     try {
@@ -18,6 +18,9 @@ class Ringer {
           usageType: usage,
           contentType: AndroidContentType.sonification,
           audioFocus: AndroidAudioFocus.gainTransientMayDuck,
+          // Réglages globaux d'Android : la tonalité ne doit pas défaire ceux de l'appel en cours.
+          audioMode: inCall ? AndroidAudioMode.inCommunication : AndroidAudioMode.normal,
+          isSpeakerphoneOn: speaker,
         ),
         iOS: AudioContextIOS(category: AVAudioSessionCategory.playback, options: const {AVAudioSessionOptions.mixWithOthers}),
       ));
@@ -32,7 +35,8 @@ class Ringer {
   Future<void> ring() => _play('sounds/ringtone.wav', AndroidUsageType.notificationRingtone);
 
   /// Appel sortant : tonalité « ça sonne chez l'autre ».
-  Future<void> ringback() => _play('sounds/ringback.wav', AndroidUsageType.voiceCommunicationSignalling);
+  Future<void> ringback({required bool speaker}) =>
+      _play('sounds/ringback.wav', AndroidUsageType.voiceCommunicationSignalling, inCall: true, speaker: speaker);
 
   Future<void> stop() async {
     final p = _player;

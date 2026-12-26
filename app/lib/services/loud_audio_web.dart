@@ -256,3 +256,41 @@ String? audioOutputFor(bool speaker) {
   }
   return null;
 }
+
+// ---------- écran allumé pendant l'appel ----------
+
+web.WakeLockSentinel? _screenLock;
+bool _wantScreen = false;
+bool _watchingPage = false;
+
+/// Quand l'iPhone se verrouille tout seul, Safari suspend la page et l'appel se coupe : on garde l'écran allumé.
+/// Le navigateur retire ce verrou si on change d'appli ; on le redemande au retour.
+Future<void> keepScreenOn(bool on) async {
+  _wantScreen = on;
+  if (!on) {
+    final lock = _screenLock;
+    _screenLock = null;
+    try {
+      await lock?.release().toDart;
+    } catch (_) {}
+    return;
+  }
+  if (!_watchingPage) {
+    _watchingPage = true;
+    web.document.addEventListener('visibilitychange', ((web.Event _) {
+      if (_wantScreen && web.document.visibilityState == 'visible') keepScreenOn(true);
+    }).toJS);
+  }
+  try {
+    // Absent des iPhone avant iOS 16.4.
+    if (!web.window.navigator.has('wakeLock')) return;
+    final lock = await web.window.navigator.wakeLock.request('screen').toDart;
+    if (!_wantScreen) {
+      await lock.release().toDart; // appel fini entre-temps
+      return;
+    }
+    _screenLock = lock;
+  } catch (e) {
+    debugPrint('Écran allumé : $e');
+  }
+}

@@ -76,6 +76,14 @@ par Firebase (message prioritaire sans contenu). L'appli affiche alors un appel 
 - **iPhone (Safari)** : Apple ne permet pas à une page web de sonner comme un vrai appel quand elle est fermée.
   Sur iPhone, l'appel n'arrive que si Axis Free est ouverte dans Safari.
 
+## Pendant l'appel (1.32.1)
+
+- **Réseau perdu** : l'écran affiche « Reconnexion… » et l'appelant relance la connexion (ICE restart) toutes les 8 s.
+  Sans retour du réseau au bout de 45 s, l'appel s'arrête. Il faut la 1.32.1 des deux côtés. Pas encore pour les groupes.
+- **Android** : `CallAudio.kt` choisit la sortie du son (ne pas utiliser `Helper.setSpeakerphoneOn`, désactivé par
+  LiveKit) et `CallService.kt` garde le micro quand l'écran s'éteint ou que l'on change d'appli.
+- **Version web (iPhone)** : l'écran reste allumé (iOS 16.4 et plus), car Safari suspend la page quand l'iPhone se verrouille.
+
 ## Appels de groupe (1.14.7)
 
 Les appels audio et vidéo de groupe n'ont besoin d'aucun serveur vidéo (LiveKit n'est pas nécessaire) :

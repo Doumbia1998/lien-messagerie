@@ -31,6 +31,12 @@ class NewsRelease {
 /// `<!-- propriétaire seulement -->` : pas d'écran Nouveautés, pas de fenêtre de mise à jour pour les
 /// utilisateurs (ils l'auront avec la prochaine vraie version).
 const newsReleases = [
+  NewsRelease('1.32.1', [
+    NewsItem(Icons.call_rounded, 'Les appels ne se coupent plus',
+        'Un appel décroché dure aussi longtemps que tu veux. Si Internet saute un instant, Axis Free affiche « Reconnexion… » et reprend l’appel au lieu de raccrocher. Mets l’appli à jour sur les deux téléphones.'),
+    NewsItem(Icons.volume_up_rounded, 'Haut-parleur pendant les appels',
+        'Sur Android, le bouton « Haut-parleur » change vraiment la sortie du son, et un casque branché est pris en compte. Quand tu mets le téléphone à l’oreille, l’écran s’éteint pour que ta joue ne raccroche pas.'),
+  ]),
   NewsRelease('1.32.0', [
     NewsItem(Icons.volunteer_activism_rounded, 'Cotisations du grin',
         'Baptême, mariage, décès… Dans un groupe, touche ⋮ > « Cotisations » puis « Nouvelle cotisation » : choisis pour qui, le jour, et le montant par personne (ou libre). Tout le groupe est prévenu. Celui qui ramasse l’argent coche qui a cotisé : l’appli calcule le total et ce qui reste, et peut rappeler ceux qui n’ont pas encore payé. Chacun reçoit un rappel 3 jours avant s’il n’a pas cotisé, puis la veille et le jour de l’événement.'),
@@ -231,6 +237,12 @@ const newsReleases = [
 /// Journal technique, visible seulement dans l'Espace propriétaire (Réglages › Journal technique).
 /// Garder docs/JOURNAL-TECHNIQUE.md identique.
 const ownerNewsReleases = [
+  NewsRelease('1.32.1', [
+    NewsItem(Icons.call_outlined, 'Appels coupés',
+        'accept() n’annulait pas la minuterie de sonnerie de 60 s : l’appelé coupait l’appel décroché 60 s après le début de la sonnerie. Réseau perdu : l’appelant relance la connexion (ICE restart, signal reoffer avec restart et seq) pendant 45 s au lieu de raccrocher tout de suite (appels à deux seulement). Android : service CallService de type microphone et écran allumé pendant l’appel. Version web : Screen Wake Lock. Play Store : déclarer l’usage du service de premier plan « microphone » (appels) dans la Play Console.'),
+    NewsItem(Icons.volume_up_outlined, 'Haut-parleur Android',
+        'livekit_client désactive au démarrage la gestion audio de flutter_webrtc (setAudioSessionManagementEnabled(false)) : Helper.setSpeakerphoneOn ne faisait plus rien depuis l’ajout des Lives (1.13.0). La sortie du son est maintenant gérée par CallAudio.kt (setCommunicationDevice sur Android 12 et plus, isSpeakerphoneOn avant), avec casque et capteur de proximité. La tonalité d’attente ne remet plus le mode audio normal pendant l’appel.'),
+  ]),
   NewsRelease('1.32.0', [
     NewsItem(Icons.volunteer_activism_outlined, 'Cotisations du grin',
         'Nouveau module server/src/cotisations.ts : tables cotisations (groupe, type, titre, bénéficiaire, collecteur, date, montant conseillé, statut, rappels envoyés) et cotisation_payments (qui, combien, noté par qui). Données en clair sur le serveur (nécessaire pour les calculs et les rappels), messages toujours chiffrés. Routes /api/conversations/:id/cotisations, /api/cotisations (+ /:id, /payments/:userId, /remind une fois par heure, /close). Rappels automatiques chaque minute : 3 jours avant (non-payés), veille et 3 h avant (tout le groupe). Événement « cotisation » et nouveau réveil push « cotisation » (Android et Web Push). Faire Redeploy dans Coolify.'),

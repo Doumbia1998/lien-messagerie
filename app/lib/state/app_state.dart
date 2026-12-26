@@ -170,6 +170,7 @@ class AppState extends ChangeNotifier {
 
   late final CallController calls = CallController(send: _sendSignal, iceServers: _iceServers)
     ..onFinished = _onCallFinished
+    ..onConnectionLost = _onCallConnectionLost
     ..onInviteReceived = _confirmRinging
     ..addListener(_onCallChange);
 
@@ -1280,6 +1281,15 @@ class AppState extends ChangeNotifier {
 
   final List<String> _pendingSignals = [];
 
+  /// Réseau perdu en plein appel : la connexion au serveur, qui sert à rétablir l'appel, est sans doute morte aussi.
+  void _onCallConnectionLost() {
+    if (status == ConnectionStatus.online) {
+      _checkAlive();
+    } else if (status == ConnectionStatus.offline) {
+      _reconnectNow();
+    }
+  }
+
   /// L'appli confirme au serveur (et à l'appelant) que l'appel est bien arrivé et sonne.
   void _confirmRinging(String fromId) {
     try {
@@ -1802,7 +1812,7 @@ class AppState extends ChangeNotifier {
     if (p == CallPhase.incoming) {
       ringer.ring();
     } else if (p == CallPhase.outgoing) {
-      ringer.ringback();
+      ringer.ringback(speaker: groupCalls.active || calls.video);
     } else {
       ringer.stop();
     }

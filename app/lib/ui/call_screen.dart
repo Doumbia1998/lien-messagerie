@@ -78,6 +78,7 @@ class _CallScreenState extends State<_CallScreen> {
       case CallPhase.connecting:
         return 'Connexion chiffrée…';
       case CallPhase.connected:
+        if (c.reconnecting) return 'Reconnexion…';
         final d = DateTime.now().difference(c.connectedAt ?? DateTime.now());
         return '${d.inMinutes.toString().padLeft(2, '0')}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
       case CallPhase.idle:
